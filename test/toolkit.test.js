@@ -191,22 +191,37 @@ test("a failed or timed-out layout write never keeps later writes waiting", asyn
 
 function usageHarness() {
   const clock = { now: 2_000_000 };
-  const harness = { calls: [], hang: 0, clock };
+  const harness = { calls: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [] };
   const store = new Map();
+  const element = new Proxy({}, { get: () => () => element });
+  harness.handlers = {};
+  const button = id => {
+    const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; } : () => el });
+    return el;
+  };
+  // A real click path: render the copy, then call the handler its button registered.
+  harness.click = (view, id) => { harness.handlers = {}; view.render(view.cx); harness.handlers[id](null, Object.assign(view.cx, { stop_propagation() {} })); };
+  harness.store = store;
   const bindings = {
-    Date: Object.assign(function () { return new Date(clock.now); }, { now: () => clock.now }),
-    JSON, Number, Math, Array, Promise, Error, Boolean, Map,
-    View: class {}, div: () => null, h_flex: () => null, theme: () => ({}),
+    Date: Object.assign(function (ms) { return new Date(ms ?? clock.now); }, { now: () => clock.now }),
+    JSON, Number, Math, Array, Promise, Error, Boolean, Map, Object,
+    View: class {}, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+    Button: { new: button }, theme: () => ({}), props: () => harness.props ?? {},
+    shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
+    openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
     checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }),
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     exec: (_command, args) => {
       harness.calls.push(args[1]);
       if (harness.hang > 0) { harness.hang--; return stranded(); }
+      const step = harness.plan.shift();
+      if (typeof step === "function") return step(args[1]);
       return Promise.resolve({ code: 0, stdout: '{"status":"unsupported"}' });
     },
   };
   const Usage = loadMod("../features/koboolean-usage/mods/usage-bar/main.js", bindings);
-  harness.copy = () => {
+  harness.copy = (props) => {
+    harness.props = props;
     const view = new Usage();
     const tasks = [];
     const cx = asyncCx(clock, {
@@ -218,6 +233,7 @@ function usageHarness() {
     // One timer turn: pending one-shot timers, else one round of the repeating ones.
     view.tick = async () => { for (const timer of once.length ? once.splice(0) : every) timer(); await Promise.resolve(); };
     view.tasks = tasks;
+    view.cx = cx;
     return view;
   };
   return harness;
@@ -249,6 +265,66 @@ test("a usage collection that never settles expires instead of blocking refresh"
   usage.clock.now += 20_000;                          // past the 14 s exec timeout + margin
   await a.tick();
   assert.equal(usage.calls.length, 6);
+});
+
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test("the refresh button collects every shown service now and never duplicates a live run", async () => {
+  const usage = usageHarness();
+  const bar = usage.copy();
+  await bar.tick(); await settled();                  // first automatic round
+  assert.equal(usage.calls.length, 3);
+  await bar.tick(); await settled();                  // fresh results: the timer adds nothing
+  assert.equal(usage.calls.length, 3);
+  usage.clock.now += 3_000;
+  usage.hang = 3;
+  usage.click(bar, "kb-usage-refresh"); await settled();
+  assert.deepEqual(usage.calls.slice(3), ["claude", "codex", "gemini"], "manual refresh skips the interval");
+  for (let i = 0; i < 5; i++) usage.click(bar, "kb-usage-refresh");
+  await bar.tick(); await settled();
+  assert.equal(usage.calls.length, 6, "rapid clicks and the timer never start a second collector");
+  usage.clock.now += 20_000;                          // the stranded runs expire
+  usage.click(bar, "kb-usage-refresh"); await settled();
+  assert.equal(usage.calls.length, 9, "the button works again after a hang");
+  usage.click(bar, "kb-usage-refresh"); await settled();
+  assert.equal(usage.calls.length, 9, "a click within 3 s of the last attempt is ignored");
+});
+
+test("collapsing pauses automatic refresh and expanding resumes it; hidden services are skipped", async () => {
+  const usage = usageHarness();
+  const bar = usage.copy();
+  await bar.tick(); await settled();
+  usage.click(bar, "kb-usage-toggle");
+  assert.equal(usage.sharedState.get("koboolean-usage.view").collapsed, true);
+  usage.clock.now += 3_600_000;                       // everything is due
+  await bar.tick(); await settled();
+  assert.equal(usage.calls.length, 3, "no collection while folded");
+  usage.click(bar, "kb-usage-toggle"); await settled();
+  assert.equal(usage.sharedState.get("koboolean-usage.view").collapsed, false);
+  assert.equal(usage.calls.length, 6, "expanding refreshes what is due");
+  const details = usage.copy({ role: "details" });     // the popup is another copy
+  usage.click(details, "kb-usage-show-gemini");
+  assert.equal(JSON.stringify(usage.sharedState.get("koboolean-usage.view").hidden), "[\"gemini\"]");
+  usage.clock.now += 3_600_000;
+  await bar.tick(); await settled();
+  assert.deepEqual(usage.calls.slice(6), ["claude", "codex"]);
+});
+
+test("a late result from an expired run never overwrites a newer one", async () => {
+  const usage = usageHarness();
+  let releaseOld;
+  const ok = used => ({ code: 0, stdout: JSON.stringify({ status: "ok", at: usage.clock.now, windows: [{ usedPercent: used, minutes: 300, resetsAt: null }] }) });
+  usage.sharedState.set("koboolean-usage.view", { hidden: ["codex", "gemini"] });
+  usage.plan.push(() => new Promise(resolve => { releaseOld = () => resolve(ok(10)); }));
+  const bar = usage.copy();
+  await bar.tick(); await settled();                  // claude: slow run A
+  usage.clock.now += 20_000;                          // A expires
+  usage.plan.push(() => Promise.resolve(ok(55)));
+  usage.click(bar, "kb-usage-refresh"); await settled();   // run B answers 55 %
+  releaseOld(); await settled();                      // A answers 10 % afterwards
+  const cached = JSON.parse(usage.store.get("koboolean-usage:v1:claude"));
+  assert.equal(cached.windows[0].usedPercent, 55);
+  assert.equal(usage.calls.length, 2);
 });
 
 function fixture(t, { usage = true } = {}) {
