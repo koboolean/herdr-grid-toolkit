@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
+import { assign, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
+import { Toolkit } from "../install.mjs";
+
+const original = {
+  id: "root", type: "row", children: [
+    { id: "sidebar", type: "block", content: { mod: "spaces" } },
+    { id: "work", type: "column", children: [
+      { id: "git-tabs", type: "row", children: [{ id: "tabs", type: "block", content: { mod: "tabs" } }] },
+      { id: "work-body", type: "row", children: [
+        { id: "main", type: "block", content: { tab: "active", pane: { gap: 8 } } },
+        { id: "panel", hidden: true, type: "block", content: { mod: "git-tools" } },
+      ] },
+      { id: "status-row", type: "row", children: [] },
+    ] },
+  ],
+};
+const ref = (id) => ({ address: `t${id}`, pane: `p${id}`, space: `s${id}`, tab: `tab${id}` });
+const gitFile = "layouts/git-tools.json";
+const project = "herdr-koboolean-toolkit";
+
+function fixture(t, { usage = true } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-kit-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const write = (name, value) => {
+    const file = path.join(home, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value));
+  };
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(home, name), "utf8"));
+  const exists = (name) => fs.existsSync(path.join(home, name));
+  const source = path.join(home, "fixture-source");
+  fs.cpSync(new URL("../features/terminal-grid/", import.meta.url), path.join(source, "features", "terminal-grid"), { recursive: true });
+  if (usage) {
+    const prefix = "fixture-source/features/usage-bar/mods/usage-bar";
+    write(`${prefix}/main.js`, "// synthetic installer fixture\n");
+    write(`${prefix}/collect.py`, "# synthetic installer fixture\n");
+    write(`${prefix}/mod.json`, {});
+    write(`${prefix}/tokens.svg`, "<svg/>");
+  }
+  const kit = new Toolkit({ home, source, app: false, platform: "darwin", log: () => {} });
+  write(gitFile, original);
+  return { home, write, read, exists, kit };
+}
+
+test("all presets keep a unique terminal view and saved layouts retain excluded shells", () => {
+  let state = normalize();
+  for (let i = 0; i < 9; i++) state = assign(state, i, ref(i));
+  for (const [rows, columns] of [[1, 1], [1, 3], [2, 4], [3, 5], [4, 4], [5, 2], [10, 10]]) {
+    const preset = `${rows}x${columns}`;
+    state = setPreset(state, preset);
+    const grid = gridChildren(state);
+    assert.equal(grid.length, rows);
+    assert.ok(grid.every((row) => row.children.length === columns));
+    assert.equal(state.cells.filter(Boolean).length, 9);
+  }
+  state = assign(state, 0, ref(1));
+  assert.equal(state.cells[1].address, "t0");
+  assert.equal(state.cells.filter((cell) => cell?.address === "t1").length, 1);
+  state = closeCell(state, 1);
+  assert.equal(state.cells[1], null);
+  assert.equal(reconcile(state, [{ ...ref(1), pane: "replacement" }]).cells[0], null);
+});
+
+test("dynamic dimensions retain hidden slots and manual font preferences", () => {
+  let state = setPreset(normalize(), "4x5");
+  state = assign(state, 18, ref(18));
+  state.fonts["4x5"] = 11;
+  const small = setPreset(state, "1x1");
+  assert.equal(findNode({ children: gridChildren(small) }, "tg-term-18"), null);
+  assert.equal(setPreset(small, "4x5").cells[18].address, "t18");
+  assert.equal(gridFont(state, 14, { width: 950, height: 800 }), 11);
+  assert.equal(gridFont(small, 14, { width: 950, height: 800 }), 14);
+  assert.equal(gridFont(setPreset(small, "10x10"), 14, { width: 950, height: 800 }), 7);
+});
+
+test("the terminal stack round trips without altering unrelated layout nodes", () => {
+  const installed = installGrid(original);
+  assert.deepEqual(removeGrid(installed), original);
+  const next = applyIntegratedGrid(installed, assign(normalize(), 0, ref(1)));
+  assert.deepEqual(findNode(next, "main"), findNode(original, "main"));
+  assert.deepEqual(findNode(next, "panel"), findNode(original, "panel"));
+  assert.equal(findNode(next, "tg-term-0").content.terminal, "t1");
+  assert.ok(findNode(next, "tg-grid-toolbar"));
+  const state = assign(normalize(), 0, ref(1));
+  const gridMode = setIntegratedMode(next, state, true);
+  assert.equal(gridActive(gridMode), true);
+  assert.equal(findNode(gridMode, "tg-term-0").content.terminal, "t1");
+  const normalMode = setIntegratedMode(gridMode, state, false);
+  assert.equal(gridActive(normalMode), false);
+  assert.equal(findNode(normalMode, "tg-term-0"), null);
+  assert.equal(findNode(setIntegratedMode(normalMode, state, true), "tg-term-0").content.terminal, "t1");
+});
+
+test("full installation and repeat installation preserve user keys, status, and later edits on uninstall", (t) => {
+  const { kit, write, read, exists } = fixture(t);
+  write("keys.json", { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });
+  kit.install(["usage-bar", "git-tools"]);
+  assert.equal(read("keys.json").global["cmd-alt-g"], "app.help");
+  assert.equal(read("keys.json")["layout:git-tools"]["cmd-w"], "terminal-grid.safe-tab-close");
+  assert.equal(findNode(read(gitFile), "tg-toolkit-usage").content.mod, "usage-bar");
+  assert.equal(exists("layouts/terminal-grid.json"), false);
+  const layout = read(gitFile);
+  const keys = read("keys.json");
+  const backups = kit.manifest().backups;
+  kit.install(["usage-bar", "git-tools"]);
+  assert.deepEqual(read(gitFile), layout);
+  assert.deepEqual(read("keys.json"), keys);
+  assert.deepEqual(kit.manifest().backups, backups);
+  findNode(layout, "panel").hidden = false;
+  write(gitFile, layout);
+  kit.uninstall(["terminal-grid", "git-tools", "usage-bar"]);
+  assert.equal(findNode(read(gitFile), "panel").hidden, false);
+  assert.equal(findNode(read(gitFile), "tg-toolkit-usage"), null);
+  assert.equal(exists("mods/usage-bar/main.js"), false);
+  assert.deepEqual(read("keys.json"), { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });
+});
+
+test("legacy shortcut ownership migrates and is restored when only integration is deleted", (t) => {
+  const { kit, write, read, exists } = fixture(t);
+  const toggle = { section: "global", key: "cmd-alt-g", action: "layout.switch:terminal-grid" };
+  write("layouts/terminal-grid.json", { id: "tg-root" });
+  write("herdr-toolkit/manifest.json", { features: { "terminal-grid": { keys: [toggle] } }, backups: [] });
+  write("keys.json", { global: { [toggle.key]: toggle.action } });
+  kit.install(["git-tools"]);
+  assert.equal(read("keys.json").global[toggle.key], undefined);
+  assert.equal(read("keys.json")["layout:git-tools"][toggle.key], "terminal-grid.toggle");
+  assert.ok(exists(`${project}/manifest.json`));
+  assert.ok(exists("herdr-toolkit/manifest.json"));
+  kit.uninstall(["git-tools"]);
+  assert.equal(read("keys.json").global[toggle.key], toggle.action);
+});
+
+test("a failed integration rolls back copied mods while retaining the backup", (t) => {
+  const { kit, write, read, exists } = fixture(t);
+  const incompatible = { id: "root", type: "column", children: [] };
+  write(gitFile, incompatible);
+  assert.throws(() => kit.install(["usage-bar", "git-tools"]), /work-body/);
+  assert.deepEqual(read(gitFile), incompatible);
+  assert.equal(exists("mods/usage-bar/main.js"), false);
+  assert.equal(exists("mods/terminal-grid/main.js"), false);
+  assert.equal(exists(`${project}/manifest.json`), false);
+  assert.equal(kit.manifest().backups.length, 1);
+});
+
+test("explicit restore rolls back existing user settings from a selected snapshot", (t) => {
+  const { kit, write, read } = fixture(t);
+  write("settings.json", { zoom: 1 });
+  write("keys.json", { global: { "cmd-r": "app.help" } });
+  kit.install(["git-tools"]);
+  const backup = kit.manifest().backups[0];
+  write("settings.json", { zoom: 1.5 });
+  kit.restore(backup);
+  assert.deepEqual(read("settings.json"), { zoom: 1 });
+  assert.deepEqual(read(gitFile), original);
+});
+
+test("a pre-existing installed Usage Bar is restored on feature removal", (t) => {
+  const { kit, home, write, read, exists } = fixture(t);
+  const layout = structuredClone(original);
+  findNode(layout, "status-row").children.push({ id: "user-usage", type: "block", content: { mod: "usage-bar" } });
+  write(gitFile, layout);
+  write("mods/usage-bar/main.js", "// original\n");
+  write("mods/usage-bar/collect.py", "# original\n");
+  write("mods/usage-bar/mod.json", {});
+  write("mods/usage-bar/tokens.svg", "<svg/>");
+  kit.install(["usage-bar"]);
+  kit.uninstall(["usage-bar"]);
+  assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/main.js"), "utf8"), "// original\n");
+  assert.deepEqual(read(gitFile), layout);
+});
+
+test("an explicit request for an omitted Usage Bar leaves the existing installation alone", (t) => {
+  const { kit, write, read, exists, home } = fixture(t, { usage: false });
+  const mod = "mods/usage-bar/main.js";
+  write(mod, "// local-only installer fixture\n");
+  assert.throws(() => kit.install(["usage-bar"]), /공개 배포/);
+  assert.equal(fs.readFileSync(path.join(home, mod), "utf8"), "// local-only installer fixture\n");
+  assert.equal(exists(`${project}/manifest.json`), false);
+  assert.deepEqual(read(gitFile), original);
+});
+
+test("status distinguishes a blocked socket from a missing socket", (t) => {
+  const { kit } = fixture(t);
+  kit.herdr = ([command]) => command === "--version"
+    ? { code: 0, out: "herdr-app 0.1.18" }
+    : { code: 1, err: "Operation not permitted (os error 1)" };
+  assert.deepEqual(kit.appState(), { version: "0.1.18", running: null, layout: null });
+  kit.herdr = ([command]) => command === "--version"
+    ? { code: 0, out: "herdr-app 0.1.18" }
+    : { code: 1, err: "No such file or directory (os error 2)" };
+  assert.equal(kit.appState().running, false);
+});
+
+test("a backup preserves the installed Mod files and legacy manifest separately", (t) => {
+  const { kit, write, read, exists, home } = fixture(t);
+  write("herdr-toolkit/manifest.json", { features: {}, backups: [] });
+  write("mods/usage-bar/main.js", "// previous mod");
+  const snapshot = path.relative(home, kit.transaction(() => kit.backup()));
+  assert.ok(exists(`${snapshot}/installed-mods/usage-bar/main.js`));
+  assert.deepEqual(read(`${snapshot}/herdr-toolkit/manifest.json`), { features: {}, backups: [] });
+  assert.deepEqual(read(`${snapshot}/layouts/git-tools.json`), original);
+});

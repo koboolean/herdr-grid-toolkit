@@ -1,0 +1,341 @@
+// Cross-Space Terminal Grid: the pure part. No Herdr imports, so the mod, the installer and
+// the tests share one definition of the grid's state and of the layout tree built from it.
+//
+// State (kept in Herdr's shared state, key STATE_KEY, saved by the app in shared.json):
+//   { preset: "rowsxcols", cells, fonts, ratios, zoom, back }
+// A slot is null or a shell reference { address, pane, tab, space, machine }. The first
+// rows*cols slots are on screen; the rest are remembered and come back with a bigger preset.
+// A reference is never trusted by its address alone: `reconcile` keeps it only while a live
+// pane with the same pane id still shows that terminal.
+
+export const LAYOUT = "terminal-grid";
+export const MOD = "terminal-grid";
+export const STATE_KEY = "terminal-grid.state";
+export const ROOT_ID = "tg-root";
+export const GRID_ID = "tg-grid";
+export const BAR_ID = "tg-bar";
+export const USAGE_ID = "tg-usage";
+export const MAX_AXIS = 10;
+export const SLOTS = MAX_AXIS * MAX_AXIS;
+export const FONT_MIN = 7;
+export const FONT_MAX = 32;
+export const GRID_CONTENT_ID = "tg-grid-content";
+export const DEFAULT_PRESET = "2x2";
+export const HEADER_PX = 26;
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+export function parseSize(size) {
+  const match = typeof size === "string" && /^([1-9]\d?)x([1-9]\d?)$/.exec(size);
+  if (!match) return null;
+  const [rows, cols] = match.slice(1).map(Number);
+  return rows <= MAX_AXIS && cols <= MAX_AXIS ? { rows, cols, count: rows * cols } : null;
+}
+
+export const dims = size => parseSize(size) ?? parseSize(DEFAULT_PRESET);
+
+function spans(count, available, sizeAt) {
+  const sizes = Array.from({ length: count }, (_, i) => sizeAt(i));
+  const fixed = sizes.reduce((sum, size) => sum + (size?.px ?? 0), 0);
+  const weight = sizes.reduce((sum, size) => sum + (size?.px ? 0 : size?.weight ?? 1), 0);
+  return sizes.map(size => size?.px ?? Math.max(0, available - fixed) * (size?.weight ?? 1) / weight);
+}
+
+export function gridFont(state, base, viewport) {
+  const manual = state.fonts?.[state.preset];
+  if (Number.isInteger(manual)) return manual;
+  const { rows, cols, count } = dims(state.preset);
+  const clamp = size => Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(size)));
+  if (count === 1) return clamp(base);
+  if (!viewport) return clamp(base / Math.pow(count, 0.19));
+  const ratios = state.ratios?.[state.preset] ?? {};
+  const slots = state.cells.slice(0, count);
+  const rowSpans = spans(rows, viewport.height, row => ratios[`row-${row}`]);
+  const columnSpans = Array.from({ length: rows }, (_, row) => spans(cols, viewport.width,
+    col => ratios[`cell-${row * cols + col}`]));
+  const occupied = slots.flatMap((ref, i) => ref ? [i] : []);
+  const relevant = occupied.length ? occupied : slots.map((_, i) => i);
+  const scale = relevant.reduce((fit, cell) => {
+    const row = Math.floor(cell / cols);
+    return Math.min(fit, columnSpans[row][cell % cols] / 550, (rowSpans[row] - HEADER_PX) / 335);
+  }, 0.92);
+  return clamp(base * scale);
+}
+
+function cleanRef(ref) {
+  if (!ref || typeof ref !== "object" || typeof ref.address !== "string" || !ref.address) return null;
+  if (typeof ref.pane !== "string" || !ref.pane) return null;
+  return {
+    address: ref.address,
+    pane: ref.pane,
+    tab: typeof ref.tab === "string" ? ref.tab : null,
+    space: typeof ref.space === "string" ? ref.space : null,
+    machine: typeof ref.machine === "string" && ref.machine ? ref.machine : null,
+  };
+}
+
+/** Any stored value → a valid state. Unknown presets, bad slots and duplicates are dropped. */
+export function normalize(raw) {
+  const state = { v: 2, preset: DEFAULT_PRESET, cells: Array(SLOTS).fill(null), fonts: {}, ratios: {}, zoom: null, back: null };
+  if (!raw || typeof raw !== "object") return state;
+  if (parseSize(raw.preset)) state.preset = raw.preset;
+  for (const [key, font] of Object.entries(raw.fonts ?? {})) {
+    if (parseSize(key) && Number.isInteger(font) && font >= FONT_MIN && font <= FONT_MAX) state.fonts[key] = font;
+  }
+  for (const [key, ratios] of Object.entries(raw.ratios ?? {})) {
+    const shape = parseSize(key);
+    if (!shape || !ratios || typeof ratios !== "object") continue;
+    const kept = {};
+    for (const [id, size] of Object.entries(ratios)) {
+      const match = /^(row|cell)-(\d+)$/.exec(id);
+      if (!match || Number(match[2]) >= (match[1] === "row" ? shape.rows : shape.count)) continue;
+      if (Number.isFinite(size?.weight) && size.weight > 0) kept[id] = { weight: size.weight };
+      else if (Number.isFinite(size?.px) && size.px > 0) kept[id] = { px: size.px };
+    }
+    if (Object.keys(kept).length) state.ratios[key] = kept;
+  }
+  const seen = new Set();
+  const cells = Array.isArray(raw.cells) ? raw.cells : [];
+  for (let i = 0; i < SLOTS; i++) {
+    const ref = cleanRef(cells[i]);
+    if (!ref || seen.has(ref.address)) continue;
+    seen.add(ref.address);
+    state.cells[i] = ref;
+  }
+  const { count } = dims(state.preset);
+  if (Number.isInteger(raw.zoom) && raw.zoom >= 0 && raw.zoom < count && state.cells[raw.zoom]) state.zoom = raw.zoom;
+  if (typeof raw.back === "string" && raw.back && raw.back !== LAYOUT) state.back = raw.back;
+  return state;
+}
+
+export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Preserve row-major slot indices, including slots outside the visible area. */
+export function setPreset(state, preset) {
+  return parseSize(preset) ? normalize({ ...state, preset, zoom: null }) : state;
+}
+
+export function slotOf(state, address) {
+  return state.cells.findIndex((ref) => ref?.address === address);
+}
+
+/** Puts a shell in a slot. A shell is on the grid once: one already placed elsewhere moves
+ *  here and what was here takes its old slot (a swap). */
+export function assign(state, slot, ref) {
+  const clean = cleanRef(ref);
+  if (!clean || !Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return state;
+  const next = normalize(state);
+  const from = slotOf(next, clean.address);
+  if (from === slot) { next.cells[slot] = clean; return next; }
+  const displaced = next.cells[slot];
+  next.cells[slot] = clean;
+  if (from >= 0) next.cells[from] = displaced;
+  next.zoom = null;
+  return normalize(next);
+}
+
+/** Removes the view from a slot. The shell itself is never touched. */
+export function closeCell(state, slot) {
+  const next = normalize(state);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return next;
+  next.cells[slot] = null;
+  if (next.zoom === slot) next.zoom = null;
+  return next;
+}
+
+export function toggleZoom(state, slot) {
+  const next = normalize(state);
+  const { count } = dims(next.preset);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= count || !next.cells[slot]) return next;
+  next.zoom = next.zoom === slot ? null : slot;
+  return next;
+}
+
+export function swap(state, a, b) {
+  const next = normalize(state);
+  const { count } = dims(next.preset);
+  if (![a, b].every((slot) => Number.isInteger(slot) && slot >= 0 && slot < count) || a === b) return next;
+  [next.cells[a], next.cells[b]] = [next.cells[b], next.cells[a]];
+  next.zoom = null;
+  return next;
+}
+
+/** Fills the empty visible slots with shells that are not on the grid yet, in list order. */
+export function fill(state, shells) {
+  let next = normalize(state);
+  const { count } = dims(next.preset);
+  const free = shells.filter((shell) => slotOf(next, shell.address) < 0);
+  for (let slot = 0; slot < count && free.length; slot++) {
+    if (!next.cells[slot]) next = assign(next, slot, free.shift());
+  }
+  return next;
+}
+
+/** The slot next to `slot` in a direction, skipping nothing: null at the edge. */
+export function neighbor(state, slot, direction) {
+  const { rows, cols, count } = dims(state.preset);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= count) return null;
+  let row = Math.floor(slot / cols), col = slot % cols;
+  if (direction === "left") col--; else if (direction === "right") col++;
+  else if (direction === "up") row--; else if (direction === "down") row++;
+  else return null;
+  if (row < 0 || row >= rows || col < 0 || col >= cols) return null;
+  return row * cols + col;
+}
+
+/** The nearest slot holding a shell in a direction (for moving the keyboard), or null. */
+export function neighborShell(state, slot, direction) {
+  for (let at = neighbor(state, slot, direction); at !== null; at = neighbor(state, at, direction)) {
+    if (state.cells[at]) return at;
+  }
+  return null;
+}
+
+/** Drops references whose shell is gone. `shells`: live shells [{ address, pane, ... }].
+ *  `waiting(machine)`: true while that machine's list can't be trusted yet (still loading
+ *  or offline); its references are kept until it can. Never substitutes another shell. */
+export function reconcile(state, shells, waiting = () => false) {
+  const next = normalize(state);
+  const live = new Map(shells.map((shell) => [shell.address, shell]));
+  next.cells = next.cells.map((ref) => {
+    if (!ref) return null;
+    const shell = live.get(ref.address);
+    if (shell) {
+      const matches = shell.pane === ref.pane && (shell.machine ?? null) === ref.machine &&
+        (!ref.tab || shell.tab === ref.tab) && (!ref.space || shell.space === ref.space);
+      return matches ? { ...ref, tab: shell.tab ?? ref.tab, space: shell.space ?? ref.space } : null;
+    }
+    return waiting(ref.machine) ? ref : null;
+  });
+  if (next.zoom !== null && !next.cells[next.zoom]) next.zoom = null;
+  return next;
+}
+
+/** References `reconcile` would drop right now. */
+export function missing(state, shells, waiting = () => false) {
+  const kept = reconcile(state, shells, waiting);
+  return normalize(state).cells.map((ref, i) => (ref && !kept.cells[i] ? i : -1)).filter((i) => i >= 0);
+}
+
+const FRAME = { border: { width: 1, color: "border" } };
+
+function cellNode(state, slot) {
+  const ref = state.cells[slot];
+  const id = `tg-${state.preset}-cell-${slot}`;
+  if (!ref) {
+    return { id, type: "column", min: 30, ...FRAME, children: [
+      { id: `tg-empty-${slot}`, type: "block", content: { mod: MOD, props: { role: "empty", cell: slot } } },
+    ] };
+  }
+  return { id, type: "column", min: 30, ...FRAME, background: "background", children: [
+    { id: `tg-head-${slot}`, type: "block", size: { px: HEADER_PX },
+      content: { mod: MOD, props: { role: "header", cell: slot, terminal: ref.address } } },
+    { id: `tg-term-${slot}`, type: "block", content: { terminal: ref.address } },
+  ] };
+}
+
+/** The children of the grid node for a state: rows of cells. While a cell is zoomed, the
+ *  other rows and cells are hidden, not removed, so their sizes survive. */
+export function gridChildren(state) {
+  const st = normalize(state);
+  const { rows, cols } = dims(st.preset);
+  const zoomRow = st.zoom === null ? null : Math.floor(st.zoom / cols);
+  const out = [];
+  for (let row = 0; row < rows; row++) {
+    const children = [];
+    for (let col = 0; col < cols; col++) {
+      const slot = row * cols + col;
+      const node = cellNode(st, slot);
+      if (st.zoom !== null && st.zoom !== slot) node.hidden = true;
+      children.push(node);
+    }
+    const node = { id: `tg-${st.preset}-row-${row}`, type: "row", min: 30, gap: 0, divider: { width: 1, color: "border", hover: "accent" }, children };
+    if (zoomRow !== null && zoomRow !== row) node.hidden = true;
+    out.push(node);
+  }
+  return out;
+}
+
+export function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of [...(node.children ?? []), ...(node.floating ?? [])]) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export function gridSizes(tree, preset) {
+  const grid = findNode(tree, GRID_CONTENT_ID) ?? findNode(tree, GRID_ID);
+  const prefix = `tg-${preset}-`;
+  const sizes = {};
+  for (const row of grid?.children ?? []) {
+    if (!row.id?.startsWith(prefix)) continue;
+    if (row.size) sizes[row.id.slice(prefix.length)] = row.size;
+    for (const cell of row.children ?? []) if (cell.size) sizes[cell.id.slice(prefix.length)] = cell.size;
+  }
+  return sizes;
+}
+
+/** Compare the visible cells and their styling while ignoring user-resized rows and cells. */
+export function signature(tree) {
+  const grid = findNode(tree, GRID_CONTENT_ID) ?? findNode(tree, GRID_ID);
+  if (!grid) return null;
+  const walk = (node) => [
+    node.id, Boolean(node.hidden), node.gap ?? 0, node.radius ?? 0,
+    node.content?.mod ? node.size?.px ?? null : null, node.content?.terminal ?? null,
+    node.content?.mod ? [node.content.mod, node.content.props ?? null] : null,
+    (node.children ?? []).map(walk),
+  ];
+  return JSON.stringify([tree.font_size ?? null, grid.gap ?? 0, (grid.children ?? []).map(walk)]);
+}
+
+/** `tree` (the grid layout as the app has it) with its grid rebuilt for `state`. Everything
+ *  outside the grid node is kept as it is; row and cell sizes the person dragged are kept by
+ *  node id. Returns null when `tree` is not the grid layout: it must never be applied to
+ *  another layout. */
+export function applyGrid(tree, state) {
+  if (!tree || typeof tree !== "object" || tree.id !== ROOT_ID) return null;
+  const next = clone(tree);
+  const grid = findNode(next, GRID_CONTENT_ID) ?? findNode(next, GRID_ID);
+  if (!grid) return null;
+  const kept = state?.ratios?.[state.preset] ?? gridSizes(tree, state?.preset);
+  const children = gridChildren(state);
+  const visit = (node) => {
+    const size = kept[node.id.slice(`tg-${state?.preset}-`.length)];
+    if (size) node.size = size;
+    for (const child of node.children ?? []) visit(child);
+  };
+  children.forEach(visit);
+  grid.children = children;
+  return next;
+}
+
+export function usageNode() {
+  return { id: USAGE_ID, type: "block", size: { px: 28 }, content: { mod: "usage-bar" } };
+}
+
+/** `tree` with the Usage Bar row present or absent (the grid works without it). */
+export function withUsage(tree, present) {
+  const next = clone(tree);
+  const at = (next.children ?? []).findIndex((child) => child.id === USAGE_ID);
+  if (present && at < 0) next.children.push(usageNode());
+  if (!present && at >= 0) next.children.splice(at, 1);
+  return next;
+}
+
+/** layouts/terminal-grid.json as installed. No theme, fonts or colors of its own: it shows
+ *  the person's settings, like Herdr's main layout. `back`: the layout the bar returns to. */
+export function baseLayout({ usageBar = false, back = null, state = null } = {}) {
+  const props = { role: "bar" };
+  if (back && back !== LAYOUT) props.back = back;
+  const tree = {
+    id: ROOT_ID, type: "column", titlebar: "none", traffic_lights: [14, 13], background: "canvas",
+    children: [
+      { id: BAR_ID, type: "block", size: { px: 40 }, window_drag: true, content: { mod: MOD, props } },
+      { id: GRID_ID, type: "column", gap: 0, children: gridChildren(normalize(state)) },
+    ],
+  };
+  return usageBar ? withUsage(tree, true) : tree;
+}

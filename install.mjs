@@ -1,0 +1,629 @@
+#!/usr/bin/env node
+// herdr-koboolean-toolkit installer. Node.js 18+.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  LAYOUT, ROOT_ID, findNode,
+} from "./features/terminal-grid/mods/terminal-grid/core.js";
+
+import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+
+export const VERSION = "0.2.0";
+const PROJECT = "herdr-koboolean-toolkit";
+export const MIN_APP = "0.1.18";
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
+// Written into mod folders by the app itself: never ours to copy or delete.
+const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
+
+export const FEATURES = {
+  "usage-bar": { title: "Unified Usage Bar", mod: "usage-bar", data: "data/usage-bar" },
+  "terminal-grid": { title: "Cross-Space Terminal Grid", mod: "terminal-grid", layout: LAYOUT },
+  "git-tools": { title: "git-tools 터미널 영역 통합", mod: "terminal-grid" },
+};
+
+// ---- small pure helpers --------------------------------------------------------------------
+
+export function compareVersions(a, b) {
+  const parts = (v) => String(v).match(/\d+/g)?.map(Number) ?? [];
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0) ? -1 : 1;
+  }
+  return 0;
+}
+
+const text = (action) => (typeof action === "string" ? action : JSON.stringify(action));
+
+/** Adds `wanted` to `keys` without taking a key the person already uses for something else.
+ *  The grid's own section may shadow global keys (that is its purpose); a key already set
+ *  inside that section to something else is left. Returns the added bindings for the manifest. */
+export function mergeKeys(keys, wanted) {
+  const out = structuredClone(keys ?? {}), added = [], lines = [];
+  for (const [section, binds] of Object.entries(wanted)) {
+    for (const [key, action] of Object.entries(binds)) {
+      const now = out[section]?.[key];
+      if (text(now) === text(action)) continue;
+      const taken = now !== undefined ? section
+        : section === "global" && out.terminal?.[key] !== undefined ? "terminal" : null;
+      if (taken) {
+        lines.push(`  key ${key} is already ${text(out[taken][key])} (${taken}): left as it is`);
+        continue;
+      }
+      (out[section] ??= {})[key] = action;
+      added.push({ section, key, action });
+    }
+  }
+  return { keys: out, added, lines };
+}
+
+/** Removes bindings this toolkit added, only where they still hold what it wrote. */
+export function removeKeys(keys, added) {
+  const out = structuredClone(keys ?? {});
+  let removed = 0;
+  for (const { section, key, action } of added ?? []) {
+    if (out[section] && text(out[section][key]) === text(action)) {
+      delete out[section][key];
+      removed++;
+      if (section !== "global" && section !== "terminal" && Object.keys(out[section]).length === 0) delete out[section];
+    }
+  }
+  return { keys: out, removed };
+}
+
+/** Every layout block that shows `mod`: [{ layout, id }]. */
+export function modReferences(layouts, mod) {
+  const hits = [];
+  const walk = (name, node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.content?.mod === mod) hits.push({ layout: name, id: node.id ?? null });
+    if (node.content?.pane?.header?.content?.mod === mod) hits.push({ layout: name, id: node.id ?? null });
+    for (const child of [...(node.children ?? []), ...(node.floating ?? [])]) walk(name, child);
+    if (node.header && typeof node.header === "object") walk(name, { content: node.header.content ?? node.header });
+  };
+  for (const [name, tree] of Object.entries(layouts)) walk(name, tree);
+  return hits;
+}
+
+/** `tree` (a personal layout) with a Usage Bar row under everything else. Root-only fields
+ *  stay on the root. Null when it already shows the bar. */
+export function dockUsage(tree) {
+  if (modReferences({ x: tree }, "usage-bar").length) return null;
+  const next = structuredClone(tree);
+  const bar = { id: "usage-bar", type: "block", size: { px: 28 }, content: { mod: "usage-bar" } };
+  if (next.type === "column") {
+    next.children = [...(next.children ?? []), bar];
+    return next;
+  }
+  const inner = { id: `${next.id ?? "root"}-body`, type: next.type };
+  for (const field of ["children", "content", "gap", "divider", "resizable", "padding", "active", "header"]) {
+    if (next[field] !== undefined) { inner[field] = next[field]; delete next[field]; }
+  }
+  next.type = "column";
+  next.children = [inner, bar];
+  return next;
+}
+
+// ---- files -------------------------------------------------------------------------------------
+
+const hash = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 16);
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+const exists = (file) => fs.existsSync(file);
+
+function writeWhole(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temp, data);
+  fs.renameSync(temp, file);
+}
+const writeJson = (file, value) => writeWhole(file, JSON.stringify(value, null, 2) + "\n");
+
+function listFiles(dir, base = dir) {
+  if (!exists(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "__pycache__") return [];
+    if (entry.isDirectory()) return listFiles(full, base);
+    const rel = path.relative(base, full).split(path.sep).join("/");
+    return APP_WRITTEN.has(rel) || /\.test\.m?js$/.test(rel) ? [] : [rel];
+  });
+}
+
+export function resolveHome(options = {}, env = process.env) {
+  const fallback = path.join(os.homedir(), ".config", "herdr-app");
+  const xdg = env.XDG_CONFIG_HOME && path.join(env.XDG_CONFIG_HOME, "herdr-app");
+  const roaming = process.platform === "win32" && env.APPDATA && path.join(env.APPDATA, "herdr-app");
+  return path.resolve(options.home ?? env.HERDR_APP_HOME ??
+    (xdg || [fallback, roaming].find((candidate) => candidate && exists(path.join(candidate, "layouts"))) || fallback));
+}
+
+// ---- the installer -------------------------------------------------------------------------------
+
+export class Toolkit {
+  constructor({ home, source = HERE, app = true, force = false, keys = true, usageOriginal = null, log = console.log, platform = process.platform } = {}) {
+    Object.assign(this, { home, source, app, force, keys, usageOriginal, log, platform });
+    this.own = path.join(home, PROJECT);
+    this.legacy = path.join(home, "herdr-toolkit");
+    this.manifestFile = path.join(this.own, "manifest.json");
+    this.backedUp = null;
+  }
+
+  manifest() {
+    const file = exists(this.manifestFile) ? this.manifestFile : path.join(this.legacy, "manifest.json");
+    const manifest = exists(file) ? readJson(file) : { version: VERSION, features: {}, backups: [] };
+    for (const root of [this.legacy, this.own]) {
+      const backupsDir = path.join(root, "backups");
+      if (!exists(backupsDir)) continue;
+      const backups = fs.readdirSync(backupsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && exists(path.join(backupsDir, entry.name, "layouts")))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry) => `${path.basename(root)}/backups/${entry.name}`);
+      manifest.backups = [...new Set([...(manifest.backups ?? []), ...backups])];
+    }
+    return manifest;
+  }
+  saveManifest(manifest) { writeJson(this.manifestFile, { ...manifest, version: VERSION }); }
+
+  herdr(args) {
+    if (!this.app) return { code: 127, out: "", err: "herdr-app not called (--no-app)" };
+    const r = spawnSync("herdr-app", args, { timeout: 15000, encoding: "utf8", env: { ...process.env, HERDR_APP_HOME: this.home } });
+    return { code: r.error?.code === "ENOENT" ? 127 : r.status ?? 1, out: r.stdout ?? "", err: r.error ? r.error.message : r.stderr ?? "" };
+  }
+
+  /** { version, running, layout } of the app this home belongs to; nulls when it can't be asked. */
+  appState() {
+    const v = this.herdr(["--version"]);
+    const version = v.code === 0 ? v.out.match(/\d+\.\d+\.\d+/)?.[0] ?? null : null;
+    const s = version ? this.herdr(["status"]) : { code: 1 };
+    let layout = null;
+    if (s.code === 0) { try { layout = JSON.parse(s.out).layout ?? null; } catch { /* not running */ } }
+    const missingSocket = /No such file or directory|os error 2\b/.test(s.err ?? "");
+    return { version, running: s.code === 0 ? true : missingSocket ? false : null, layout };
+  }
+
+  preflight() {
+    if (!exists(this.home) || !exists(path.join(this.home, "layouts"))) {
+      throw new Error(`No Herdr app home at ${this.home}. Start Herdr once, or pass --home / set HERDR_APP_HOME.`);
+    }
+    const state = this.appState();
+    if (!this.app) return state;
+    if (!state.version) {
+      if (!this.force) throw new Error("herdr-app was not found on PATH, so its version can't be checked. Install Herdr, or pass --force.");
+      this.log("  warning: herdr-app not found; continuing without checks (--force)");
+    } else if (compareVersions(state.version, MIN_APP) < 0) {
+      if (!this.force) throw new Error(`Herdr ${state.version} is older than ${MIN_APP}, the oldest version this was supported by this installer. Update Herdr, or pass --force.`);
+      this.log(`  warning: Herdr ${state.version} is older than ${MIN_APP}; continuing (--force)`);
+    } else {
+      this.log(`  Herdr ${state.version} (minimum ${MIN_APP})`);
+    }
+    return state;
+  }
+
+  backup() {
+    if (this.backedUp) return this.backedUp;
+    const now = new Date(), two = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    let dir = path.join(this.own, "backups", stamp);
+    for (let n = 2; exists(dir); n++) dir = path.join(this.own, "backups", `${stamp}-${n}`);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.join(dir, "layouts"), { mode: 0o700 });
+    for (const name of ["keys.json", "settings.json"]) {
+      if (exists(path.join(this.home, name))) fs.copyFileSync(path.join(this.home, name), path.join(dir, name));
+    }
+    for (const name of fs.readdirSync(path.join(this.home, "layouts"))) {
+      if (name.endsWith(".json")) fs.copyFileSync(path.join(this.home, "layouts", name), path.join(dir, "layouts", name));
+    }
+    for (const mod of ["usage-bar", "terminal-grid"]) {
+      const source = path.join(this.home, "mods", mod);
+      if (exists(source)) {
+        fs.cpSync(source, path.join(dir, "installed-mods", mod), { recursive: true, verbatimSymlinks: true });
+      }
+    }
+    for (const root of [this.legacy, this.own]) {
+      const file = path.join(root, "manifest.json");
+      if (!exists(file)) continue;
+      const target = path.join(dir, path.basename(root));
+      fs.mkdirSync(target);
+      fs.copyFileSync(file, path.join(target, "manifest.json"));
+    }
+    this.log(`  backup: ${dir}`);
+    return (this.backedUp = dir);
+  }
+
+  transaction(operation, { dock, restore = false } = {}) {
+    fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
+    const lock = path.join(this.own, "install.lock");
+    const fd = fs.openSync(lock, "wx", 0o600);
+    this.backedUp = null;
+    try {
+      const manifest = this.manifest();
+      const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
+        path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
+        path.join(this.home, "layouts", `${GIT_LAYOUT}.json`)]);
+        if (dock && !/^[a-zA-Z0-9_-]+$/.test(dock)) throw new Error("Invalid layout name.");
+      if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
+      if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
+      for (const name of ["usage-bar", "terminal-grid"]) {
+        const mod = FEATURES[name].mod;
+        const source = path.join(this.source, "features", name, "mods", mod);
+        for (const file of [...listFiles(source), ...Object.keys(manifest.features[name]?.files ?? {})]) {
+          if (file.split("/").includes("..") || path.isAbsolute(file)) throw new Error("Invalid manifest file path.");
+          targets.add(path.join(this.home, "mods", mod, file));
+        }
+      }
+      const before = new Map([...targets].map((file) => [file, exists(file) ? fs.readFileSync(file) : null]));
+      try {
+        return operation();
+      } catch (error) {
+        for (const [file, data] of before) {
+          const current = exists(file) ? fs.readFileSync(file) : null;
+          if (data === null && current !== null) fs.rmSync(file);
+          if (data !== null && !current?.equals(data)) writeWhole(file, data);
+        }
+        throw error;
+      }
+    } finally {
+      fs.closeSync(fd);
+      fs.rmSync(lock);
+    }
+  }
+
+  gitTools(manifest) {
+    const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+    if (!exists(file)) throw new Error("먼저 git-tools 레이아웃을 설치하세요.");
+    const tree = readJson(file);
+    if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw new Error("이미 다른 git-tools Grid 통합이 있습니다.");
+    if (!isIntegrated(tree)) { this.backup(); writeJson(file, installGrid(tree)); }
+    else if (compactGridBar(tree)) { this.backup(); writeJson(file, tree); }
+    const entry = (manifest.features[GIT_LAYOUT] ??= { version: VERSION, keys: [] });
+    if (!this.keys) return;
+    const keysFile = path.join(this.home, "keys.json");
+    const keys = exists(keysFile) ? readJson(keysFile) : {};
+    const legacy = manifest.features["terminal-grid"]?.keys ?? [];
+    const oldToggle = legacy.filter((binding) => binding.section === "global" && binding.action === `layout.switch:${LAYOUT}`);
+    const cleaned = removeKeys(keys, oldToggle).keys;
+    const section = `layout:${GIT_LAYOUT}`;
+    const toggle = this.platform === "darwin" ? "cmd-alt-g" : "ctrl-shift-g";
+    const mine = {};
+    if (cleaned.global?.[toggle] !== undefined || cleaned.terminal?.[toggle] !== undefined) {
+      this.log(`  ${toggle} 기존 단축키 유지. 탭 막대 버튼을 사용하세요.`);
+    } else {
+      mine[toggle] = "terminal-grid.toggle";
+    }
+    for (const direction of ["left", "right", "up", "down"]) {
+      const key = `${this.platform === "darwin" ? "cmd" : "ctrl"}-alt-${direction}`;
+      const original = cleaned.global?.[key];
+      if (cleaned.terminal?.[key] === undefined && original === `pane.go:${direction}`) {
+        mine[key] = `terminal-grid.direction-${direction}-pane`;
+      }
+    }
+    for (const [key, action] of Object.entries(cleaned.global ?? {})) {
+      if (cleaned.terminal?.[key] === undefined && cleaned[section]?.[key] === undefined &&
+          (action === "tab.close" || action === "pane.close")) {
+        mine[key] = action === "tab.close" ? "terminal-grid.safe-tab-close" : "terminal-grid.safe-pane-close";
+      }
+    }
+    const merged = mergeKeys(cleaned, { [section]: mine });
+    if (JSON.stringify(merged.keys) !== JSON.stringify(keys)) { this.backup(); writeJson(keysFile, merged.keys); }
+    entry.keys.push(...merged.added);
+    entry.displaced = [...(entry.displaced ?? []), ...oldToggle.filter(({section, key, action}) => keys[section]?.[key] === action)];
+  }
+
+  layouts() {
+    const out = {};
+    for (const name of fs.readdirSync(path.join(this.home, "layouts"))) {
+      if (!name.endsWith(".json")) continue;
+      try { out[name.slice(0, -5)] = readJson(path.join(this.home, "layouts", name)); } catch { /* invalid: not ours to judge */ }
+    }
+    return out;
+  }
+
+  /** Copies a feature's mod folder. Files of an earlier install that the source no longer has
+   *  are removed; files the toolkit never wrote are left. Returns { changed, files }. */
+  copyMod(feature, previous = {}, originals = {}) {
+    const from = path.join(this.source, "features", feature, "mods", FEATURES[feature].mod);
+    const to = path.join(this.home, "mods", FEATURES[feature].mod);
+    const files = {};
+    let changed = 0;
+    for (const rel of listFiles(from)) {
+      const data = fs.readFileSync(path.join(from, rel));
+      files[rel] = hash(data);
+      const target = path.join(to, rel);
+      if (exists(target)) {
+        const current = fs.readFileSync(target);
+        if (previous[rel] && previous[rel] !== hash(current) && hash(current) !== files[rel]) {
+          throw new Error(`사용자가 편집한 Mod 파일이 있습니다: ${target}`);
+        }
+        if (!previous[rel] && !originals[rel]) {
+          const backup = this.backup();
+          const original = path.join(backup, "mods", FEATURES[feature].mod, rel);
+          writeWhole(original, current);
+          originals[rel] = path.relative(this.home, original);
+        }
+        if (hash(current) === files[rel]) continue;
+      }
+      if (!changed) this.backup();
+      writeWhole(target, data);
+      changed++;
+    }
+    for (const rel of Object.keys(previous)) {
+      if (files[rel] || !exists(path.join(to, rel))) continue;
+      const target = path.join(to, rel);
+      if (hash(fs.readFileSync(target)) !== previous[rel]) throw new Error(`사용자가 편집한 Mod 파일이 있습니다: ${target}`);
+      this.backup();
+      if (originals[rel]) writeWhole(target, fs.readFileSync(path.join(this.home, originals[rel])));
+      else fs.rmSync(target);
+      changed++;
+    }
+    return { changed, files };
+  }
+
+  hasUsageSource() { return exists(path.join(this.source, "features", "usage-bar", "mods", "usage-bar", "main.js")); }
+
+  hasUsageBar() { return exists(path.join(this.home, "mods", "usage-bar", "main.js")); }
+
+  check(feature) {
+    if (!this.app) return null;
+    const r = this.herdr(["check", path.join(this.home, "mods", FEATURES[feature].mod)]);
+    if (r.code === 127 && this.force) return null;
+    if (r.code !== 0) throw new Error(`herdr-app check failed for ${FEATURES[feature].mod}:\n${r.out}${r.err}`);
+    this.log(`  check: ${FEATURES[feature].mod} passes herdr-app check`);
+    return true;
+  }
+
+  install(names, { dock = null } = {}) {
+    if (names.includes("usage-bar") && !this.hasUsageSource()) {
+      throw new Error("Usage Bar 소스는 공개 배포에 포함되지 않습니다.");
+    }
+    return this.transaction(() => {
+      this.preflight();
+      const manifest = this.manifest();
+      const configured = new Set(names);
+      if (configured.has(GIT_LAYOUT)) configured.add("terminal-grid");
+      if (this.app && configured.has("usage-bar")) {
+        const python = spawnSync(this.platform === "win32" ? "python" : "python3", ["--version"], { encoding: "utf8", timeout: 5000 });
+        if (python.status !== 0 || !/^Python 3\./.test(python.stdout.trim())) throw new Error("Python 3 is required for the Usage Bar.");
+      }
+      for (const name of ["usage-bar", "terminal-grid"]) {
+        if (!configured.has(name)) continue;
+        const entry = (manifest.features[name] ??= {});
+        entry.originals ??= {};
+        if (name === "usage-bar" && this.usageOriginal && !Object.keys(entry.originals).length) {
+          const existing = Object.keys(entry.files ?? {});
+          const backup = this.backup();
+          for (const file of existing) {
+            const original = path.join(backup, "mods", "usage-bar", file);
+            writeWhole(original, fs.readFileSync(path.join(this.usageOriginal, file)));
+            entry.originals[file] = path.relative(this.home, original);
+          }
+        }
+        const copied = this.copyMod(name, entry.files, entry.originals);
+        entry.files = copied.files;
+        entry.version = VERSION;
+        this.check(name);
+      }
+      if (configured.has(GIT_LAYOUT)) this.gitTools(manifest);
+      if (configured.has("usage-bar")) {
+        const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+        if (exists(file)) {
+          const tree = readJson(file);
+          const row = findNode(tree, "status-row");
+          if (row?.type === "row" && !modReferences({ git: tree }, "usage-bar").length) {
+            if (findNode(tree, "tg-toolkit-usage")) throw new Error("git-tools: Usage Bar ID 충돌");
+            this.backup();
+            row.children.unshift({ id: "tg-toolkit-usage", type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } });
+            writeJson(file, tree);
+            manifest.features["usage-bar"].gitSlot = true;
+          }
+        }
+      }
+      if (dock) this.dock(dock, manifest);
+      this.saveManifest(manifest);
+      return manifest;
+    }, { dock });
+  }
+
+  dock(layoutName, manifest) {
+    const file = path.join(this.home, "layouts", `${layoutName}.json`);
+    if (SHIPPED_LAYOUTS.includes(layoutName)) throw new Error(`${layoutName} is Herdr's own layout and is replaced on every start. Clone it first: herdr-app do layout.clone '{"name":"${layoutName}","as":"my-${layoutName}"}'`);
+    if (!exists(file)) throw new Error(`No layouts/${layoutName}.json.`);
+    const next = dockUsage(readJson(file));
+    if (!next) { this.log(`  dock: ${layoutName} already shows the Usage Bar`); return; }
+    this.backup();
+    writeJson(file, next);
+    ((manifest.features["usage-bar"] ??= {}).docked ??= []).push(layoutName);
+    this.saveManifest(manifest);
+    this.log(`  dock: added the Usage Bar row to layouts/${layoutName}.json`);
+  }
+
+  uninstall(names) {
+    return this.transaction(() => {
+      const manifest = this.manifest();
+      const selected = new Set(names);
+      if (selected.has("terminal-grid") && manifest.features[GIT_LAYOUT] && !selected.has(GIT_LAYOUT)) {
+        throw new Error("git-tools 통합을 먼저 제거하세요.");
+      }
+      this.backup();
+      const keysFile = path.join(this.home, "keys.json");
+      let keys = exists(keysFile) ? readJson(keysFile) : null;
+      const entry = manifest.features[GIT_LAYOUT];
+      if (entry && selected.has(GIT_LAYOUT)) {
+        const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+        writeJson(file, removeGrid(readJson(file)));
+        if (keys) {
+          keys = removeKeys(keys, entry.keys).keys;
+          if (!selected.has("terminal-grid") && exists(path.join(this.home, "layouts", `${LAYOUT}.json`))) {
+            for (const {section, key, action} of entry.displaced ?? []) {
+              if (keys[section]?.[key] === undefined) (keys[section] ??= {})[key] = action;
+            }
+          }
+        }
+        delete manifest.features[GIT_LAYOUT];
+      }
+      for (const name of ["terminal-grid", "usage-bar"]) {
+        const feature = manifest.features[name];
+        if (!selected.has(name) || !feature) continue;
+        if (name === "terminal-grid") {
+          const file = path.join(this.home, "layouts", `${LAYOUT}.json`);
+          const tree = exists(file) ? readJson(file) : null;
+          if (tree?.id === ROOT_ID && feature.keys?.length) {
+            const state = this.appState();
+            if (state.running && state.layout === LAYOUT) throw new Error("현재 이전 Grid 레이아웃이 열려 있습니다. git-tools로 이동한 뒤 다시 실행하세요.");
+            fs.rmSync(file);
+          }
+          if (keys) keys = removeKeys(keys, feature.keys).keys;
+        }
+        if (feature.gitSlot) {
+          const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+          if (exists(file)) {
+            const tree = readJson(file);
+            const row = findNode(tree, "status-row");
+            if (row?.children) {
+              row.children = row.children.filter((child) => child.id !== "tg-toolkit-usage" || child.content?.mod !== "usage-bar");
+              writeJson(file, tree);
+            }
+          }
+        }
+        const references = modReferences(this.layouts(), FEATURES[name].mod);
+        if (references.length && name === "usage-bar") {
+          // Claim of ownership starts with the toolkit's installation. Mounted slots may
+          // belong to the user. Restore the pre-update Mod where one was captured.
+          const completeOriginal = ["main.js", "mod.json", "collect.py", "tokens.svg"].every((rel) => feature.originals?.[rel]);
+          if (!completeOriginal) throw new Error("사용량 막대가 레이아웃에 연결되어 있습니다. 이전 Usage Bar를 복원하거나 해당 슬롯을 제거한 뒤 다시 실행하세요.");
+        } else if (references.length) {
+          throw new Error(`Mod가 레이아웃에 연결되어 있습니다: ${references.map((ref) => ref.layout).join(", ")}`);
+        }
+        for (const [rel, ownedHash] of Object.entries(feature.files ?? {})) {
+          const file = path.join(this.home, "mods", FEATURES[name].mod, rel);
+          if (!exists(file) || hash(fs.readFileSync(file)) !== ownedHash) continue;
+          if (feature.originals?.[rel]) writeWhole(file, fs.readFileSync(path.join(this.home, feature.originals[rel])));
+          else fs.rmSync(file);
+        }
+        delete manifest.features[name];
+      }
+      if (keys && JSON.stringify(keys) !== JSON.stringify(readJson(keysFile))) writeJson(keysFile, keys);
+      this.saveManifest(manifest);
+      return manifest;
+    });
+  }
+
+  /** Puts keys.json, settings.json and layouts/*.json back from a backup (default: the oldest,
+   *  the state before this toolkit first changed anything). Backs up the present state first. */
+  restore(which = null) {
+    return this.transaction(() => this.restoreSettings(which), { restore: true });
+  }
+
+  restoreSettings(which) {
+    const manifest = this.manifest();
+    const list = manifest.backups ?? [];
+    if (!list.length) throw new Error("No backups recorded.");
+    const rel = which ? list.find((item) => item === which || item.endsWith(`/${which}`)) : list.at(-1);
+    if (!rel) throw new Error(`No backup named ${which}. Recorded: ${list.join(", ")}`);
+    const from = path.join(this.home, rel);
+    this.backup();
+    for (const name of ["keys.json", "settings.json"]) {
+      if (exists(path.join(from, name))) fs.copyFileSync(path.join(from, name), path.join(this.home, name));
+    }
+    for (const name of fs.readdirSync(path.join(from, "layouts"))) {
+      if (name === `${LAYOUT}.json` && !exists(path.join(this.home, "mods", "terminal-grid"))) continue;
+      const target = path.join(this.home, "layouts", name);
+      if (!exists(target) || SHIPPED_LAYOUTS.includes(name.slice(0, -5))) continue;
+      const raw = fs.readFileSync(path.join(from, "layouts", name));
+      const tree = JSON.parse(raw);
+      if (isIntegrated(tree) && !exists(path.join(this.home, "mods", "terminal-grid", "integration.js"))) continue;
+      if (modReferences({ restored: tree }, "usage-bar").length && !this.hasUsageBar()) continue;
+      writeWhole(target, raw);
+    }
+    this.log(`restored keys.json, settings.json and layouts from ${from}`);
+  }
+
+  status() {
+    const manifest = this.manifest(), state = this.appState();
+    this.log(`home:    ${this.home}`);
+    const connection = state.running === null ? "window status unavailable"
+      : state.running ? `window open, layout ${state.layout ?? "unknown"}` : "no window socket";
+    this.log(`Herdr:   ${state.version ?? "not found"}, ${connection}`);
+    this.log(`toolkit: ${VERSION} (requires Herdr ${MIN_APP}+)`);
+    for (const [name, feature] of Object.entries(FEATURES)) {
+      const entry = manifest.features[name];
+      const dir = exists(path.join(this.home, "mods", feature.mod));
+      this.log(`${name.padEnd(14)} ${entry ? `installed ${entry.version}` : dir ? "present, not installed by this toolkit" : "not installed"}`);
+    }
+    this.log(`backups: ${(manifest.backups ?? []).length ? manifest.backups.join(", ") : "none"}`);
+    return manifest;
+  }
+}
+
+// ---- command line --------------------------------------------------------------------------------
+
+export function parseArgs(argv) {
+  const options = { command: argv[0] ?? "install", names: [], force: false, app: true, keys: true, purge: false };
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--force") options.force = true;
+    else if (arg === "--no-app") options.app = false;
+    else if (arg === "--no-keys") options.keys = false;
+    else if (arg === "--purge") options.purge = true;
+    else if (arg === "--home") options.home = argv[++i];
+    else if (arg === "--dock") options.dock = argv[++i];
+    else if (arg === "--usage-original") options.usageOriginal = argv[++i];
+    else if (arg.startsWith("--")) throw new Error(`Unknown option ${arg}`);
+    else options.names.push(arg);
+  }
+  return options;
+}
+
+export function featureNames(names, fallbackAll) {
+  if (!names.length) {
+    if (fallbackAll) return Object.keys(FEATURES);
+    throw new Error("Name what to uninstall: usage-bar, terminal-grid or all.");
+  }
+  if (names.includes("all")) return Object.keys(FEATURES);
+  for (const name of names) if (!FEATURES[name]) throw new Error(`Unknown feature ${name}. Features: ${Object.keys(FEATURES).join(", ")}, all.`);
+  // usage-bar first, so a grid installed in the same run finds it.
+  return Object.keys(FEATURES).filter((name) => names.includes(name));
+}
+
+export function main(argv, env = process.env) {
+  const options = parseArgs(argv);
+  const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys, usageOriginal: options.usageOriginal });
+  switch (options.command) {
+    case "install":
+    case "update": {
+      const requested = featureNames(options.names, true);
+      const bulk = !options.names.length || options.names.includes("all");
+      const names = bulk && !kit.hasUsageSource() ? requested.filter(name => name !== "usage-bar") : requested;
+      kit.install(names, { dock: options.dock ?? null });
+      console.log("설치 완료. git-tools 통합을 설치했다면 탭 막대의 터미널 그리드 버튼을 사용하세요.");
+      break;
+    }
+    case "uninstall":
+      kit.uninstall(featureNames(options.names, false).reverse(), { purge: options.purge });
+      break;
+    case "restore":
+      kit.restore(options.names[0] ?? null);
+      break;
+    case "backup":
+      kit.transaction(() => kit.backup());
+      break;
+    case "status":
+      kit.status();
+      break;
+    default:
+      throw new Error(`Unknown command ${options.command}. Commands: install, update, uninstall, backup, restore, status.`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`${PROJECT}: ${error.message}`);
+    process.exit(1);
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Terminal Grid",
+  "place": "none",
+  "overlay": { "kind": "dialog", "width": 460, "height": 440 },
+  "palette": [
+    { "title": "Terminal Grid: show", "command": "layout.switch", "args": { "name": "terminal-grid" }, "words": "grid split cross space shells 그리드 분할" }
+  ]
+}

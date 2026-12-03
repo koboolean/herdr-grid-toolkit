@@ -1,0 +1,10 @@
+{
+  "name": "herdr-koboolean-toolkit",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/koboolean/herdr-koboolean-toolkit.git" },
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test" }
+}

@@ -1,0 +1,652 @@
+// Cross-Space Terminal Grid. One mod, four roles (props().role):
+//   bar     the grid layout's top bar: split presets, fill, back. The only copy that changes
+//           the layout: it rebuilds the grid node with layout.set whenever the saved state
+//           and the shown tree differ, and drops shells that are gone.
+//   header  one per shown shell: where it lives, what runs in it, go / replace / zoom / close.
+//   empty   a cell without a shell: opens the picker.
+//   picker  a popup listing every shell of every space and tab, grouped by space.
+//
+// The grid only *views* shells: a cell is Herdr's own terminal block ({ "terminal": address })
+// attached to a terminal that stays in its space, tab and pane. Nothing here starts, moves,
+// parks or ends a terminal; "close" removes the view. Pane commands (split, close, zoom,
+// swap) are never run on a cell: the grid has its own, delivered as terminal-grid.<command>.
+
+import { View, div, svg, image } from "gpui-kit";
+import { Button, Input, InputState, h_flex, v_flex } from "gpui-base";
+import {
+  appHome, exec, notify, props, readTextFile, writeTextFile, run, theme, shared, setShared, layout, panes, spaces, machines, focused,
+  openOverlay, closeOverlay, nextCommand, settings, checking, window as appWindow,
+} from "herdr";
+import {
+  LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
+  closeCell, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature,
+} from "./core.js";
+
+import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+
+const BASE_KEY = "terminal-grid.base-font";
+let viewport;
+let pendingViewport;
+const LANG_KEY = "terminal-grid.lang";
+const FOCUS_KEY = "terminal-grid.focus";
+const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
+
+const TEXT = {
+  ko: {
+    title: "터미널 그리드", fill: "빈 셀 채우기", back: "돌아가기", pick: "셸 선택", replace: "셸 교체",
+    go: "원래 스페이스로 이동", zoom: "셀 확대", unzoom: "원래대로", close: "그리드에서 닫기 (셸은 유지)",
+    empty: "빈 셀", chooseFor: (n) => `셀 ${n}에 표시할 셸`, here: "이 컴퓨터", shown: (n) => `셀 ${n}`,
+    current: "현재 셀", none: "표시할 셸이 없습니다.", hint: "기존 셸만 표시합니다. 새 셸은 만들지 않습니다.",
+    moves: "선택하면 이 셀로 옮깁니다", clear: "이 셀 비우기", needs: "확인 필요", shells: (a, b) => `${a}/${b} 셀`,
+    notGrid: "터미널 그리드 레이아웃에서만 동작합니다.", closeHint: "닫기", lang: "English",
+  },
+  en: {
+    title: "Terminal Grid", fill: "Fill empty cells", back: "Back", pick: "Choose a shell", replace: "Replace shell",
+    go: "Go to its space", zoom: "Zoom cell", unzoom: "Restore", close: "Close in grid (shell keeps running)",
+    empty: "Empty cell", chooseFor: (n) => `Shell for cell ${n}`, here: "This computer", shown: (n) => `Cell ${n}`,
+    current: "This cell", none: "No shells to show.", hint: "Shows existing shells only. Never starts a new one.",
+    moves: "Choosing it moves it here", clear: "Empty this cell", needs: "Needs you", shells: (a, b) => `${a}/${b} cells`,
+    notGrid: "Works in the Terminal Grid layout only.", closeHint: "Close", lang: "한국어",
+  },
+};
+
+function lang() {
+  const saved = shared(LANG_KEY);
+  if (saved === "ko" || saved === "en") return saved;
+  return "ko";
+}
+const tr = () => TEXT[lang()];
+
+const load = () => normalize(shared(STATE_KEY));
+function save(next) {
+  const clean = normalize(next);
+  if (!same(clean, load())) setShared(STATE_KEY, clean);
+  return clean;
+}
+
+/** Every shell Herdr shows in a pane, in space, tab, pane order, with where it lives. */
+function shells() {
+  const tabs = new Map();
+  for (const space of spaces()) for (const tab of space.tabs) tabs.set(tab.id, { space, tab });
+  const out = [];
+  for (const pane of panes()) {
+    if (!pane.terminal) continue;
+    const home = tabs.get(pane.tab);
+    if (!home) continue;
+    out.push({
+      address: pane.terminal, pane: pane.pane, tab: pane.tab, space: home.space.id,
+      machine: home.space.machine ?? null, spaceName: home.space.name, tabName: home.tab.name,
+      title: pane.name || pane.title || "", program: pane.program ?? null, status: pane.status ?? null,
+      index: home.space.index,
+    });
+  }
+  return out;
+}
+
+/** A machine whose shells can't be listed yet: its saved cells wait, they are not dropped. */
+function waiting(machine) {
+  const entry = machines().find((item) => (item.name ?? null) === (machine ?? null));
+  return !entry || entry.layout !== "ready";
+}
+
+const standalone = () => shared("layout") === LAYOUT && layout()?.id === ROOT_ID;
+const integrated = () => shared("layout") === GIT_LAYOUT && isIntegrated(layout());
+const onGrid = () => standalone() || (integrated() && gridActive(layout()));
+
+let layoutWrite = null;
+
+// Herdr 0.1.18 limits nested JS host arguments to 16 levels. The CLI
+// accepts the same layout command as JSON and returns its actual result.
+function writeLayout(tree) {
+  layoutWrite = (async () => {
+    try {
+      const payload = JSON.stringify({ layout: tree });
+      // Windows process arguments are capped at 32,767 UTF-16 units, including
+      // quoting. Personal layouts are watched and writeTextFile checks staleness.
+      if (appWindow()?.platform === "windows" && payload.length > 24_000) {
+        const path = `${appHome()}/layouts/${shared("layout")}.json`;
+        const original = await readTextFile(path);
+        if (original === null) throw new Error("현재 레이아웃 파일을 읽을 수 없습니다.");
+        await writeTextFile(path, JSON.stringify(tree, null, 2) + "\n", original);
+        return;
+      }
+      const result = await exec("herdr-app", ["do", "layout.set", payload], { timeout: 5000 });
+      const response = JSON.parse(result.stdout);
+      if (result.code !== 0 || !response.ok) throw new Error(response.error || result.stderr);
+    } catch (error) {
+      notify({ title: "그리드 구성을 적용하지 못했습니다", body: String(error), level: "error" });
+    } finally {
+      layoutWrite = null;
+    }
+  })();
+  return layoutWrite;
+}
+
+async function toggleMode() {
+  while (layoutWrite) await layoutWrite;
+  if (!integrated()) return;
+  const active = !onGrid();
+  const state = reconcile(load(), shells());
+  const base = Number(settings()?.font_size) || 14;
+  if (active) setShared(BASE_KEY, base);
+  const tree = setIntegratedMode(layout(), state, active, active ? gridFont(state, base, viewport) : undefined);
+  if (!tree) return;
+  setShared(FOCUS_KEY, null);
+  if (active) {
+    const count = dims(state.preset).count;
+    const slot = state.zoom ?? state.cells.findIndex((ref, index) => ref && index < count);
+    if (slot >= 0) focusCell(state, slot);
+  }
+  return writeLayout(tree);
+}
+
+function programIcon(program, size, color) {
+  if (!program?.icon) return null;
+  return program.tint ? svg(program.icon).size(size).flex_none().text_color(color) : image(program.icon).w(size).h(size).flex_none();
+}
+
+function shellName(shell) {
+  const program = shell.program;
+  return shell.title || ((program?.agent || program?.shell) && program.name) || program?.name || "shell";
+}
+
+function iconButton(t, id, icon, tip, action, active = false, size = 24) {
+  return Button.new(id).size(size).flex().items_center().justify_center().rounded(6).flex_none().cursor_pointer()
+    .bg(active ? t.selected : "#00000000").text_color(active ? t.foreground : t.muted)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(tip).accessibility_label(tip)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
+    .child(svg(icon.endsWith(".svg") ? icon : ICON(icon)).size(14));
+}
+
+function statusMark(t, status, T) {
+  if (status === "working") return div().size(7).flex_none().rounded(4).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
+  if (status === "blocked") return div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child(T.needs);
+  if (status === "done") return div().size(7).flex_none().rounded(4).bg(t.done);
+  return null;
+}
+
+function machineChip(t, machine, T) {
+  return h_flex().flex_none().gap(4).items_center().px(5).h(17).rounded(4)
+    .bg(machine ? t.accent + "22" : t.raised).text_size(10.5).text_color(machine ? t.accent : t.dim)
+    .when(Boolean(machine), (el) => el.child(svg(ICON("server")).size(10)))
+    .child(machine ?? T.here);
+}
+
+function openPicker(cell) {
+  openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 440, props: { role: "picker", cell } });
+}
+
+/** Asks for the keyboard to go to a shell's cell. The bar does it once that cell's block is
+ *  really on screen: pane.focus on a terminal without a visible block would focus its pane in
+ *  its own space instead, behind the grid. */
+function requestFocus(address) {
+  if (address) setShared(FOCUS_KEY, { address, at: Date.now() });
+}
+
+function blockShown(tree, address) {
+  const walk = (node) => {
+    if (!node || node.hidden) return false;
+    if (node.content?.terminal === address) return true;
+    if (node.type === "stack") return walk(node.children?.find((child) => child.id === node.active));
+    return (node.children ?? []).some(walk);
+  };
+  return walk(tree);
+}
+
+function focusCell(state, slot) {
+  const ref = state.cells[slot];
+  if (ref) requestFocus(ref.address);
+}
+
+function focusedSlot(state) {
+  const at = focused()?.terminal;
+  if (!at || focused()?.pane) return -1;
+  const slot = slotOf(state, at);
+  return slot >= 0 && slot < dims(state.preset).count ? slot : -1;
+}
+
+function backTarget() {
+  return load().back || props()?.back || "main";
+}
+
+export default class TerminalGrid extends View {
+  init(_props, cx) {
+    this.role = props()?.role ?? "picker";
+    if (this.role === "picker") {
+      this.search = InputState.new({ placeholder: "Space, 탭 또는 셸 검색" });
+      this.search.on("change", (_event, cx) => cx.notify());
+      if (props()?.overlay && !checking()) this.search.focus();
+    }
+    this.applied = null;
+    this.tries = 0;
+    this.gone = {};
+    if (this.role !== "bar" || checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        try { this.command(command, cx); } catch (error) { console.log(`terminal-grid: ${command}: ${error}`); }
+        cx.notify();
+      }
+    });
+    // Shells that vanish are dropped only after they stay gone for a moment, so a list that
+    // is still filling in after a start or a reconnect never empties the grid.
+    cx.timer.every(180, cx => {
+      if (!pendingViewport || Date.now() - pendingViewport.at < 180) return;
+      if (pendingViewport.width && pendingViewport.height) viewport = pendingViewport;
+      pendingViewport = null;
+      cx.notify();
+    });
+    cx.timer.every(2000, (cx) => { if (this.applied || shared(FOCUS_KEY) || Object.keys(this.gone).length) cx.notify(); });
+    // Entering the grid: give the keyboard to a cell, so typing can't reach a hidden pane.
+    cx.timer.after(250, () => {
+      const state = load();
+      if (!onGrid() || focusedSlot(state) >= 0) return;
+      const { count } = dims(state.preset);
+      const first = state.zoom ?? state.cells.findIndex((ref, i) => ref && i < count);
+      if (first >= 0) focusCell(state, first);
+    });
+  }
+
+  // ---- bar: commands -------------------------------------------------------------------
+
+  command(command, _cx) {
+    if (command === "toggle") { toggleMode(); return; }
+    if (command === "safe-tab-close" || command === "safe-pane-close") {
+      if (!onGrid()) {
+        run(command === "safe-tab-close" ? "tab.close" : "pane.close");
+        return;
+      }
+      command = "close";
+    }
+    const direction = /^direction-(left|right|up|down)(-pane)?$/.exec(command);
+    if (direction) {
+      if (!onGrid()) {
+        if (direction[2]) run("pane.go", { direction: direction[1] });
+        return;
+      }
+      command = `go-${direction[1]}`;
+    }
+    if (!onGrid()) return;
+    const state = load();
+    const at = focusedSlot(state);
+    // Scripting: terminal-grid.show-<cell>-<address>, .close-<cell>, .zoom-<cell> (cells from 1).
+    const numbered = /^(show|close|zoom)-([1-9]\d*)(?:-(.+))?$/.exec(command);
+    if (numbered) {
+      const slot = Number(numbered[2]) - 1;
+      if (numbered[1] === "show") {
+        const shell = shells().find((item) => item.address === numbered[3]);
+        if (shell && slot < dims(state.preset).count) { save(assign(state, slot, shell)); requestFocus(shell.address); }
+      } else if (numbered[1] === "close") save(closeCell(state, slot));
+      else save(toggleZoom(state, slot));
+      return;
+    }
+    if (command.startsWith("go-")) {
+      const direction = command.slice(3);
+      const from = at >= 0 ? at : (state.zoom ?? 0);
+      if (state.zoom !== null) return;
+      const to = at >= 0 ? neighborShell(state, from, direction) : (state.cells[from] ? from : neighborShell(state, from, direction));
+      if (to !== null && to >= 0) focusCell(state, to);
+    } else if (command.startsWith("swap-")) {
+      if (at < 0 || state.zoom !== null) return;
+      const to = neighbor(state, at, command.slice(5));
+      if (to !== null) save(swap(state, at, to));
+    } else if (command === "zoom") {
+      const slot = at >= 0 ? at : state.zoom;
+      if (slot !== null && slot >= 0) { save(toggleZoom(state, slot)); focusCell(state, slot); }
+    } else if (command === "close") {
+      if (at >= 0) save(closeCell(state, at));
+    } else if (command === "pick") {
+      const { count } = dims(state.preset);
+      const empty = state.cells.findIndex((ref, i) => !ref && i < count);
+      openPicker(at >= 0 ? at : empty >= 0 ? empty : 0);
+    } else if (command === "fill") {
+      save(fill(state, shells()));
+    } else if (command === "back") {
+      run("layout.switch", { name: backTarget() });
+    } else if (command.startsWith("preset-") && parseSize(command.slice(7))) {
+      save(setPreset(state, command.slice(7)));
+    }
+    // "noop" and anything unknown: nothing, on purpose.
+  }
+
+  // ---- bar: keep the layout equal to the state ----------------------------------------
+
+  sync() {
+    if (checking() || layoutWrite || !onGrid()) return;
+    let state = load();
+    const list = shells();
+    const lost = missing(state, list, waiting);
+    const now = Date.now();
+    for (const slot of Object.keys(this.gone)) if (!lost.includes(Number(slot))) delete this.gone[slot];
+    for (const slot of lost) this.gone[slot] ??= now;
+    const settled = lost.filter((slot) => now - this.gone[slot] >= 3000);
+    if (settled.length) {
+      const kept = reconcile(state, list, waiting);
+      const next = normalize(state);
+      for (const slot of settled) { next.cells[slot] = kept.cells[slot]; delete this.gone[slot]; }
+      state = save(next);
+    }
+    const tree = layout();
+    if (state.zoom === null) {
+      const sizes = gridSizes(tree, state.preset);
+      if (Object.keys(sizes).length && !same(state.ratios[state.preset], sizes)) {
+        state = save({ ...state, ratios: { ...state.ratios, [state.preset]: sizes } });
+      }
+    }
+    const displayed = reconcile(state, list);
+    const font = gridFont(state, Number(shared(BASE_KEY)) || Number(settings()?.font_size) || 14, viewport);
+    const want = integrated() ? applyIntegratedGrid(tree, displayed, font) : applyGrid(tree, displayed);
+    if (!want) return;
+    const sig = signature(want);
+    if (sig === signature(tree)) {
+      this.applied = null; this.tries = 0;
+      const ask = shared(FOCUS_KEY);
+      if (ask?.address) {
+        setShared(FOCUS_KEY, null);
+        if (Date.now() - ask.at < 5000 && blockShown(tree, ask.address)) run("pane.focus", { terminal: ask.address });
+      }
+      return;
+    }
+    // Bounded: if the app keeps showing something else, stop asking instead of looping.
+    if (this.applied === sig && this.tries >= 3) return;
+    this.tries = this.applied === sig ? this.tries + 1 : 1;
+    this.applied = sig;
+    void writeLayout(want);
+  }
+
+  presets() {
+    const t = theme();
+    const { rows, cols } = dims(load().preset);
+    const target = this.targetSize ?? { rows, cols };
+    return v_flex().w_full().h(222).p(7).gap(5).bg(t.popover ?? t.chrome)
+      .child(div().px(3).text_size(12).text_color(t.foreground).child(`${target.rows} × ${target.cols}`))
+      .child(v_flex().id("tg-size-scroll").h(188).flex_none().gap(2).overflow_y_scrollbar()
+        .children(Array.from({ length: MAX_AXIS }, (_, r) => h_flex().gap(2).flex_none()
+          .children(Array.from({ length: MAX_AXIS }, (_, c) => {
+            const row = r + 1, col = c + 1;
+            const lit = row <= target.rows && col <= target.cols;
+            const select = (_e, cx) => {
+              if (this.targetSize?.rows === row && this.targetSize?.cols === col) return;
+              this.targetSize = { rows: row, cols: col };
+              cx.notify();
+            };
+            return div().id(`tg-size-${row}x${col}`).size(17).flex_none().rounded(3).cursor_pointer()
+              .bg(lit ? t.selected : t.background).border(1).border_color(lit ? t.accent : t.border)
+              .accessibility_label(`${row}행 ${col}열`)
+              .on_hover((hovered, cx) => { if (hovered) select(null, cx); })
+              .on_mouse_move(select)
+              .on_click(() => {
+                if (!onGrid() && !integrated()) return closeOverlay(props().overlay);
+                save(setPreset(load(), `${row}x${col}`));
+                closeOverlay(props().overlay);
+                if (!onGrid()) toggleMode();
+              });
+          })))));
+  }
+
+  openSizes() {
+    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 224, props: { role: "presets" } });
+  }
+
+  measure(size) {
+    const zoom = Number(settings()?.zoom) || 1;
+    const axis = props().axis;
+    const value = Math.round(size[axis] / zoom);
+    const measured = pendingViewport ?? viewport;
+    if (value <= 1 || measured?.[axis] === value) return;
+    pendingViewport = { ...measured, [axis]: value, at: Date.now() };
+  }
+
+  async evenCells() {
+    while (layoutWrite) await layoutWrite;
+    if (!onGrid()) return;
+    const state = load();
+    const tree = layout();
+    const sizes = gridSizes(tree, state.preset);
+    if (!Object.keys(sizes).length) return;
+    const grid = findNode(tree, "tg-grid-content") ?? findNode(tree, "tg-grid");
+    for (const row of grid.children) {
+      if (!row.id.startsWith(`tg-${state.preset}-row-`)) continue;
+      row.size = { weight: 1 };
+      for (const cell of row.children) cell.size = { weight: 1 };
+    }
+    save({ ...state, ratios: { ...state.ratios, [state.preset]: {} } });
+    void writeLayout(tree);
+  }
+
+  // Adapted from Herdr App v0.1.18 defaults/mods/tabs/main.js (Apache-2.0).
+  // This version renders panel controls in the Grid toolbar.
+  panelButtons(t) {
+    const tree = layout();
+    const panel = findNode(tree, "panel"), body = findNode(tree, "panel-body");
+    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const w = appWindow();
+    const buttons = [
+      ["files", "Files", "mods/files/file.svg"],
+      ["changes", "Changes", "mods/changes/changes.svg"],
+    ].filter(([id]) => enabled.includes(id)).map(([id, label, path]) => {
+      const on = panel && !panel.hidden && body?.active === id;
+      return Button.new(`tg-panel-${id}`).h_flex().h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+        .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+        .hover(el => el.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(() => {
+          if (on) run("layout.hide", { id: "panel" });
+          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+        }).child(svg(path).size(14)).child(label);
+    });
+    if (w?.buttons) buttons.push(
+      iconButton(t, "tg-window-min", "mods/tabs/win-min.svg", "창 최소화", () => run("window.minimize")),
+      iconButton(t, "tg-window-max", `mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`, "창 크기 전환", () => run("window.maximize")),
+      iconButton(t, "tg-window-close", "mods/tabs/win-close.svg", "창 닫기", () => run("window.close")),
+    );
+    return buttons;
+  }
+
+  bar() {
+    const t = theme(), T = tr();
+    if (this.role === "bar") this.sync();
+    if (props()?.integrated) {
+      const grid = onGrid();
+      return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)
+        .border_b(1).border_color(t.border)
+        .child(iconButton(t, "tg-normal-mode", "mods/workspace-chrome/terminal.svg",
+          "일반 터미널", () => { if (onGrid()) toggleMode(); }, !grid, 26))
+        .child(iconButton(t, "tg-grid-mode", "grid",
+          "터미널 그리드 · 행과 열 선택", () => this.openSizes(), grid, 26));
+    }
+    const standalone = this.role === "bar";
+    const state = load();
+    const font = Number(layout()?.font_size) || Number(settings()?.font_size) || 14;
+    const adjust = change => {
+      const current = load();
+      const fonts = { ...current.fonts };
+      if (change === 0) delete fonts[current.preset];
+      else fonts[current.preset] = Math.max(FONT_MIN, Math.min(FONT_MAX, (fonts[current.preset] ?? font) + change));
+      save({ ...current, fonts });
+    };
+    const control = (id, text, label, action, disabled = false) => Button.new(id).size(24).flex_none()
+      .rounded(5).text_color(disabled ? t.dim : t.muted).hover(el => el.bg(t.hover))
+      .tooltip(label).accessibility_label(label).disabled(disabled).on_click(action).child(text);
+    const w = appWindow();
+    const side = findNode(layout(), "sidebar");
+    const inset = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
+      ? Math.max(5, 78 / (Number(settings()?.zoom) || 1) - (standalone || side?.hidden ? 0 : side?.size?.px ?? 0)) : 5;
+    return h_flex().id("tg-bar-root").size_full().items_center().gap(3).pl(inset).pr(5).bg(t.chrome)
+      .border_b(1).border_color(t.border)
+      .child(Button.new("tg-presets").h_flex().items_center().h(24).px(6).gap(5).rounded(5)
+        .text_size(11.5).text_color(t.muted).hover(el => el.bg(t.hover))
+        .tooltip("그리드 행과 열 선택").accessibility_label("그리드 행과 열 선택")
+        .child(svg(ICON("grid")).size(14)).child(state.preset.replace("x", "×"))
+        .child(svg("mods/workspace-chrome/chevron-down.svg").size(10))
+        .on_click(() => this.openSizes()))
+      .when(!standalone, el => el
+        .child(control("tg-font-minus", "−", "그리드 글자 작게", () => adjust(-1), font <= FONT_MIN))
+        .child(div().text_size(11).text_color(t.muted).child(`${font}px`))
+        .child(control("tg-font-plus", "+", "그리드 글자 크게", () => adjust(1), font >= FONT_MAX))
+        .child(control("tg-font-reset", "↺", "그리드 글자 크기 자동으로 복원", () => adjust(0), !state.fonts[state.preset])))
+      .child(iconButton(t, "tg-fill", "fill", T.fill, () => save(fill(load(), shells()))))
+      .child(iconButton(t, "tg-even-cells", "grid", "셀을 균등하게 분할", () => this.evenCells()))
+      .child(div().flex_1().min_w(0))
+      .when(!standalone, el => el.children(this.panelButtons(t)))
+      .when(standalone, el => el.child(iconButton(t, "tg-back", "back", T.back,
+        () => run("layout.switch", { name: backTarget() }))));
+  }
+
+  // ---- header ---------------------------------------------------------------------------
+
+  cellActions(cell, ref, zoomed) {
+    const T = tr();
+    return [
+      ["go", "go", T.go, async () => {
+        if (ref.space) run("space.select", { id: ref.space });
+        if (ref.tab) run("tab.select", { id: ref.tab });
+        if (integrated()) await toggleMode();
+        else run("layout.switch", { name: backTarget() });
+        run("pane.focus", { pane: ref.pane });
+      }],
+      ["swap", "swap", T.replace, () => openPicker(cell)],
+      ["zoom", zoomed ? "unzoom" : "zoom", zoomed ? T.unzoom : T.zoom, () => {
+        save(toggleZoom(load(), cell));
+        requestFocus(ref.address);
+      }],
+      ["close", "close", T.close, () => save(closeCell(load(), cell))],
+    ];
+  }
+
+  cellMenu() {
+    const t = theme();
+    const cell = props().cell;
+    const state = load();
+    const ref = state.cells[cell];
+    const actions = ref ? this.cellActions(cell, ref, state.zoom === cell) : [];
+    return v_flex().w_full().p(4).gap(1).bg(t.popover ?? t.chrome)
+      .children(actions.map(([id, icon, label, action]) => Button.new(`tg-menu-${id}`).h_flex().h(27)
+        .px(7).gap(8).items_center().rounded(5).text_size(12).text_color(t.foreground)
+        .hover(el => el.bg(t.hover)).child(svg(ICON(icon)).size(14)).child(label)
+        .on_click(() => { closeOverlay(props().overlay); if (onGrid()) void action(); })));
+  }
+
+  header() {
+    const t = theme();
+    const cell = props()?.cell;
+    const state = load();
+    const ref = state.cells[cell];
+    if (!ref) return div().size_full().bg(t.background);
+    const shell = shells().find((item) => item.address === ref.address && item.pane === ref.pane);
+    const active = focused()?.terminal === ref.address && !focused()?.pane;
+    const zoomed = state.zoom === cell;
+    const compact = this.compactHeader ?? false;
+    const pic = shell && !compact ? programIcon(shell.program, 14, t.dim) : null;
+    const title = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : "";
+    return h_flex().id(`tg-head-${cell}`).size_full().min_w(0).px(compact ? 3 : 5).gap(4).items_center().overflow_hidden()
+      .bg(active ? t.selected : t.chrome).border_b(1).border_color(active ? t.accent : t.border).text_size(11.5)
+      .on_size_change((size, cx) => {
+        const zoom = Number(settings()?.zoom) || 1;
+        const narrow = size.width / zoom < 155;
+        if (narrow !== this.compactHeader) { this.compactHeader = narrow; cx.notify(); }
+      })
+      .on_click(() => requestFocus(ref.address))
+      .when(Boolean(pic), el => el.child(pic))
+      .child(div().id(`tg-head-title-${cell}`).flex_1().min_w(0).truncate().text_color(active ? t.foreground : t.muted)
+        .tooltip(title).child(title))
+      .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
+        .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
+        .tooltip("셀 조작").accessibility_label("셀 조작")
+        .on_click((_event, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: MOD, kind: "popup", width: 202, height: 122, props: { role: "cell-actions", cell } });
+        })))
+      .when(!compact, el => el.children(this.cellActions(cell, ref, zoomed).map(([id, icon, label, action]) =>
+        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed))));
+  }
+
+  // ---- empty cell -------------------------------------------------------------------------
+
+  empty() {
+    const t = theme(), T = tr();
+    const cell = props()?.cell ?? 0;
+    return h_flex().id(`tg-empty-root-${cell}`).size_full().items_center().justify_center()
+      .bg(t.background).child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28));
+  }
+
+  // ---- picker -----------------------------------------------------------------------------
+
+  picker() {
+    const t = theme(), T = tr();
+    const close = () => closeOverlay(props().overlay);
+    const state = load();
+    const { count } = dims(state.preset);
+    const asked = props()?.cell;
+    const firstEmpty = state.cells.findIndex((ref, i) => !ref && i < count);
+    const cell = Number.isInteger(asked) ? asked : Math.max(0, firstEmpty);
+    const query = this.search.value().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = shells().filter(shell => {
+      const label = [shell.spaceName, shell.tabName, shellName(shell), shell.program?.name, shell.machine].join(" ").toLowerCase();
+      return query.every(term => label.includes(term));
+    });
+    const groups = [];
+    for (const shell of list) {
+      let group = groups.find((item) => item.space === shell.space);
+      if (!group) groups.push(group = { space: shell.space, name: shell.spaceName, machine: shell.machine, rows: [] });
+      group.rows.push(shell);
+    }
+    const choose = (shell) => {
+      if (!onGrid() || cell >= dims(load().preset).count) return close();
+      save(assign(load(), cell, shell));
+      requestFocus(shell.address);
+      close();
+    };
+    const row = (shell) => {
+      const at = slotOf(state, shell.address);
+      const here = at === cell;
+      const placed = at >= 0 && at < count;
+      const pic = programIcon(shell.program, 15, t.muted);
+      return h_flex().id(`tg-pick-${shell.address}`).w_full().gap(8).px(10).h(34).items_center().rounded(6)
+        .cursor_pointer().bg(here ? t.selected : "#00000000").hover((s) => s.bg(here ? t.selected : t.hover))
+        .accessibility_label(`${shell.spaceName} ${shellName(shell)}`)
+        .when(placed && !here, (el) => el.tooltip(T.moves))
+        .on_click(() => choose(shell))
+        .child(div().w(16).flex_none().flex().items_center().justify_center().child(pic ?? div().size(6).rounded(3).bg(t.dim)))
+        .child(div().flex_none().max_w(150).truncate().text_color(t.foreground).child(shell.program?.name ?? "shell"))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${shell.tabName} · ${shellName(shell)}`))
+        .when(Boolean(statusMark(t, shell.status, T)), (el) => el.child(statusMark(t, shell.status, T)))
+        .when(placed, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5)
+          .bg(here ? t.accent : t.raised).text_size(10.5).font_semibold()
+          .text_color(here ? t.accent_foreground : t.muted).child(here ? T.current : T.shown(at + 1))));
+    };
+    return v_flex().id("tg-picker").size_full().bg(t.popover ?? t.chrome).text_size(12).text_color(t.foreground)
+      .child(h_flex().flex_none().px(14).h(44).items_center().justify_between().border_b(1).border_color(t.border)
+        .child(div().font_semibold().text_size(13.5).child(T.chooseFor(cell + 1)))
+        .child(h_flex().gap(4).items_center()
+          .when(Boolean(state.cells[cell]), (el) => el.child(div().id("tg-pick-clear").px(8).h(24).flex().items_center().rounded(5)
+            .cursor_pointer().text_size(11.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click(() => { if (onGrid()) save(closeCell(load(), cell)); close(); }).child(T.clear)))
+          .child(iconButton(t, "tg-pick-close", "close", T.closeHint, close))))
+      .child(h_flex().h(32).flex_none().mx(10).mt(8).px(8).gap(7).items_center()
+        .rounded(6).border(1).border_color(t.input).bg(t.background)
+        .child(svg("mods/workspace-chrome/search.svg").size(14).text_color(t.dim))
+        .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground)))
+      .child(v_flex().id("tg-pick-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
+        .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(T.notGrid)))
+        .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(T.none)))
+        .children(groups.flatMap((group) => [
+          h_flex().id(`tg-pick-space-${group.space}`).w_full().gap(8).px(10).pt(8).pb(4).items_center()
+            .child(div().truncate().text_size(11.5).font_semibold().text_color(t.muted).child(group.name))
+            .child(machineChip(t, group.machine, T)),
+          ...group.rows.map(row),
+        ])));
+  }
+
+  render() {
+    if (this.role === "bar" || this.role === "controls") return this.bar();
+    if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size));
+    if (this.role === "presets") return this.presets();
+    if (this.role === "cell-actions") return this.cellMenu();
+    if (this.role === "header") return this.header();
+    if (this.role === "empty") return this.empty();
+    return this.picker();
+  }
+}
