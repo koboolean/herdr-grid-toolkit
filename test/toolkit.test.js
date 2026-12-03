@@ -812,6 +812,42 @@ test("the terminal stack round trips without altering unrelated layout nodes", (
   assert.equal(findNode(setIntegratedMode(normalMode, state, true), "tg-term-0").content.terminal, "t1");
 });
 
+/** Every node with window_drag that has a window_drag node inside it: each would take a double-click. */
+function nestedWindowDrag(tree) {
+  const hits = [];
+  const walk = (node, dragging) => {
+    if (!node || typeof node !== "object") return;
+    if (node.window_drag && dragging) hits.push(`${dragging} > ${node.id}`);
+    for (const child of node.children ?? []) walk(child, node.window_drag ? node.id : dragging);
+  };
+  walk(tree, null);
+  return hits;
+}
+
+test("the tab stack never nests window_drag, so a title-bar double-click maximizes once", (t) => {
+  const withDrag = structuredClone(original);
+  findNode(withDrag, "tabs").window_drag = true;
+  const installed = installGrid(withDrag);
+  assert.deepEqual(nestedWindowDrag(installed), []);
+  assert.equal(findNode(installed, "tabs").window_drag, true, "the tab bar itself still drags the window");
+  assert.equal(findNode(installed, "tg-grid-toolbar").window_drag, true, "and so does the Grid toolbar");
+  const state = assign(normalize(), 0, ref(1));
+  for (const active of [true, false]) assert.deepEqual(nestedWindowDrag(setIntegratedMode(installed, state, active)), []);
+  // A layout written by the earlier version is fixed by the next install, once.
+  const old = structuredClone(installed);
+  findNode(old, "tg-tab-mode").window_drag = true;
+  assert.deepEqual(nestedWindowDrag(old), ["tg-tab-mode > tabs", "tg-tab-mode > tg-grid-toolbar"]);
+  const { kit, write, read } = fixture(t);
+  write(gitFile, old);
+  write(`${project}/manifest.json`, { version: "0.3.0", features: { "git-tools": { keys: [] } }, backups: [] });
+  kit.install(["git-tools"]);
+  assert.deepEqual(nestedWindowDrag(read(gitFile)), []);
+  const fixed = read(gitFile);
+  kit.install(["git-tools"]);
+  assert.deepEqual(read(gitFile), fixed, "idempotent");
+  assert.deepEqual(removeGrid(fixed), withDrag, "removing the Grid gives the original layout back");
+});
+
 test("full installation and repeat installation preserve user keys, status, and later edits on uninstall", (t) => {
   const { kit, write, read, exists } = fixture(t);
   write("keys.json", { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });

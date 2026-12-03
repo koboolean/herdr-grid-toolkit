@@ -11,7 +11,7 @@ import {
   LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -413,7 +413,7 @@ export class Toolkit {
     const tree = readJson(file);
     if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw fail("installer.error.otherGrid");
     if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree))); }
-    else if (compactGridBar(tree)) { this.backup(); writeJson(file, tree); }
+    else if ([compactGridBar(tree), unnestWindowDrag(tree)].some(Boolean)) { this.backup(); writeJson(file, tree); }
     const entry = (manifest.features[GIT_LAYOUT] ??= { keys: [] });
     entry.version = VERSION;
     if (!this.keys) return;

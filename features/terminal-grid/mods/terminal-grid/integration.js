@@ -18,14 +18,25 @@ function configureToolbar(tree, active) {
     const index = tabs?.children.findIndex(child => child.id === "tabs") ?? -1;
     if (index < 0) return;
     const original = tabs.children[index];
-    stack = { id: TAB_STACK, type: "stack", window_drag: original.window_drag,
+    stack = { id: TAB_STACK, type: "stack",
       ...(original.size && { size: original.size }), children: [
         original,
         { id: TOOLBAR, type: "block", window_drag: true, content: { mod: MOD, props: { role: "controls" } } },
       ] };
     tabs.children[index] = stack;
   }
+  // Only the blocks inside drag the window. A window_drag stack around window_drag blocks made a
+  // title-bar double-click maximize twice (once per node), so the window snapped back.
+  delete stack.window_drag;
   stack.active = active ? TOOLBAR : "tabs";
+}
+
+/** Migrate layouts written before the fix above: no window_drag on the tab stack. */
+export function unnestWindowDrag(tree) {
+  const stack = findNode(tree, TAB_STACK);
+  if (stack?.type !== "stack" || !Object.hasOwn(stack, "window_drag")) return false;
+  delete stack.window_drag;
+  return true;
 }
 
 function configureGrid(tree) {
