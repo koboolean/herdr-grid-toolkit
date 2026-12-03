@@ -37,7 +37,7 @@ function fixture(t, { usage = true } = {}) {
   const source = path.join(home, "fixture-source");
   fs.cpSync(new URL("../features/terminal-grid/", import.meta.url), path.join(source, "features", "terminal-grid"), { recursive: true });
   if (usage) {
-    const prefix = "fixture-source/features/usage-bar/mods/usage-bar";
+    const prefix = "fixture-source/features/koboolean-usage/mods/usage-bar";
     write(`${prefix}/main.js`, "// synthetic installer fixture\n");
     write(`${prefix}/collect.py`, "# synthetic installer fixture\n");
     write(`${prefix}/mod.json`, {});
@@ -205,4 +205,61 @@ test("a backup preserves the installed Mod files and legacy manifest separately"
   assert.ok(exists(`${snapshot}/installed-mods/usage-bar/main.js`));
   assert.deepEqual(read(`${snapshot}/herdr-toolkit/manifest.json`), { features: {}, backups: [] });
   assert.deepEqual(read(`${snapshot}/layouts/git-tools.json`), original);
+});
+
+test("remove and restore holes without renumbering cells or dropping unrelated ratios", async () => {
+  const { removeEmpty, restoreCell, visibleRows, swap } = await import("../features/terminal-grid/mods/terminal-grid/core.js");
+  let state = setPreset(normalize(), "2x3");
+  state = assign(assign(state, 0, ref(0)), 4, ref(4));
+  state.ratios["2x3"] = { "row-0": { weight: 2 }, "row-1": { weight: 1 }, "cell-4": { weight: 3 } };
+  state.fonts["2x3"] = 13;
+  assert.equal(removeEmpty(state, 0), state);
+  state = removeEmpty(state, 5);
+  assert.deepEqual(visibleRows(state), [[0, 1, 2], [3, 4]]);
+  assert.deepEqual(gridChildren(state).map(row => row.children.length), [3, 2]);
+  assert.deepEqual(swap(state, 4, 5), state);
+  state = swap(state, 0, 4);
+  assert.equal(state.cells[0].address, "t4");
+  assert.equal(state.cells[4].address, "t0");
+  assert.equal(state.fonts["2x3"], 13);
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(state))), state);
+  assert.deepEqual(visibleRows(restoreCell(state)), [[0, 1, 2], [3, 4, 5]]);
+  for (const cell of [0, 1, 2, 3]) state = removeEmpty(closeCell(state, cell), cell);
+  assert.deepEqual(visibleRows(state), [[4]]);
+  state = closeCell(state, 4);
+  assert.equal(removeEmpty(state, 4), state);
+  assert.deepEqual(state.ratios["2x3"]["cell-4"], { weight: 3 });
+});
+
+test("usage windows retain their actual duration and reject malformed metrics", async () => {
+  const { codexWindows, claudeWindows } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
+  assert.deepEqual(codexWindows({ rateLimits: { limitId: "codex", primary: {
+    usedPercent: 14, windowDurationMins: 15, resetsAt: 1700000000,
+  }, secondary: { usedPercent: null, windowDurationMins: 10080 } } }),
+  [{ usedPercent: 14, minutes: 15, resetsAt: 1700000000 }]);
+  assert.deepEqual(codexWindows({ rateLimits: { limitId: "other" } }), []);
+  assert.deepEqual(claudeWindows({ rate_limits: { five_hour: { used_percentage: 0 },
+    seven_day: { used_percentage: "21" } } }), [{ usedPercent: 0, minutes: 300, resetsAt: null }]);
+});
+
+test("new Usage Bar keeps legacy helper files local and preserves the Windows integration shortcut", t => {
+  const { kit, write, read, exists, home } = fixture(t, { usage: false });
+  kit.platform = "win32";
+  fs.cpSync(new URL("../features/koboolean-usage/", import.meta.url),
+    path.join(kit.source, "features", "koboolean-usage"), { recursive: true });
+  const layout = read(gitFile);
+  findNode(layout, "status-row").children.push({ id: "user-usage", type: "block", content: { mod: "usage-bar" } });
+  write(gitFile, layout);
+  write("mods/usage-bar/main.js", "// old entry");
+  write("mods/usage-bar/mod.json", { title: "old mod" });
+  write("mods/usage-bar/collect.py", "# old helper");
+  kit.install(["usage-bar", "git-tools"]);
+  assert.equal(read("keys.json")["layout:git-tools"]["ctrl-shift-g"], "terminal-grid.toggle");
+  assert.equal(exists("mods/usage-bar/collect.mjs"), true);
+  assert.equal(exists("mods/usage-bar/gpui-kit.d.ts"), false);
+  assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/collect.py"), "utf8"), "# old helper");
+  kit.uninstall(["usage-bar"]);
+  assert.equal(exists("mods/usage-bar/collect.mjs"), false);
+  assert.equal(read("mods/usage-bar/mod.json").title, "old mod");
+  assert.equal(findNode(read(gitFile), "user-usage").content.mod, "usage-bar");
 });

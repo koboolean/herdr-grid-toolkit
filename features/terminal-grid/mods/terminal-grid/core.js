@@ -44,21 +44,22 @@ function spans(count, available, sizeAt) {
 export function gridFont(state, base, viewport) {
   const manual = state.fonts?.[state.preset];
   if (Number.isInteger(manual)) return manual;
-  const { rows, cols, count } = dims(state.preset);
+  const groups = visibleRows(state);
+  const count = groups.flat().length;
   const clamp = size => Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(size)));
-  if (count === 1) return clamp(base);
+  if (count === 1 || state.zoom !== null) return clamp(base);
   if (!viewport) return clamp(base / Math.pow(count, 0.19));
   const ratios = state.ratios?.[state.preset] ?? {};
-  const slots = state.cells.slice(0, count);
-  const rowSpans = spans(rows, viewport.height, row => ratios[`row-${row}`]);
-  const columnSpans = Array.from({ length: rows }, (_, row) => spans(cols, viewport.width,
-    col => ratios[`cell-${row * cols + col}`]));
-  const occupied = slots.flatMap((ref, i) => ref ? [i] : []);
-  const relevant = occupied.length ? occupied : slots.map((_, i) => i);
-  const scale = relevant.reduce((fit, cell) => {
-    const row = Math.floor(cell / cols);
-    return Math.min(fit, columnSpans[row][cell % cols] / 550, (rowSpans[row] - HEADER_PX) / 335);
-  }, 0.92);
+  const { cols } = dims(state.preset);
+  const rowSpans = spans(groups.length, viewport.height, i => ratios[`row-${Math.floor(groups[i][0] / cols)}`]);
+  const occupied = groups.flat().some(slot => state.cells[slot]);
+  let scale = 0.92;
+  for (const [row, group] of groups.entries()) {
+    const widths = spans(group.length, viewport.width, i => ratios[`cell-${group[i]}`]);
+    for (const [i, slot] of group.entries()) {
+      if (!occupied || state.cells[slot]) scale = Math.min(scale, widths[i] / 550, (rowSpans[row] - HEADER_PX) / 335);
+    }
+  }
   return clamp(base * scale);
 }
 
@@ -76,7 +77,7 @@ function cleanRef(ref) {
 
 /** Any stored value → a valid state. Unknown presets, bad slots and duplicates are dropped. */
 export function normalize(raw) {
-  const state = { v: 2, preset: DEFAULT_PRESET, cells: Array(SLOTS).fill(null), fonts: {}, ratios: {}, zoom: null, back: null };
+  const state = { v: 3, removed: [], preset: DEFAULT_PRESET, cells: Array(SLOTS).fill(null), fonts: {}, ratios: {}, zoom: null, back: null };
   if (!raw || typeof raw !== "object") return state;
   if (parseSize(raw.preset)) state.preset = raw.preset;
   for (const [key, font] of Object.entries(raw.fonts ?? {})) {
@@ -103,6 +104,9 @@ export function normalize(raw) {
     state.cells[i] = ref;
   }
   const { count } = dims(state.preset);
+  const removed = new Set(Array.isArray(raw.removed) ? raw.removed : []);
+  state.removed = Array.from({ length: count }, (_, slot) => slot)
+    .filter(slot => removed.has(slot) && !state.cells[slot]).slice(0, count - 1);
   if (Number.isInteger(raw.zoom) && raw.zoom >= 0 && raw.zoom < count && state.cells[raw.zoom]) state.zoom = raw.zoom;
   if (typeof raw.back === "string" && raw.back && raw.back !== LAYOUT) state.back = raw.back;
   return state;
@@ -112,7 +116,28 @@ export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Preserve row-major slot indices, including slots outside the visible area. */
 export function setPreset(state, preset) {
-  return parseSize(preset) ? normalize({ ...state, preset, zoom: null }) : state;
+  return parseSize(preset) ? normalize({ ...state, preset, removed: [], zoom: null }) : state;
+}
+
+export function visibleRows(state) {
+  const { rows, cols } = dims(state.preset);
+  return Array.from({ length: rows }, (_, row) =>
+    Array.from({ length: cols }, (_, col) => row * cols + col)
+      .filter(slot => !state.removed?.includes(slot))).filter(row => row.length);
+}
+
+export function visibleSlot(state, slot) {
+  return Number.isInteger(slot) && slot >= 0 && slot < dims(state.preset).count && !state.removed?.includes(slot);
+}
+
+export function removeEmpty(state, slot) {
+  if (!visibleSlot(state, slot) || state.cells[slot] || visibleRows(state).flat().length === 1) return state;
+  return normalize({ ...state, removed: [...state.removed, slot] });
+}
+
+export function restoreCell(state) {
+  const [, ...removed] = state.removed;
+  return normalize({ ...state, removed });
 }
 
 export function slotOf(state, address) {
@@ -123,7 +148,7 @@ export function slotOf(state, address) {
  *  here and what was here takes its old slot (a swap). */
 export function assign(state, slot, ref) {
   const clean = cleanRef(ref);
-  if (!clean || !Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return state;
+  if (!clean || !Number.isInteger(slot) || slot < 0 || slot >= SLOTS || state.removed?.includes(slot)) return state;
   const next = normalize(state);
   const from = slotOf(next, clean.address);
   if (from === slot) { next.cells[slot] = clean; return next; }
@@ -153,8 +178,7 @@ export function toggleZoom(state, slot) {
 
 export function swap(state, a, b) {
   const next = normalize(state);
-  const { count } = dims(next.preset);
-  if (![a, b].every((slot) => Number.isInteger(slot) && slot >= 0 && slot < count) || a === b) return next;
+  if (![a, b].every(slot => visibleSlot(next, slot)) || a === b) return next;
   [next.cells[a], next.cells[b]] = [next.cells[b], next.cells[a]];
   next.zoom = null;
   return next;
@@ -163,24 +187,25 @@ export function swap(state, a, b) {
 /** Fills the empty visible slots with shells that are not on the grid yet, in list order. */
 export function fill(state, shells) {
   let next = normalize(state);
-  const { count } = dims(next.preset);
   const free = shells.filter((shell) => slotOf(next, shell.address) < 0);
-  for (let slot = 0; slot < count && free.length; slot++) {
-    if (!next.cells[slot]) next = assign(next, slot, free.shift());
+  for (const slot of visibleRows(next).flat()) {
+    if (free.length && !next.cells[slot]) next = assign(next, slot, free.shift());
   }
   return next;
 }
 
 /** The slot next to `slot` in a direction, skipping nothing: null at the edge. */
 export function neighbor(state, slot, direction) {
-  const { rows, cols, count } = dims(state.preset);
-  if (!Number.isInteger(slot) || slot < 0 || slot >= count) return null;
-  let row = Math.floor(slot / cols), col = slot % cols;
-  if (direction === "left") col--; else if (direction === "right") col++;
-  else if (direction === "up") row--; else if (direction === "down") row++;
-  else return null;
-  if (row < 0 || row >= rows || col < 0 || col >= cols) return null;
-  return row * cols + col;
+  const groups = visibleRows(state);
+  const row = groups.findIndex(group => group.includes(slot));
+  if (row < 0) return null;
+  const col = groups[row].indexOf(slot);
+  if (direction === "left") return groups[row][col - 1] ?? null;
+  if (direction === "right") return groups[row][col + 1] ?? null;
+  const other = groups[row + (direction === "up" ? -1 : direction === "down" ? 1 : 0)];
+  if (!other || other === groups[row]) return null;
+  return other[Math.floor((col + 0.5) * other.length / groups[row].length)];
+
 }
 
 /** The nearest slot holding a shell in a direction (for moving the keyboard), or null. */
@@ -238,22 +263,19 @@ function cellNode(state, slot) {
  *  other rows and cells are hidden, not removed, so their sizes survive. */
 export function gridChildren(state) {
   const st = normalize(state);
-  const { rows, cols } = dims(st.preset);
-  const zoomRow = st.zoom === null ? null : Math.floor(st.zoom / cols);
-  const out = [];
-  for (let row = 0; row < rows; row++) {
-    const children = [];
-    for (let col = 0; col < cols; col++) {
-      const slot = row * cols + col;
+  const { cols } = dims(st.preset);
+  return visibleRows(st).map(group => {
+    const row = Math.floor(group[0] / cols);
+    const children = group.map(slot => {
       const node = cellNode(st, slot);
       if (st.zoom !== null && st.zoom !== slot) node.hidden = true;
-      children.push(node);
-    }
+      return node;
+    });
     const node = { id: `tg-${st.preset}-row-${row}`, type: "row", min: 30, gap: 0, divider: { width: 1, color: "border", hover: "accent" }, children };
-    if (zoomRow !== null && zoomRow !== row) node.hidden = true;
-    out.push(node);
-  }
-  return out;
+    if (st.zoom !== null && !group.includes(st.zoom)) node.hidden = true;
+    return node;
+  });
+
 }
 
 export function findNode(node, id) {
@@ -302,12 +324,20 @@ export function applyGrid(tree, state) {
   if (!grid) return null;
   const kept = state?.ratios?.[state.preset] ?? gridSizes(tree, state?.preset);
   const children = gridChildren(state);
-  const visit = (node) => {
-    const size = kept[node.id.slice(`tg-${state?.preset}-`.length)];
-    if (size) node.size = size;
-    for (const child of node.children ?? []) visit(child);
+  const sizeFor = node => kept[node.id.slice(`tg-${state?.preset}-`.length)];
+  const applySizes = (nodes, expanded) => {
+    const sizes = nodes.map(sizeFor);
+    // Fixed widths from old layouts must also participate in redistribution.
+    const fixed = sizes.filter(size => size?.px);
+    const unit = fixed.length ? fixed.reduce((sum, size) => sum + size.px, 0) / fixed.length : 1;
+    for (const [i, node] of nodes.entries()) {
+      const size = sizes[i];
+      if (size) node.size = expanded && fixed.length ? { weight: size.px ? size.px / unit : size.weight } : size;
+    }
   };
-  children.forEach(visit);
+  const { rows, cols } = dims(state?.preset);
+  applySizes(children, children.length < rows);
+  for (const row of children) applySizes(row.children, row.children.length < cols);
   grid.children = children;
   return next;
 }

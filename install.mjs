@@ -13,7 +13,7 @@ import {
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 const PROJECT = "herdr-koboolean-toolkit";
 export const MIN_APP = "0.1.18";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,7 @@ const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
 const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 
 export const FEATURES = {
-  "usage-bar": { title: "Unified Usage Bar", mod: "usage-bar", data: "data/usage-bar" },
+  "usage-bar": { title: "Unified Usage Bar", mod: "usage-bar", source: "koboolean-usage", data: "data/usage-bar" },
   "terminal-grid": { title: "Cross-Space Terminal Grid", mod: "terminal-grid", layout: LAYOUT },
   "git-tools": { title: "git-tools 터미널 영역 통합", mod: "terminal-grid" },
 };
@@ -212,7 +212,7 @@ export class Toolkit {
     for (let n = 2; exists(dir); n++) dir = path.join(this.own, "backups", `${stamp}-${n}`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(path.join(dir, "layouts"), { mode: 0o700 });
-    for (const name of ["keys.json", "settings.json"]) {
+    for (const name of ["keys.json", "settings.json", "shared.json"]) {
       if (exists(path.join(this.home, name))) fs.copyFileSync(path.join(this.home, name), path.join(dir, name));
     }
     for (const name of fs.readdirSync(path.join(this.home, "layouts"))) {
@@ -250,7 +250,7 @@ export class Toolkit {
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       for (const name of ["usage-bar", "terminal-grid"]) {
         const mod = FEATURES[name].mod;
-        const source = path.join(this.source, "features", name, "mods", mod);
+        const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
         for (const file of [...listFiles(source), ...Object.keys(manifest.features[name]?.files ?? {})]) {
           if (file.split("/").includes("..") || path.isAbsolute(file)) throw new Error("Invalid manifest file path.");
           targets.add(path.join(this.home, "mods", mod, file));
@@ -280,7 +280,8 @@ export class Toolkit {
     if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw new Error("이미 다른 git-tools Grid 통합이 있습니다.");
     if (!isIntegrated(tree)) { this.backup(); writeJson(file, installGrid(tree)); }
     else if (compactGridBar(tree)) { this.backup(); writeJson(file, tree); }
-    const entry = (manifest.features[GIT_LAYOUT] ??= { version: VERSION, keys: [] });
+    const entry = (manifest.features[GIT_LAYOUT] ??= { keys: [] });
+    entry.version = VERSION;
     if (!this.keys) return;
     const keysFile = path.join(this.home, "keys.json");
     const keys = exists(keysFile) ? readJson(keysFile) : {};
@@ -326,7 +327,7 @@ export class Toolkit {
   /** Copies a feature's mod folder. Files of an earlier install that the source no longer has
    *  are removed; files the toolkit never wrote are left. Returns { changed, files }. */
   copyMod(feature, previous = {}, originals = {}) {
-    const from = path.join(this.source, "features", feature, "mods", FEATURES[feature].mod);
+    const from = path.join(this.source, "features", FEATURES[feature].source ?? feature, "mods", FEATURES[feature].mod);
     const to = path.join(this.home, "mods", FEATURES[feature].mod);
     const files = {};
     let changed = 0;
@@ -363,7 +364,7 @@ export class Toolkit {
     return { changed, files };
   }
 
-  hasUsageSource() { return exists(path.join(this.source, "features", "usage-bar", "mods", "usage-bar", "main.js")); }
+  hasUsageSource() { return exists(path.join(this.source, "features", FEATURES["usage-bar"].source, "mods", "usage-bar", "main.js")); }
 
   hasUsageBar() { return exists(path.join(this.home, "mods", "usage-bar", "main.js")); }
 
@@ -385,10 +386,6 @@ export class Toolkit {
       const manifest = this.manifest();
       const configured = new Set(names);
       if (configured.has(GIT_LAYOUT)) configured.add("terminal-grid");
-      if (this.app && configured.has("usage-bar")) {
-        const python = spawnSync(this.platform === "win32" ? "python" : "python3", ["--version"], { encoding: "utf8", timeout: 5000 });
-        if (python.status !== 0 || !/^Python 3\./.test(python.stdout.trim())) throw new Error("Python 3 is required for the Usage Bar.");
-      }
       for (const name of ["usage-bar", "terminal-grid"]) {
         if (!configured.has(name)) continue;
         const entry = (manifest.features[name] ??= {});
@@ -493,7 +490,7 @@ export class Toolkit {
         if (references.length && name === "usage-bar") {
           // Claim of ownership starts with the toolkit's installation. Mounted slots may
           // belong to the user. Restore the pre-update Mod where one was captured.
-          const completeOriginal = ["main.js", "mod.json", "collect.py", "tokens.svg"].every((rel) => feature.originals?.[rel]);
+          const completeOriginal = ["main.js", "mod.json"].every((rel) => feature.originals?.[rel]);
           if (!completeOriginal) throw new Error("사용량 막대가 레이아웃에 연결되어 있습니다. 이전 Usage Bar를 복원하거나 해당 슬롯을 제거한 뒤 다시 실행하세요.");
         } else if (references.length) {
           throw new Error(`Mod가 레이아웃에 연결되어 있습니다: ${references.map((ref) => ref.layout).join(", ")}`);
@@ -598,7 +595,11 @@ export function main(argv, env = process.env) {
       const requested = featureNames(options.names, true);
       const bulk = !options.names.length || options.names.includes("all");
       const names = bulk && !kit.hasUsageSource() ? requested.filter(name => name !== "usage-bar") : requested;
-      kit.install(names, { dock: options.dock ?? null });
+      if (bulk && names.includes("usage-bar")) {
+        kit.install(names.filter(name => name !== "usage-bar"));
+        try { kit.install(["usage-bar"], { dock: options.dock ?? null }); }
+        catch (error) { throw new Error(`Terminal Grid 설치 완료. Usage Bar 설치 실패: ${error.message}`); }
+      } else kit.install(names, { dock: options.dock ?? null });
       console.log("설치 완료. git-tools 통합을 설치했다면 탭 막대의 터미널 그리드 버튼을 사용하세요.");
       break;
     }

@@ -19,7 +19,7 @@ import {
 } from "herdr";
 import {
   LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature,
+  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature,
 } from "./core.js";
 
 import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
@@ -27,6 +27,20 @@ import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegrate
 const BASE_KEY = "terminal-grid.base-font";
 let viewport;
 let pendingViewport;
+let drag = null;
+const shapeKey = state => JSON.stringify([state.preset, state.removed, state.zoom, state.cells]);
+const inside = (e) => e.bounds && e.local_position &&
+  e.local_position.x >= 0 && e.local_position.y >= 0 &&
+  e.local_position.x < e.bounds.width && e.local_position.y < e.bounds.height;
+
+function cancelDrag(cx) {
+  if (!drag) return;
+  const ref = drag.ref;
+  const moved = drag.moved;
+  drag = null;
+  if (moved && onGrid()) requestFocus(ref.address);
+  cx?.notify();
+}
 const LANG_KEY = "terminal-grid.lang";
 const FOCUS_KEY = "terminal-grid.focus";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
@@ -34,7 +48,7 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 const TEXT = {
   ko: {
     title: "터미널 그리드", fill: "빈 셀 채우기", back: "돌아가기", pick: "셸 선택", replace: "셸 교체",
-    go: "원래 스페이스로 이동", zoom: "셀 확대", unzoom: "원래대로", close: "그리드에서 닫기 (셸은 유지)",
+    go: "원래 스페이스로 이동", zoom: "셀 확대", unzoom: "원래대로", close: "터미널 배치 해제",
     empty: "빈 셀", chooseFor: (n) => `셀 ${n}에 표시할 셸`, here: "이 컴퓨터", shown: (n) => `셀 ${n}`,
     current: "현재 셀", none: "표시할 셸이 없습니다.", hint: "기존 셸만 표시합니다. 새 셸은 만들지 않습니다.",
     moves: "선택하면 이 셀로 옮깁니다", clear: "이 셀 비우기", needs: "확인 필요", shells: (a, b) => `${a}/${b} 셀`,
@@ -108,13 +122,15 @@ function writeLayout(tree) {
         const original = await readTextFile(path);
         if (original === null) throw new Error("현재 레이아웃 파일을 읽을 수 없습니다.");
         await writeTextFile(path, JSON.stringify(tree, null, 2) + "\n", original);
-        return;
+        return true;
       }
       const result = await exec("herdr-app", ["do", "layout.set", payload], { timeout: 5000 });
       const response = JSON.parse(result.stdout);
       if (result.code !== 0 || !response.ok) throw new Error(response.error || result.stderr);
+      return true;
     } catch (error) {
       notify({ title: "그리드 구성을 적용하지 못했습니다", body: String(error), level: "error" });
+      return false;
     } finally {
       layoutWrite = null;
     }
@@ -125,6 +141,7 @@ function writeLayout(tree) {
 async function toggleMode() {
   while (layoutWrite) await layoutWrite;
   if (!integrated()) return;
+  cancelDrag();
   const active = !onGrid();
   const state = reconcile(load(), shells());
   const base = Number(settings()?.font_size) || 14;
@@ -219,6 +236,7 @@ export default class TerminalGrid extends View {
       this.search.on("change", (_event, cx) => cx.notify());
       if (props()?.overlay && !checking()) this.search.focus();
     }
+    if (this.role === "header") this.dragFocus = cx.focus_handle();
     this.applied = null;
     this.tries = 0;
     this.gone = {};
@@ -253,6 +271,7 @@ export default class TerminalGrid extends View {
 
   command(command, _cx) {
     if (command === "toggle") { toggleMode(); return; }
+    if (command === "sizes") { if (integrated() || onGrid()) this.openSizes(); return; }
     if (command === "safe-tab-close" || command === "safe-pane-close") {
       if (!onGrid()) {
         run(command === "safe-tab-close" ? "tab.close" : "pane.close");
@@ -271,13 +290,23 @@ export default class TerminalGrid extends View {
     if (!onGrid()) return;
     const state = load();
     const at = focusedSlot(state);
+    if (command === "restore-cell") { save(restoreCell(state)); return; }
+    const remove = /^remove-empty-([1-9]\d*)$/.exec(command);
+    if (remove) { save(removeEmpty(state, Number(remove[1]) - 1)); return; }
+    const exchange = /^swap-([1-9]\d*)-([1-9]\d*)$/.exec(command);
+    if (exchange && state.zoom === null) {
+      const [from, to] = exchange.slice(1).map(n => Number(n) - 1);
+      const live = reconcile(state, shells());
+      if (live.cells[from] && (!state.cells[to] || live.cells[to])) save(swap(state, from, to));
+      return;
+    }
     // Scripting: terminal-grid.show-<cell>-<address>, .close-<cell>, .zoom-<cell> (cells from 1).
     const numbered = /^(show|close|zoom)-([1-9]\d*)(?:-(.+))?$/.exec(command);
     if (numbered) {
       const slot = Number(numbered[2]) - 1;
       if (numbered[1] === "show") {
         const shell = shells().find((item) => item.address === numbered[3]);
-        if (shell && slot < dims(state.preset).count) { save(assign(state, slot, shell)); requestFocus(shell.address); }
+        if (shell && visibleSlot(state, slot)) { save(assign(state, slot, shell)); requestFocus(shell.address); }
       } else if (numbered[1] === "close") save(closeCell(state, slot));
       else save(toggleZoom(state, slot));
       return;
@@ -299,7 +328,7 @@ export default class TerminalGrid extends View {
       if (at >= 0) save(closeCell(state, at));
     } else if (command === "pick") {
       const { count } = dims(state.preset);
-      const empty = state.cells.findIndex((ref, i) => !ref && i < count);
+      const empty = state.cells.findIndex((ref, i) => !ref && i < count && visibleSlot(state, i));
       openPicker(at >= 0 ? at : empty >= 0 ? empty : 0);
     } else if (command === "fill") {
       save(fill(state, shells()));
@@ -314,6 +343,7 @@ export default class TerminalGrid extends View {
   // ---- bar: keep the layout equal to the state ----------------------------------------
 
   sync() {
+    if (drag && (!appWindow()?.active || !onGrid() || shapeKey(load()) !== drag.shape)) drag = null;
     if (checking() || layoutWrite || !onGrid()) return;
     let state = load();
     const list = shells();
@@ -330,9 +360,13 @@ export default class TerminalGrid extends View {
     }
     const tree = layout();
     if (state.zoom === null) {
-      const sizes = gridSizes(tree, state.preset);
-      if (Object.keys(sizes).length && !same(state.ratios[state.preset], sizes)) {
-        state = save({ ...state, ratios: { ...state.ratios, [state.preset]: sizes } });
+      const current = signature(tree);
+      const expanded = integrated() ? applyIntegratedGrid(tree, reconcile(state, list)) : applyGrid(tree, reconcile(state, list));
+      if (expanded && current === signature(expanded)) {
+        const sizes = { ...state.ratios[state.preset], ...gridSizes(tree, state.preset) };
+        if (Object.keys(sizes).length && !same(state.ratios[state.preset], sizes)) {
+          state = save({ ...state, ratios: { ...state.ratios, [state.preset]: sizes } });
+        }
       }
     }
     const displayed = reconcile(state, list);
@@ -479,7 +513,7 @@ export default class TerminalGrid extends View {
       .child(Button.new("tg-presets").h_flex().items_center().h(24).px(6).gap(5).rounded(5)
         .text_size(11.5).text_color(t.muted).hover(el => el.bg(t.hover))
         .tooltip("그리드 행과 열 선택").accessibility_label("그리드 행과 열 선택")
-        .child(svg(ICON("grid")).size(14)).child(state.preset.replace("x", "×"))
+        .child(svg(ICON("grid")).size(14)).child(state.removed.length ? `${visibleRows(state).flat().length}셀` : state.preset.replace("x", "×"))
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(10))
         .on_click(() => this.openSizes()))
       .when(!standalone, el => el
@@ -488,6 +522,8 @@ export default class TerminalGrid extends View {
         .child(control("tg-font-plus", "+", "그리드 글자 크게", () => adjust(1), font >= FONT_MAX))
         .child(control("tg-font-reset", "↺", "그리드 글자 크기 자동으로 복원", () => adjust(0), !state.fonts[state.preset])))
       .child(iconButton(t, "tg-fill", "fill", T.fill, () => save(fill(load(), shells()))))
+      .when(state.removed.length > 0, el => el.child(iconButton(t, "tg-restore-cell", "plus",
+        "제거한 빈 셀 다시 추가", () => save(restoreCell(load())))))
       .child(iconButton(t, "tg-even-cells", "grid", "셀을 균등하게 분할", () => this.evenCells()))
       .child(div().flex_1().min_w(0))
       .when(!standalone, el => el.children(this.panelButtons(t)))
@@ -529,6 +565,54 @@ export default class TerminalGrid extends View {
         .on_click(() => { closeOverlay(props().overlay); if (onGrid()) void action(); })));
   }
 
+  dropTarget(element, cell) {
+    return element
+      .on_window_mouse_move((e, cx) => {
+        if (!drag) return;
+        if (e.pressed_button !== "left" || !onGrid() || !appWindow()?.active) {
+          cancelDrag(cx);
+          return;
+        }
+        const { x, y } = drag.start;
+        if (!drag.moved && Math.hypot(x - e.position.x, y - e.position.y) >= 6) {
+          drag.moved = true;
+          drag.focus.focus();
+          cx.notify();
+        }
+        if (!drag.moved || drag.from === cell) return;
+        if (inside(e) && drag.target !== cell) { drag.target = cell; cx.notify(); }
+        else if (!inside(e) && drag.target === cell) { drag.target = null; cx.notify(); }
+      })
+      .on_window_mouse_up("left", (e, cx) => {
+        const pending = drag;
+        if (!pending) return;
+        if (pending.moved && pending.from !== cell && inside(e) && appWindow()?.active && onGrid()) {
+          const state = load();
+          const live = reconcile(state, shells());
+          const valid = shapeKey(state) === pending.shape &&
+            visibleSlot(state, cell) && live.cells[pending.from] &&
+            (!state.cells[cell] || live.cells[cell]);
+          cancelDrag(cx);
+          if (valid && !layoutWrite) {
+            const next = swap(state, pending.from, cell);
+            const displayed = reconcile(next, shells());
+            const tree = integrated()
+              ? applyIntegratedGrid(layout(), displayed, gridFont(next, Number(shared(BASE_KEY)) || 14, viewport))
+              : applyGrid(layout(), displayed);
+            if (!tree) return;
+            cx.spawn(async cx => {
+              if (await writeLayout(tree) && onGrid() && shapeKey(load()) === pending.shape) {
+                save({ ...load(), cells: next.cells });
+              }
+              cx.notify();
+            });
+          }
+        } else if (pending.from === cell) {
+          cx.timer.after(1, cx => { if (drag === pending) cancelDrag(cx); });
+        }
+      });
+  }
+
   header() {
     const t = theme();
     const cell = props()?.cell;
@@ -541,17 +625,29 @@ export default class TerminalGrid extends View {
     const compact = this.compactHeader ?? false;
     const pic = shell && !compact ? programIcon(shell.program, 14, t.dim) : null;
     const title = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : "";
-    return h_flex().id(`tg-head-${cell}`).size_full().min_w(0).px(compact ? 3 : 5).gap(4).items_center().overflow_hidden()
-      .bg(active ? t.selected : t.chrome).border_b(1).border_color(active ? t.accent : t.border).text_size(11.5)
+    return this.dropTarget(h_flex().id(`tg-head-${cell}`).size_full().min_w(0).px(compact ? 3 : 5).gap(4).items_center().overflow_hidden()
+      .bg(drag?.moved && (drag.from === cell || drag.target === cell) ? t.raised : active ? t.selected : t.chrome)
+      .border_b(1).border_color(active || drag?.target === cell ? t.accent : t.border).text_size(11.5)
+      .track_focus(this.dragFocus)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && drag?.from === cell) { cancelDrag(cx); cx.stop_propagation(); }
+      })
       .on_size_change((size, cx) => {
         const zoom = Number(settings()?.zoom) || 1;
         const narrow = size.width / zoom < 155;
         if (narrow !== this.compactHeader) { this.compactHeader = narrow; cx.notify(); }
       })
-      .on_click(() => requestFocus(ref.address))
       .when(Boolean(pic), el => el.child(pic))
       .child(div().id(`tg-head-title-${cell}`).flex_1().min_w(0).truncate().text_color(active ? t.foreground : t.muted)
-        .tooltip(title).child(title))
+        .tooltip(title).child(title)
+        .when(!zoomed, el => el.when(drag?.moved && drag.from === cell, el => el.cursor_grabbing())
+          .when(!drag?.moved, el => el.cursor_grab())
+          .on_mouse_down("left", (e) => {
+            const current = load();
+            if (!onGrid() || current.zoom !== null || !same(current.cells[cell], ref)) return;
+            drag = { from: cell, ref, start: e.position, focus: this.dragFocus, shape: shapeKey(current), moved: false, target: null };
+          }))
+        .on_click(() => { if (!drag?.moved) requestFocus(ref.address); }))
       .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
         .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
         .tooltip("셀 조작").accessibility_label("셀 조작")
@@ -560,7 +656,7 @@ export default class TerminalGrid extends View {
           openOverlay({ mod: MOD, kind: "popup", width: 202, height: 122, props: { role: "cell-actions", cell } });
         })))
       .when(!compact, el => el.children(this.cellActions(cell, ref, zoomed).map(([id, icon, label, action]) =>
-        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed))));
+        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))), cell);
   }
 
   // ---- empty cell -------------------------------------------------------------------------
@@ -568,8 +664,20 @@ export default class TerminalGrid extends View {
   empty() {
     const t = theme(), T = tr();
     const cell = props()?.cell ?? 0;
-    return h_flex().id(`tg-empty-root-${cell}`).size_full().items_center().justify_center()
-      .bg(t.background).child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28));
+    const state = load();
+    const last = visibleRows(state).flat().length <= 1;
+    return this.dropTarget(v_flex().id(`tg-empty-root-${cell}`).size_full()
+      .bg(drag?.target === cell ? t.selected : t.background)
+      .child(h_flex().h(26).flex_none().justify_end()
+        .child(Button.new(`tg-remove-${cell}`).size(24).disabled(last).text_color(last ? t.dim : t.muted)
+          .tooltip("빈 셀 제거").accessibility_label("빈 셀 제거").child(svg(ICON("close")).size(14))
+          .on_click((_e, cx) => {
+            cancelDrag(cx);
+            const current = load();
+            if (onGrid()) save(removeEmpty(current, cell));
+          })))
+      .child(h_flex().flex_1().min_h(0).items_center().justify_center()
+        .child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28))), cell);
   }
 
   // ---- picker -----------------------------------------------------------------------------
@@ -580,7 +688,7 @@ export default class TerminalGrid extends View {
     const state = load();
     const { count } = dims(state.preset);
     const asked = props()?.cell;
-    const firstEmpty = state.cells.findIndex((ref, i) => !ref && i < count);
+    const firstEmpty = state.cells.findIndex((ref, i) => !ref && visibleSlot(state, i));
     const cell = Number.isInteger(asked) ? asked : Math.max(0, firstEmpty);
     const query = this.search.value().trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list = shells().filter(shell => {
@@ -594,7 +702,7 @@ export default class TerminalGrid extends View {
       group.rows.push(shell);
     }
     const choose = (shell) => {
-      if (!onGrid() || cell >= dims(load().preset).count) return close();
+      if (!onGrid() || !visibleSlot(load(), cell)) return close();
       save(assign(load(), cell, shell));
       requestFocus(shell.address);
       close();
