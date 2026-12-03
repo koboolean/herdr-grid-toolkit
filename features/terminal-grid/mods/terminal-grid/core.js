@@ -369,3 +369,20 @@ export function baseLayout({ usageBar = false, back = null, state = null } = {})
   };
   return usageBar ? withUsage(tree, true) : tree;
 }
+
+/** The cell under `point` while a header is dragged. `boxes`: Map slot -> { x, y, width, height, kind }
+ *  in window px, as each header ("head") and empty cell ("empty") reported itself. A header box
+ *  is only the cell's top strip: its cell runs down to the next row's top, or to `bottom` (the
+ *  grid's lower edge) on the last row, so the terminal under a header is part of its cell. An
+ *  empty cell's box is the whole cell. Null outside every cell. */
+export function cellAt(boxes, point, bottom = null) {
+  if (!point) return null;
+  const tops = [...new Set([...boxes.values()].map((box) => box.y))].sort((a, b) => a - b);
+  for (const [cell, box] of boxes) {
+    if (point.x < box.x || point.x >= box.x + box.width || point.y < box.y) continue;
+    const nextRow = tops.find((y) => y > box.y + 1);
+    const end = box.kind === "empty" ? box.y + box.height : nextRow ?? bottom ?? Infinity;
+    if (point.y < end) return cell;
+  }
+  return null;
+}

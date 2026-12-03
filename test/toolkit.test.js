@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
-import { assign, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
+import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
 import { Toolkit, claudeCommand, stableNode } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
@@ -432,6 +432,105 @@ test("the statusLine uses node as found on PATH, not a versioned install path", 
 test("the statusLine command quotes paths with spaces and uses forward slashes", () => {
   assert.equal(claudeCommand("C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\a b\\herdr-app\\mods\\usage-bar\\collect.mjs"),
     '"C:/Program Files/nodejs/node.exe" "C:/Users/a b/herdr-app/mods/usage-bar/collect.mjs" claude-statusline');
+});
+
+// ---- Grid drag & drop over the whole cell ---------------------------------------------------
+test("cellAt: a header's cell runs over its terminal down to the next row; empty cells are whole", () => {
+  const boxes = new Map([
+    [0, { x: 0, y: 0, width: 100, height: 26, kind: "head" }],
+    [1, { x: 101, y: 0, width: 100, height: 26, kind: "head" }],
+    [3, { x: 0, y: 200, width: 150, height: 26, kind: "head" }],      // irregular second row: 2 cells
+    [4, { x: 151, y: 200, width: 50, height: 180, kind: "empty" }],
+  ]);
+  assert.equal(cellAt(boxes, { x: 50, y: 10 }), 0, "header");
+  assert.equal(cellAt(boxes, { x: 50, y: 150 }), 0, "terminal under the header");
+  assert.equal(cellAt(boxes, { x: 150, y: 199 }), 1);
+  assert.equal(cellAt(boxes, { x: 100.5, y: 50 }), null, "the divider between cells");
+  assert.equal(cellAt(boxes, { x: 20, y: 300 }, 380), 3, "last row ends at the grid bottom");
+  assert.equal(cellAt(boxes, { x: 20, y: 390 }, 380), null, "below the grid: outside");
+  assert.equal(cellAt(boxes, { x: 160, y: 379 }), 4, "an empty cell is its own whole box");
+  assert.equal(cellAt(boxes, { x: 160, y: 381 }), null);
+  assert.equal(cellAt(boxes, { x: 500, y: 10 }), null, "right of the grid");
+  assert.equal(cellAt(boxes, { x: 50, y: -5 }), null, "above the grid");
+});
+
+function dragHarness() {
+  const a = ref(1), b = ref(2);
+  let state = assign(assign(setPreset(normalize(), "2x2"), 0, a), 2, b);
+  const counters = { setShared: 0, exec: 0, run: 0 };
+  let tree = setIntegratedMode(installGrid(original), state, true);
+  const handlers = [];        // per copy: { on_window_mouse_move, on_window_mouse_up, on_mouse_down }
+  let current = null;
+  const element = new Proxy({}, { get: (_t, name) => (...args) => {
+    if (current && typeof name === "string" && name.startsWith("on_")) {
+      current[name] = args.at(-1);
+      if (name === "on_mouse_down" && /drag = \{/.test(String(args.at(-1)))) current.startDrag = args.at(-1);
+    }
+    if (name === "when") return args[0] ? args[1](element) : element;
+    return element;
+  } });
+  const bindings = {
+    ...gridCore, ...gridIntegration,
+    JSON, Number, Object, Math, String, Array, Promise, Error, Date, Map, Set, Boolean,
+    View: class {}, Button: { new: () => element }, h_flex: () => element, v_flex: () => element, div: () => element, svg: () => element, image: () => element,
+    props: () => current?.props ?? {}, theme: () => ({ accent: "#3366ff" }), checking: () => false,
+    layout: () => tree,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? state : null,
+    setShared: (key, value) => { counters.setShared++; if (key === gridCore.STATE_KEY) state = value; },
+    notify: () => {}, run: () => { counters.run++; }, openOverlay: () => {},
+    spaces: () => [{ id: a.space, name: "A", tabs: [{ id: a.tab, name: "1" }] }, { id: b.space, name: "B", tabs: [{ id: b.tab, name: "1" }] }],
+    panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab }, { terminal: b.address, pane: b.pane, tab: b.tab }],
+    machines: () => [], focused: () => null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos", active: true }),
+    exec: () => { counters.exec++; return Promise.resolve({ code: 0, stdout: '{"ok":true}' }); },
+  };
+  const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", bindings);
+  const copy = (props) => {
+    const view = Object.assign(new Grid(), { role: props.role, gone: {}, dragFocus: { focus() {} } });
+    const record = { props };
+    current = record; view.render({}); current = null;
+    view.record = record;
+    view.refresh = () => { current = record; view.render({}); current = null; };
+    handlers.push(record);
+    return view;
+  };
+  const later = [];
+  const cx = { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => later.push(fn) } };
+  cx.flush = () => { for (const fn of later.splice(0)) fn(cx); };
+  return { copy, handlers, cx, counters, state: () => state, a, b };
+}
+
+test("a header dragged onto another cell's terminal area swaps them; hovering writes nothing", () => {
+  const h = dragHarness();
+  const head0 = h.copy({ role: "header", cell: 0 }), empty1 = h.copy({ role: "empty", cell: 1 });
+  const head2 = h.copy({ role: "header", cell: 2 }), empty3 = h.copy({ role: "empty", cell: 3 });
+  const box = { 0: [0, 0, 100, 26], 1: [101, 0, 100, 200], 2: [0, 201, 100, 26], 3: [101, 201, 100, 200] };
+  const move = (x, y, pressed = "left") => {
+    for (const [i, rec] of h.handlers.entries()) {
+      const [bx, by, bw, bh] = box[[0, 1, 2, 3][i]];
+      rec.on_window_mouse_move({ position: { x, y }, local_position: { x: x - bx, y: y - by }, bounds: { x: bx, y: by, width: bw, height: bh }, pressed_button: pressed }, h.cx);
+    }
+  };
+  const up = (x, y) => { for (const rec of h.handlers) rec.on_window_mouse_up({ position: { x, y }, button: "left" }, h.cx); h.cx.flush(); };
+  // The title strip's mouse_down is the one that starts a drag.
+  head0.record.startDrag({ position: { x: 20, y: 10 }, button: "left" });
+  const before = { ...h.counters };
+  move(25, 40); move(40, 300); move(150, 100); move(50, 350);   // over terminals and an empty cell
+  assert.deepEqual(h.counters, before, "hover: no shared state, IPC or command");
+  up(50, 350);                                                  // released over cell 2's terminal
+  assert.equal(h.state().cells[0].address, h.b.address);
+  assert.equal(h.state().cells[2].address, h.a.address);
+  // Next: onto an empty cell's body moves; released outside the grid cancels.
+  head2.refresh();
+  h.handlers[2].startDrag({ position: { x: 20, y: 210 }, button: "left" });
+  move(30, 260); move(150, 300); up(150, 300);
+  assert.equal(h.state().cells[3].address, h.a.address);
+  assert.equal(h.state().cells[2], null);
+  const snapshot = JSON.stringify(h.state());
+  head0.refresh();
+  h.handlers[0].startDrag({ position: { x: 20, y: 10 }, button: "left" });
+  move(30, 60); move(900, 900); up(900, 900);
+  assert.equal(JSON.stringify(h.state()), snapshot, "outside the grid: nothing changes");
+  void empty1; void empty3;
 });
 
 function fixture(t, { usage = true } = {}) {

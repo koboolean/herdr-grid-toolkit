@@ -19,7 +19,7 @@ import {
 } from "herdr";
 import {
   LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature,
+  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt,
 } from "./core.js";
 
 import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
@@ -29,11 +29,17 @@ let viewport;
 let pendingViewport;
 let drag = null;
 const shapeKey = state => JSON.stringify([state.preset, state.removed, state.zoom, state.cells]);
-const inside = (e) => e.bounds && e.local_position &&
-  e.local_position.x >= 0 && e.local_position.y >= 0 &&
-  e.local_position.x < e.bounds.width && e.local_position.y < e.bounds.height;
+// Cell geometry while a header is dragged. The terminal under a header is Herdr's own block: a
+// Mod can't draw on it or receive its presses, but every header and empty cell sees window moves
+// and releases, over terminals too, with its own box. From those boxes the whole cell (header and
+// terminal) is the drop area, and nothing is ever put over a terminal. Visual only: hovering
+// writes no state, no layout and no file.
+const boxes = new Map();
+let gridBottom = null;
 
 function cancelDrag(cx) {
+  boxes.clear();
+  gridBottom = null;
   if (!drag) return;
   const ref = drag.ref;
   const moved = drag.moved;
@@ -606,39 +612,54 @@ export default class TerminalGrid extends View {
         .on_click(() => { closeOverlay(props().overlay); if (onGrid()) void action(); })));
   }
 
-  dropTarget(element, cell) {
+  dropTarget(element, cell, kind) {
     return element
       .on_window_mouse_move((e, cx) => {
-        if (!drag) return;
+        if (!drag) { if (this.lit) { this.lit = false; cx.notify(); } return; }
         if (e.pressed_button !== "left" || !onGrid() || !appWindow()?.active) {
           cancelDrag(cx);
           return;
         }
+        if (e.bounds) boxes.set(cell, { x: e.bounds.x, y: e.bounds.y, width: e.bounds.width, height: e.bounds.height, kind });
         const { x, y } = drag.start;
         if (!drag.moved && Math.hypot(x - e.position.x, y - e.position.y) >= 6) {
           drag.moved = true;
           drag.focus.focus();
           cx.notify();
         }
-        if (!drag.moved || drag.from === cell) return;
-        if (inside(e) && drag.target !== cell) { drag.target = cell; cx.notify(); }
-        else if (!inside(e) && drag.target === cell) { drag.target = null; cx.notify(); }
+        if (!drag.moved) return;
+        const hit = cellAt(boxes, e.position, gridBottom);
+        const target = hit !== null && hit !== drag.from ? hit : null;
+        if (drag.target !== target) drag.target = target;
+        // Every copy sees the same move: each redraws itself only when its own highlight changes.
+        const lit = drag.target === cell;
+        if (lit !== this.lit) { this.lit = lit; cx.notify(); }
       })
       .on_window_mouse_up("left", (e, cx) => {
         const pending = drag;
         if (!pending) return;
-        if (pending.moved && pending.from !== cell && inside(e) && appWindow()?.active && onGrid()) {
+        const hit = pending.moved ? cellAt(boxes, e.position, gridBottom) : null;
+        if (pending.moved && hit === cell && pending.from !== cell && appWindow()?.active && onGrid()) {
           const state = load();
           const live = reconcile(state, shells());
           const valid = shapeKey(state) === pending.shape &&
             visibleSlot(state, cell) && live.cells[pending.from] &&
             (!state.cells[cell] || live.cells[cell]);
+          this.lit = false;
           cancelDrag(cx);
           if (valid) save(swap(state, pending.from, cell));
         } else if (pending.from === cell) {
+          // Released outside every cell (or on itself): cancel once the target, if any, had its turn.
           cx.timer.after(1, cx => { if (drag === pending) cancelDrag(cx); });
         }
       });
+  }
+
+  /** Small "what a drop here does" label: exchange with a shell, or move into an empty cell. */
+  dropHint(t, swapping) {
+    return h_flex().flex_none().h(18).px(6).gap(4).items_center().rounded(4).bg(t.accent).text_color(t.accent_foreground ?? t.background)
+      .text_size(10.5).font_semibold()
+      .child(svg(ICON(swapping ? "swap" : "go")).size(11)).child(swapping ? "여기와 교환" : "여기로 이동");
   }
 
   header() {
@@ -653,9 +674,11 @@ export default class TerminalGrid extends View {
     const compact = this.compactHeader ?? false;
     const pic = shell && !compact ? programIcon(shell.program, 14, t.dim) : null;
     const title = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : "";
+    const target = Boolean(drag?.moved && drag.target === cell);
+    const source = Boolean(drag?.moved && drag.from === cell);
     return this.dropTarget(h_flex().id(`tg-head-${cell}`).size_full().min_w(0).px(compact ? 3 : 5).gap(4).items_center().overflow_hidden()
-      .bg(drag?.moved && (drag.from === cell || drag.target === cell) ? t.raised : active ? t.selected : t.chrome)
-      .border_b(1).border_color(active || drag?.target === cell ? t.accent : t.border).text_size(11.5)
+      .bg(target ? t.accent + "33" : source ? t.raised : active ? t.selected : t.chrome)
+      .border_b(target ? 2 : 1).border_color(target || active ? t.accent : t.border).text_size(11.5)
       .track_focus(this.dragFocus)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && drag?.from === cell) { cancelDrag(cx); cx.stop_propagation(); }
@@ -673,9 +696,11 @@ export default class TerminalGrid extends View {
           .on_mouse_down("left", (e) => {
             const current = load();
             if (!onGrid() || current.zoom !== null || !same(current.cells[cell], ref)) return;
+            boxes.clear();
             drag = { from: cell, ref, start: e.position, focus: this.dragFocus, owner: this, shape: shapeKey(current), moved: false, target: null };
           }))
         .on_click(() => { if (!drag?.moved) requestFocus(ref.address); }))
+      .when(target, el => el.child(this.dropHint(t, true)))
       .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
         .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
         .tooltip("셀 조작").accessibility_label("셀 조작")
@@ -684,7 +709,7 @@ export default class TerminalGrid extends View {
           openOverlay({ mod: MOD, kind: "popup", width: 202, height: 122, props: { role: "cell-actions", cell } });
         })))
       .when(!compact, el => el.children(this.cellActions(cell, ref, zoomed).map(([id, icon, label, action]) =>
-        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))), cell);
+        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))), cell, "head");
   }
 
   // ---- empty cell -------------------------------------------------------------------------
@@ -694,8 +719,9 @@ export default class TerminalGrid extends View {
     const cell = props()?.cell ?? 0;
     const state = load();
     const last = visibleRows(state).flat().length <= 1;
+    const target = Boolean(drag?.moved && drag.target === cell);
     return this.dropTarget(v_flex().id(`tg-empty-root-${cell}`).size_full()
-      .bg(drag?.target === cell ? t.selected : t.background)
+      .bg(target ? t.accent + "22" : t.background).border_1().border_color(target ? t.accent : "#00000000")
       .child(h_flex().h(26).flex_none().justify_end()
         .child(Button.new(`tg-remove-${cell}`).size(24).disabled(last).text_color(last ? t.dim : t.muted)
           .tooltip("빈 셀 제거").accessibility_label("빈 셀 제거").child(svg(ICON("close")).size(14))
@@ -705,7 +731,8 @@ export default class TerminalGrid extends View {
             if (onGrid()) save(removeEmpty(current, cell));
           })))
       .child(h_flex().flex_1().min_h(0).items_center().justify_center()
-        .child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28))), cell);
+        .when(target, el => el.child(this.dropHint(t, false)))
+        .when(!target, el => el.child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28)))), cell, "empty");
   }
 
   // ---- picker -----------------------------------------------------------------------------
@@ -778,7 +805,9 @@ export default class TerminalGrid extends View {
 
   render(cx) {
     if (this.role === "bar" || this.role === "controls") return this.bar(cx);
-    if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size));
+    if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size))
+      // The width meter sits right under the grid content: its top is the grid's lower edge.
+      .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
     if (this.role === "presets") return this.presets();
     if (this.role === "cell-actions") return this.cellMenu();
     if (this.role === "header") return this.header();
