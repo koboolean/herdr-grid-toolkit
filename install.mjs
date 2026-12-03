@@ -13,6 +13,18 @@ import {
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
+import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
+
+// Installer messages: English unless `--lang` says otherwise. This never changes the Toolkit's UI
+// language (Herdr shared state), which people choose inside Herdr.
+let language = DEFAULT_LANGUAGE;
+export function setInstallerLanguage(code) {
+  if (!Object.hasOwn(CATALOGS, code)) throw new Error(translate(language, "installer.error.unknownLanguage", { language: code, list: Object.keys(LANGUAGES).join(", ") }));
+  language = code;
+}
+export const t = (key, params) => translate(language, key, params);
+/** An error to show, translated: `code` names the catalog entry for errors raised elsewhere. */
+const fail = (key, params) => new Error(t(key, params));
 
 export const VERSION = "0.3.0";
 const PROJECT = "herdr-koboolean-toolkit";
@@ -25,7 +37,7 @@ const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 export const FEATURES = {
   "usage-bar": { title: "Unified Usage Bar", mod: "usage-bar", source: "koboolean-usage", data: "data/usage-bar" },
   "terminal-grid": { title: "Cross-Space Terminal Grid", mod: "terminal-grid", layout: LAYOUT },
-  "git-tools": { title: "git-tools 터미널 영역 통합", mod: "terminal-grid" },
+  "git-tools": { title: "git-tools terminal area integration", mod: "terminal-grid" },
 };
 
 // ---- small pure helpers --------------------------------------------------------------------
@@ -53,7 +65,7 @@ export function mergeKeys(keys, wanted) {
       const taken = now !== undefined ? section
         : section === "global" && out.terminal?.[key] !== undefined ? "terminal" : null;
       if (taken) {
-        lines.push(`  key ${key} is already ${text(out[taken][key])} (${taken}): left as it is`);
+        lines.push(`  ${t("installer.keys.taken", { key, action: text(out[taken][key]), section: taken })}`);
         continue;
       }
       (out[section] ??= {})[key] = action;
@@ -186,6 +198,12 @@ function writeJsonAtomic(file, value) {
   finally { if (exists(temporary)) fs.rmSync(temporary, { force: true }); }
 }
 
+/** Runs a git-tools integration step; its coded errors come back in the installer's language. */
+function localized(step) {
+  try { return step(); }
+  catch (error) { throw error.code ? Object.assign(fail(`installer.error.${error.code}`, error.params), { code: error.code }) : error; }
+}
+
 // ---- the installer -------------------------------------------------------------------------------
 
 export class Toolkit {
@@ -234,22 +252,22 @@ export class Toolkit {
   linkClaude({ env = process.env, node = stableNode(env) } = {}) {
     const paths = this.claudePaths(env);
     const state = this.claudeLink(env);
-    if (state.kind === "missing") { this.log(`  claude: ${path.dirname(paths.settings)} 없음 · Claude Code 미설치로 연동을 건너뜁니다.`); return "skipped"; }
-    if (state.kind === "invalid") throw new Error(`${paths.settings}가 올바른 JSON이 아닙니다. 수정하지 않았습니다.`);
-    if (state.kind === "unsupported") throw new Error("statusLine이 command 형식이 아니어서 함께 실행할 수 없습니다. 수정하지 않았습니다.");
-    if (!exists(paths.collect)) throw new Error("Usage Bar가 설치되어 있지 않습니다. 먼저 `install usage-bar`를 실행하세요.");
+    if (state.kind === "missing") { this.log(`  ${t("installer.claude.skipped", { folder: path.dirname(paths.settings) })}`); return "skipped"; }
+    if (state.kind === "invalid") throw fail("installer.claude.invalidJson", { path: paths.settings });
+    if (state.kind === "unsupported") throw fail("installer.claude.unsupportedLine");
+    if (!exists(paths.collect)) throw fail("installer.claude.needUsage");
     const command = claudeCommand(node, paths.collect);
     const next = structuredClone(state.value);
-    if (state.kind === "toolkit" && next.statusLine.command === command) { this.log("  claude: statusLine 연동이 이미 최신입니다."); return "unchanged"; }
+    if (state.kind === "toolkit" && next.statusLine.command === command) { this.log(`  ${t("installer.claude.upToDate")}`); return "unchanged"; }
     const backup = this.claudeBackup(paths.settings);
     if (state.kind === "user") {
       // Keep the person's line: collect.mjs runs it with the same input and passes its output on.
       writeJsonAtomic(paths.wrap, { original: state.value.statusLine, settings: paths.settings, at: new Date().toISOString() });
-      this.log(`  claude: 기존 statusLine을 유지하고 함께 실행합니다 (${state.value.statusLine.command})`);
+      this.log(`  ${t("installer.claude.wrapping", { command: state.value.statusLine.command })}`);
     }
     next.statusLine = { ...(state.kind === "toolkit" ? next.statusLine : state.value.statusLine ?? {}), type: "command", command };
     writeJsonAtomic(paths.settings, next);
-    this.log(`  claude: statusLine 연동 완료 · 백업 ${backup ?? "(기존 파일 없음)"}`);
+    this.log(`  ${t("installer.claude.linked", { backup: backup ?? t("installer.claude.noFile") })}`);
     return "linked";
   }
 
@@ -260,7 +278,7 @@ export class Toolkit {
     if (state.kind !== "toolkit") {
       // The person changed it since: theirs now, nothing of ours to take out.
       if (exists(paths.wrap)) fs.rmSync(paths.wrap);
-      if (state.kind !== "missing") this.log("  claude: Toolkit statusLine이 아니므로 그대로 둡니다.");
+      if (state.kind !== "missing") this.log(`  ${t("installer.claude.notOurs")}`);
       return "untouched";
     }
     const backup = this.claudeBackup(paths.settings);
@@ -268,7 +286,7 @@ export class Toolkit {
     if (wrapped) next.statusLine = wrapped; else delete next.statusLine;
     writeJsonAtomic(paths.settings, next);
     if (exists(paths.wrap)) fs.rmSync(paths.wrap);
-    this.log(`  claude: statusLine 연동 제거${wrapped ? " · 기존 statusLine 복원" : ""} · 백업 ${backup}`);
+    this.log(`  ${t(wrapped ? "installer.claude.unlinkedRestored" : "installer.claude.unlinked", { backup })}`);
     return "unlinked";
   }
 
@@ -304,18 +322,18 @@ export class Toolkit {
 
   preflight() {
     if (!exists(this.home) || !exists(path.join(this.home, "layouts"))) {
-      throw new Error(`No Herdr app home at ${this.home}. Start Herdr once, or pass --home / set HERDR_APP_HOME.`);
+      throw fail("installer.error.noHome", { home: this.home });
     }
     const state = this.appState();
     if (!this.app) return state;
     if (!state.version) {
-      if (!this.force) throw new Error("herdr-app was not found on PATH, so its version can't be checked. Install Herdr, or pass --force.");
-      this.log("  warning: herdr-app not found; continuing without checks (--force)");
+      if (!this.force) throw fail("installer.error.noHerdr");
+      this.log(`  ${t("installer.warning.noHerdr")}`);
     } else if (compareVersions(state.version, MIN_APP) < 0) {
-      if (!this.force) throw new Error(`Herdr ${state.version} is older than ${MIN_APP}, the oldest version this was supported by this installer. Update Herdr, or pass --force.`);
-      this.log(`  warning: Herdr ${state.version} is older than ${MIN_APP}; continuing (--force)`);
+      if (!this.force) throw fail("installer.error.oldHerdr", { version: state.version, minimum: MIN_APP });
+      this.log(`  ${t("installer.warning.oldHerdr", { version: state.version, minimum: MIN_APP })}`);
     } else {
-      this.log(`  Herdr ${state.version} (minimum ${MIN_APP})`);
+      this.log(`  ${t("installer.herdrVersion", { version: state.version, minimum: MIN_APP })}`);
     }
     return state;
   }
@@ -347,7 +365,7 @@ export class Toolkit {
       fs.mkdirSync(target);
       fs.copyFileSync(file, path.join(target, "manifest.json"));
     }
-    this.log(`  backup: ${dir}`);
+    this.log(`  ${t("installer.backup", { path: dir })}`);
     return (this.backedUp = dir);
   }
 
@@ -361,14 +379,14 @@ export class Toolkit {
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
         path.join(this.home, "layouts", `${GIT_LAYOUT}.json`)]);
-        if (dock && !/^[a-zA-Z0-9_-]+$/.test(dock)) throw new Error("Invalid layout name.");
+        if (dock && !/^[a-zA-Z0-9_-]+$/.test(dock)) throw fail("installer.error.invalidLayout");
       if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       for (const name of ["usage-bar", "terminal-grid"]) {
         const mod = FEATURES[name].mod;
         const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
         for (const file of [...listFiles(source), ...Object.keys(manifest.features[name]?.files ?? {})]) {
-          if (file.split("/").includes("..") || path.isAbsolute(file)) throw new Error("Invalid manifest file path.");
+          if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(this.home, "mods", mod, file));
         }
       }
@@ -391,10 +409,10 @@ export class Toolkit {
 
   gitTools(manifest) {
     const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-    if (!exists(file)) throw new Error("먼저 git-tools 레이아웃을 설치하세요.");
+    if (!exists(file)) throw fail("installer.error.noGitTools");
     const tree = readJson(file);
-    if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw new Error("이미 다른 git-tools Grid 통합이 있습니다.");
-    if (!isIntegrated(tree)) { this.backup(); writeJson(file, installGrid(tree)); }
+    if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw fail("installer.error.otherGrid");
+    if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree))); }
     else if (compactGridBar(tree)) { this.backup(); writeJson(file, tree); }
     const entry = (manifest.features[GIT_LAYOUT] ??= { keys: [] });
     entry.version = VERSION;
@@ -408,7 +426,7 @@ export class Toolkit {
     const toggle = this.platform === "darwin" ? "cmd-alt-g" : "ctrl-shift-g";
     const mine = {};
     if (cleaned.global?.[toggle] !== undefined || cleaned.terminal?.[toggle] !== undefined) {
-      this.log(`  ${toggle} 기존 단축키 유지. 탭 막대 버튼을 사용하세요.`);
+      this.log(`  ${t("installer.keys.kept", { key: toggle })}`);
     } else {
       mine[toggle] = "terminal-grid.toggle";
     }
@@ -447,14 +465,18 @@ export class Toolkit {
     const to = path.join(this.home, "mods", FEATURES[feature].mod);
     const files = {};
     let changed = 0;
-    for (const rel of listFiles(from)) {
-      const data = fs.readFileSync(path.join(from, rel));
+    // The Toolkit's single i18n source goes into every Mod as i18n/ (a Mod can't import outside its folder).
+    const shared = path.join(this.source, "shared", "i18n");
+    const sources = [...listFiles(from).map((rel) => [rel, path.join(from, rel)]),
+      ...listFiles(shared).map((rel) => [`i18n/${rel}`, path.join(shared, rel)])];
+    for (const [rel, file] of sources) {
+      const data = fs.readFileSync(file);
       files[rel] = hash(data);
       const target = path.join(to, rel);
       if (exists(target)) {
         const current = fs.readFileSync(target);
         if (previous[rel] && previous[rel] !== hash(current) && hash(current) !== files[rel]) {
-          throw new Error(`사용자가 편집한 Mod 파일이 있습니다: ${target}`);
+          throw fail("installer.error.editedMod", { path: target });
         }
         if (!previous[rel] && !originals[rel]) {
           const backup = this.backup();
@@ -471,7 +493,7 @@ export class Toolkit {
     for (const rel of Object.keys(previous)) {
       if (files[rel] || !exists(path.join(to, rel))) continue;
       const target = path.join(to, rel);
-      if (hash(fs.readFileSync(target)) !== previous[rel]) throw new Error(`사용자가 편집한 Mod 파일이 있습니다: ${target}`);
+      if (hash(fs.readFileSync(target)) !== previous[rel]) throw fail("installer.error.editedMod", { path: target });
       this.backup();
       if (originals[rel]) writeWhole(target, fs.readFileSync(path.join(this.home, originals[rel])));
       else fs.rmSync(target);
@@ -488,14 +510,14 @@ export class Toolkit {
     if (!this.app) return null;
     const r = this.herdr(["check", path.join(this.home, "mods", FEATURES[feature].mod)]);
     if (r.code === 127 && this.force) return null;
-    if (r.code !== 0) throw new Error(`herdr-app check failed for ${FEATURES[feature].mod}:\n${r.out}${r.err}`);
-    this.log(`  check: ${FEATURES[feature].mod} passes herdr-app check`);
+    if (r.code !== 0) throw fail("installer.check.failed", { mod: FEATURES[feature].mod, output: `${r.out}${r.err}` });
+    this.log(`  ${t("installer.check.passed", { mod: FEATURES[feature].mod })}`);
     return true;
   }
 
   install(names, { dock = null } = {}) {
     if (names.includes("usage-bar") && !this.hasUsageSource()) {
-      throw new Error("Usage Bar 소스는 공개 배포에 포함되지 않습니다.");
+      throw fail("installer.error.usageSource");
     }
     return this.transaction(() => {
       this.preflight();
@@ -527,7 +549,7 @@ export class Toolkit {
           const tree = readJson(file);
           const row = findNode(tree, "status-row");
           if (row?.type === "row" && !modReferences({ git: tree }, "usage-bar").length) {
-            if (findNode(tree, "tg-toolkit-usage")) throw new Error("git-tools: Usage Bar ID 충돌");
+            if (findNode(tree, "tg-toolkit-usage")) throw fail("installer.error.usageIdConflict");
             this.backup();
             row.children.unshift({ id: "tg-toolkit-usage", type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } });
             writeJson(file, tree);
@@ -543,15 +565,15 @@ export class Toolkit {
 
   dock(layoutName, manifest) {
     const file = path.join(this.home, "layouts", `${layoutName}.json`);
-    if (SHIPPED_LAYOUTS.includes(layoutName)) throw new Error(`${layoutName} is Herdr's own layout and is replaced on every start. Clone it first: herdr-app do layout.clone '{"name":"${layoutName}","as":"my-${layoutName}"}'`);
-    if (!exists(file)) throw new Error(`No layouts/${layoutName}.json.`);
+    if (SHIPPED_LAYOUTS.includes(layoutName)) throw fail("installer.error.shippedLayout", { layout: layoutName });
+    if (!exists(file)) throw fail("installer.error.noLayoutFile", { layout: layoutName });
     const next = dockUsage(readJson(file));
-    if (!next) { this.log(`  dock: ${layoutName} already shows the Usage Bar`); return; }
+    if (!next) { this.log(`  ${t("installer.dock.already", { layout: layoutName })}`); return; }
     this.backup();
     writeJson(file, next);
     ((manifest.features["usage-bar"] ??= {}).docked ??= []).push(layoutName);
     this.saveManifest(manifest);
-    this.log(`  dock: added the Usage Bar row to layouts/${layoutName}.json`);
+    this.log(`  ${t("installer.dock.added", { layout: layoutName })}`);
   }
 
   uninstall(names) {
@@ -559,7 +581,7 @@ export class Toolkit {
       const manifest = this.manifest();
       const selected = new Set(names);
       if (selected.has("terminal-grid") && manifest.features[GIT_LAYOUT] && !selected.has(GIT_LAYOUT)) {
-        throw new Error("git-tools 통합을 먼저 제거하세요.");
+        throw fail("installer.error.removeGitToolsFirst");
       }
       this.backup();
       const keysFile = path.join(this.home, "keys.json");
@@ -567,7 +589,7 @@ export class Toolkit {
       const entry = manifest.features[GIT_LAYOUT];
       if (entry && selected.has(GIT_LAYOUT)) {
         const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-        writeJson(file, removeGrid(readJson(file)));
+        writeJson(file, localized(() => removeGrid(readJson(file))));
         if (keys) {
           keys = removeKeys(keys, entry.keys).keys;
           if (!selected.has("terminal-grid") && exists(path.join(this.home, "layouts", `${LAYOUT}.json`))) {
@@ -586,7 +608,7 @@ export class Toolkit {
           const tree = exists(file) ? readJson(file) : null;
           if (tree?.id === ROOT_ID && feature.keys?.length) {
             const state = this.appState();
-            if (state.running && state.layout === LAYOUT) throw new Error("현재 이전 Grid 레이아웃이 열려 있습니다. git-tools로 이동한 뒤 다시 실행하세요.");
+            if (state.running && state.layout === LAYOUT) throw fail("installer.error.oldGridOpen");
             fs.rmSync(file);
           }
           if (keys) keys = removeKeys(keys, feature.keys).keys;
@@ -607,9 +629,9 @@ export class Toolkit {
           // Claim of ownership starts with the toolkit's installation. Mounted slots may
           // belong to the user. Restore the pre-update Mod where one was captured.
           const completeOriginal = ["main.js", "mod.json"].every((rel) => feature.originals?.[rel]);
-          if (!completeOriginal) throw new Error("사용량 막대가 레이아웃에 연결되어 있습니다. 이전 Usage Bar를 복원하거나 해당 슬롯을 제거한 뒤 다시 실행하세요.");
+          if (!completeOriginal) throw fail("installer.error.usageLinked");
         } else if (references.length) {
-          throw new Error(`Mod가 레이아웃에 연결되어 있습니다: ${references.map((ref) => ref.layout).join(", ")}`);
+          throw fail("installer.error.modLinked", { layouts: references.map((ref) => ref.layout).join(", ") });
         }
         for (const [rel, ownedHash] of Object.entries(feature.files ?? {})) {
           const file = path.join(this.home, "mods", FEATURES[name].mod, rel);
@@ -634,9 +656,9 @@ export class Toolkit {
   restoreSettings(which) {
     const manifest = this.manifest();
     const list = manifest.backups ?? [];
-    if (!list.length) throw new Error("No backups recorded.");
+    if (!list.length) throw fail("installer.error.noBackups");
     const rel = which ? list.find((item) => item === which || item.endsWith(`/${which}`)) : list.at(-1);
-    if (!rel) throw new Error(`No backup named ${which}. Recorded: ${list.join(", ")}`);
+    if (!rel) throw fail("installer.error.noBackup", { name: which, list: list.join(", ") });
     const from = path.join(this.home, rel);
     this.backup();
     for (const name of ["keys.json", "settings.json"]) {
@@ -652,22 +674,22 @@ export class Toolkit {
       if (modReferences({ restored: tree }, "usage-bar").length && !this.hasUsageBar()) continue;
       writeWhole(target, raw);
     }
-    this.log(`restored keys.json, settings.json and layouts from ${from}`);
+    this.log(t("installer.restored", { from }));
   }
 
   status() {
     const manifest = this.manifest(), state = this.appState();
-    this.log(`home:    ${this.home}`);
-    const connection = state.running === null ? "window status unavailable"
-      : state.running ? `window open, layout ${state.layout ?? "unknown"}` : "no window socket";
-    this.log(`Herdr:   ${state.version ?? "not found"}, ${connection}`);
-    this.log(`toolkit: ${VERSION} (requires Herdr ${MIN_APP}+)`);
+    this.log(t("installer.status.home", { home: this.home }));
+    const connection = state.running === null ? t("installer.status.unknown")
+      : state.running ? t("installer.status.running", { layout: state.layout ?? "?" }) : t("installer.status.notRunning");
+    this.log(t("installer.status.herdr", { version: state.version ?? t("installer.status.notFound"), connection }));
+    this.log(t("installer.status.toolkit", { version: VERSION, minimum: MIN_APP }));
     for (const [name, feature] of Object.entries(FEATURES)) {
       const entry = manifest.features[name];
       const dir = exists(path.join(this.home, "mods", feature.mod));
-      this.log(`${name.padEnd(14)} ${entry ? `installed ${entry.version}` : dir ? "present, not installed by this toolkit" : "not installed"}`);
+      this.log(`${name.padEnd(14)} ${entry ? t("installer.status.installed", { version: entry.version }) : dir ? t("installer.status.present") : t("installer.status.notInstalled")}`);
     }
-    this.log(`backups: ${(manifest.backups ?? []).length ? manifest.backups.join(", ") : "none"}`);
+    this.log(t("installer.status.backups", { list: (manifest.backups ?? []).length ? manifest.backups.join(", ") : t("installer.status.none") }));
     return manifest;
   }
 }
@@ -685,7 +707,8 @@ export function parseArgs(argv) {
     else if (arg === "--home") options.home = argv[++i];
     else if (arg === "--dock") options.dock = argv[++i];
     else if (arg === "--usage-original") options.usageOriginal = argv[++i];
-    else if (arg.startsWith("--")) throw new Error(`Unknown option ${arg}`);
+    else if (arg === "--lang") options.lang = argv[++i];
+    else if (arg.startsWith("--")) throw fail("installer.error.unknownOption", { option: arg });
     else options.names.push(arg);
   }
   return options;
@@ -694,15 +717,18 @@ export function parseArgs(argv) {
 export function featureNames(names, fallbackAll) {
   if (!names.length) {
     if (fallbackAll) return Object.keys(FEATURES);
-    throw new Error("Name what to uninstall: usage-bar, terminal-grid, claude-statusline or all.");
+    throw fail("installer.error.nameUninstall");
   }
   if (names.includes("all")) return Object.keys(FEATURES);
-  for (const name of names) if (!FEATURES[name]) throw new Error(`Unknown feature ${name}. Features: ${Object.keys(FEATURES).join(", ")}, all.`);
+  for (const name of names) if (!FEATURES[name]) throw fail("installer.error.unknownFeature", { name, list: Object.keys(FEATURES).join(", ") });
   // usage-bar first, so a grid installed in the same run finds it.
   return Object.keys(FEATURES).filter((name) => names.includes(name));
 }
 
 export function main(argv, env = process.env) {
+  // Language first, so even an argument error is in the language asked for.
+  const at = argv.indexOf("--lang");
+  if (at >= 0) setInstallerLanguage(argv[at + 1]);
   const options = parseArgs(argv);
   const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys, usageOriginal: options.usageOriginal });
   switch (options.command) {
@@ -720,11 +746,11 @@ export function main(argv, env = process.env) {
       if (bulk && names.includes("usage-bar")) {
         kit.install(names.filter(name => name !== "usage-bar"));
         try { kit.install(["usage-bar"], { dock: options.dock ?? null }); }
-        catch (error) { throw new Error(`Terminal Grid 설치 완료. Usage Bar 설치 실패: ${error.message}`); }
+        catch (error) { throw fail("installer.install.usageFailed", { error: error.message }); }
       } else kit.install(names, { dock: options.dock ?? null });
-      console.log("설치 완료. git-tools 통합을 설치했다면 탭 막대의 터미널 그리드 버튼을 사용하세요.");
+      console.log(t("installer.install.success"));
       if (names.includes("usage-bar") && kit.claudeLink(env).kind !== "toolkit" && kit.claudeLink(env).kind !== "missing") {
-        console.log("Claude Code 사용량은 statusLine 연동 후 표시됩니다: ./install.sh install claude-statusline (Claude 설정 statusLine 한 항목만 변경, 백업 후 진행)");
+        console.log(t("installer.install.claudeHint"));
       }
       break;
     }
@@ -745,11 +771,11 @@ export function main(argv, env = process.env) {
     case "status": {
       kit.status();
       const link = kit.claudeLink(env).kind;
-      console.log(`  claude statusLine: ${{ toolkit: "연동됨", none: "연동 필요", user: "사용자 statusLine (연동 필요)", unsupported: "지원되지 않는 statusLine", missing: "Claude Code 설정 없음", invalid: "settings.json 오류" }[link]}`);
+      console.log(`  ${t("installer.status.claude", { state: t(`installer.claude.${link}`) })}`);
       break;
     }
     default:
-      throw new Error(`Unknown command ${options.command}. Commands: install, update, uninstall, backup, restore, status.`);
+      throw fail("installer.error.unknownCommand", { command: options.command });
   }
 }
 

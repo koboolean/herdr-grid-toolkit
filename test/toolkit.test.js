@@ -10,6 +10,7 @@ import { Toolkit, claudeCommand, stableNode } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
+import * as i18nModule from "../shared/i18n/index.js";
 
 const original = {
   id: "root", type: "row", children: [
@@ -61,7 +62,7 @@ test("Grid assignment applies from a deferred Mod task after rendering", async (
   };
   const main = fs.readFileSync(new URL("../features/terminal-grid/mods/terminal-grid/main.js", import.meta.url), "utf8");
   const Grid = vm.runInNewContext(main.replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";\s*/gm, "")
-    .replace("export default class TerminalGrid", "(class TerminalGrid") + ")", bindings);
+    .replace("export default class TerminalGrid", "(class TerminalGrid") + ")", { ...i18nModule, ...bindings });
   const view = new Grid();
   view.role = "bar";
   view.gone = {};
@@ -89,7 +90,7 @@ const stranded = () => new Promise(() => {});
 function loadMod(file, bindings) {
   const source = fs.readFileSync(new URL(file, import.meta.url), "utf8");
   return vm.runInNewContext(source.replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";\s*/gm, "")
-    .replace(/export default class (\w+)/, "(class $1") + ")", bindings);
+    .replace(/export default class (\w+)/, "(class $1") + ")", { ...i18nModule, ...bindings });
 }
 function asyncCx(clock, extra = {}) {
   const cx = {
@@ -405,7 +406,7 @@ test("claude link wraps an existing statusLine: its output and padding stay, unl
 
 test("claude link refuses settings it cannot safely edit", t => {
   const odd = claudeFixture(t, { statusLine: "not-a-command" });
-  assert.throws(() => odd.kit.linkClaude({ env: odd.env }), /command 형식/);
+  assert.throws(() => odd.kit.linkClaude({ env: odd.env }), /isn't a command/);
   assert.deepEqual(odd.read(), { statusLine: "not-a-command" });
   const broken = claudeFixture(t, "{ not json");
   assert.throws(() => broken.kit.linkClaude({ env: broken.env }), /JSON/);
@@ -419,6 +420,24 @@ test("an older statusLine payload never replaces a newer one from another sessio
   fs.writeFileSync(cache, JSON.stringify({ at: Date.now() + 30_000, windows: [{ usedPercent: 80, minutes: 300, resetsAt: null }] }));
   c.run(["claude-statusline"], payload(5, 5));
   assert.equal(JSON.parse(fs.readFileSync(cache, "utf8")).windows[0].usedPercent, 80);
+});
+
+test("a payload without five_hour keeps the running 5-hour window another session reported", t => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const now = Math.floor(Date.now() / 1000);
+  const weekOnly = (used) => JSON.stringify({ rate_limits: { seven_day: { used_percentage: used, resets_at: now + 86400 } } });
+  c.run(["claude-statusline"], payload(30, 60));                  // both windows
+  c.run(["claude-statusline"], weekOnly(61));                      // another session: 7-day only
+  let ok = JSON.parse(c.run(["claude"]).stdout);
+  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[300, 30], [10080, 61]], "5h kept, 7d updated");
+  // A kept window whose reset has passed is dropped, not shown.
+  const cache = path.join(c.home, "mods", "usage-bar", ".claude-quota.json");
+  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() - 1000, windows: [
+    { usedPercent: 90, minutes: 300, resetsAt: now - 60 }, { usedPercent: 61, minutes: 10080, resetsAt: now + 86400 }] }));
+  c.run(["claude-statusline"], weekOnly(62));
+  ok = JSON.parse(c.run(["claude"]).stdout);
+  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[10080, 62]]);
 });
 
 test("the statusLine uses node as found on PATH, not a versioned install path", t => {
@@ -531,6 +550,193 @@ test("a header dragged onto another cell's terminal area swaps them; hovering wr
   move(30, 60); move(900, 900); up(900, 900);
   assert.equal(JSON.stringify(h.state()), snapshot, "outside the grid: nothing changes");
   void empty1; void empty3;
+});
+
+// ---- i18n ------------------------------------------------------------------------------------
+const { CATALOGS, translate, resolveLanguage, createI18n, format: i18nFormat, LANGUAGE_KEY } = i18nModule;
+const placeholders = (value) => new Set([...(typeof value === "string" ? [value] : Object.values(value))
+  .flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))]);
+const sourceOf = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/koboolean-usage/mods/usage-bar/main.js", "../install.mjs"];
+
+test("i18n: Korean has exactly the English keys with the same placeholders", () => {
+  const en = Object.keys(CATALOGS.en).sort(), ko = Object.keys(CATALOGS.ko).sort();
+  assert.deepEqual(ko, en, "same keys");
+  for (const key of en) {
+    assert.deepEqual([...placeholders(CATALOGS.ko[key])].sort(), [...placeholders(CATALOGS.en[key])].sort(), key);
+    for (const value of [CATALOGS.en[key], CATALOGS.ko[key]]) {
+      for (const text of typeof value === "string" ? [value] : Object.values(value)) assert.ok(text.trim(), `${key} is empty`);
+    }
+  }
+  assert.ok(en.length > 150, `catalog size ${en.length}`);
+});
+
+test("i18n: every key the code uses exists, and feature code has no hard-coded Korean", () => {
+  const used = new Set();
+  for (const rel of MOD_SOURCES) {
+    const source = sourceOf(rel);
+    for (const m of source.matchAll(/\b(?:tx|t|fail|translate\([^,]+,)\(?\s*"((?:common|settings|time|grid|usage|installer)\.[\w.]+)"/g)) used.add(m[1]);
+    for (const m of source.matchAll(/"((?:grid|usage|installer|common|settings)\.[\w.]+)"/g)) used.add(m[1]);
+    const code = source.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.equal(/[가-힣]/.test(code.replace(/"[^"\n]*한국어[^"\n]*"/g, "")), false, `${rel} has Korean text outside the catalog`);
+  }
+  // Keys built at run time.
+  for (const status of ["toolkit", "none", "user", "unsupported", "missing", "invalid"]) used.add(`installer.claude.${status}`);
+  for (const id of ["claude", "codex", "gemini"]) used.add(`usage.detail.${id}`);
+  for (const r of ["claude.link", "claude.waiting", "claude.unsupported", "gemini.unsupported"]) used.add(`usage.reason.${r}`);
+  for (const code of ["gitToolsArea", "gitToolsId", "gitToolsChanged"]) used.add(`installer.error.${code}`);
+  const missing = [...used].filter((key) => !Object.hasOwn(CATALOGS.en, key) && !/\.(json|js|mjs)$/.test(key));
+  assert.deepEqual(missing, []);
+});
+
+test("i18n: English fallback, unknown values and placeholders", () => {
+  assert.equal(resolveLanguage("ko"), "ko");
+  for (const bad of ["fr", "", null, undefined, 3, "KO"]) assert.equal(resolveLanguage(bad), "en");
+  assert.equal(translate("fr", "grid.title"), "Terminal Grid");
+  assert.equal(translate("ko", "grid.title"), "터미널 그리드");
+  assert.equal(translate("ko", "no.such.key"), "", "a missing key never shows its name");
+  assert.equal(translate("en", "grid.cell.select", { cell: 3 }), "Select terminal for cell 3");
+  assert.equal(translate("ko", "grid.cell.select", { cell: 3 }), "셀 3에 표시할 터미널");
+  assert.equal(translate("en", "grid.size.cells", { count: 1 }), "1 cell");
+  assert.equal(translate("en", "grid.size.cells", { count: 5 }), "5 cells");
+  assert.equal(translate("ko", "grid.size.cells", { count: 5 }), "5셀");
+});
+
+test("i18n: one stored language, legacy key honoured only when set, no needless writes", () => {
+  const store = new Map();
+  const writes = [];
+  const i18n = createI18n({ read: () => store.get(LANGUAGE_KEY), write: (v) => { writes.push(v); store.set(LANGUAGE_KEY, v); },
+    legacy: () => store.get("terminal-grid.lang") });
+  assert.equal(i18n.language(), "en", "nothing stored: English");
+  store.set("terminal-grid.lang", "ko");
+  assert.equal(i18n.language(), "ko", "an explicit earlier Grid choice is kept");
+  store.set(LANGUAGE_KEY, "bogus");
+  assert.equal(i18n.language(), "ko");
+  i18n.setLanguage("en");
+  assert.equal(i18n.language(), "en");
+  i18n.setLanguage("en");
+  assert.deepEqual(writes, ["en"], "choosing the current language writes nothing");
+  i18n.setLanguage("xx");
+  assert.equal(i18n.language(), "en");
+});
+
+test("i18n: dates, times, durations, relative times and percentages", () => {
+  const at = new Date(2026, 11, 3, 21, 21, 5).getTime();
+  assert.equal(i18nFormat.time("en", at), "9:21 PM");
+  assert.equal(i18nFormat.time("ko", at), "21:21");
+  assert.equal(i18nFormat.time("en", at, { seconds: true }), "9:21:05 PM");
+  assert.equal(i18nFormat.time("en", new Date(2026, 0, 1, 0, 5).getTime()), "12:05 AM");
+  assert.equal(i18nFormat.dateTime("en", at), "Dec 3, 9:21 PM");
+  assert.equal(i18nFormat.dateTime("ko", at), "12월 3일 21:21");
+  assert.equal(i18nFormat.duration("en", 135), "2h 15m");
+  assert.equal(i18nFormat.duration("ko", 135), "2시간 15분");
+  assert.equal(i18nFormat.duration("en", 3 * 1440 + 125), "3d 2h");
+  assert.equal(i18nFormat.duration("ko", 9), "9분");
+  assert.equal(i18nFormat.window("en", 300), "5h");
+  assert.equal(i18nFormat.window("ko", 10080), "7일");
+  assert.equal(i18nFormat.window("en", 15), "15m");
+  assert.equal(i18nFormat.relative("en", at - 3 * 60_000, at), "3 minutes ago");
+  assert.equal(i18nFormat.relative("en", at - 60_000, at), "1 minute ago");
+  assert.equal(i18nFormat.relative("ko", at - 3 * 60_000, at), "3분 전");
+  assert.equal(i18nFormat.relative("en", at, at), "just now");
+  assert.equal(i18nFormat.relative("ko", at - 26 * 3_600_000, at), "1일 전");
+  assert.equal(i18nFormat.percent("en", 93.4), "93%");
+});
+
+/** Renders a Mod copy and returns every string it put on screen (children, tooltips, labels). */
+function renderTexts(file, role, sharedState, extra = {}) {
+  const texts = [];
+  const clicks = {};
+  let lastId = null;
+  const element = new Proxy({}, { get: (_t, name) => (...args) => {
+    if (["child", "tooltip", "accessibility_label"].includes(name) && typeof args[0] === "string") texts.push(args[0]);
+    if (name === "when") return args[0] ? args[1](element) : element;
+    if (name === "on_click") clicks[lastId] = args.at(-1);
+    return element;
+  } });
+  const make = (id) => { lastId = id; return element; };
+  const a = ref(1);
+  const state = assign(setPreset(normalize(), "2x2"), 0, a);
+  const writes = [];
+  const bindings = {
+    ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
+    View: class {}, Button: { new: make }, div: () => element, svg: () => element, image: () => element, h_flex: () => element, v_flex: () => element,
+    Input: { new: () => element }, InputState: { new: () => ({ on() {}, focus() {}, value: () => "" }) },
+    props: () => ({ role, cell: 0, integrated: true, ...extra }), theme: () => ({}), checking: () => true,
+    shared: (key) => key === gridCore.STATE_KEY ? state : key === "layout" ? gridIntegration.GIT_LAYOUT : sharedState.get(key),
+    setShared: (key, value) => { writes.push(key); sharedState.set(key, value); },
+    layout: () => setIntegratedMode(installGrid(original), state, true), spaces: () => [{ id: a.space, name: "S", tabs: [{ id: a.tab, name: "1" }] }],
+    panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab }], machines: () => [], focused: () => null,
+    settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos", active: true, visible: true }),
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, appHome: () => "/h",
+    exec: () => Promise.resolve({ code: 0, stdout: "{}" }), run() {}, notify() {}, openOverlay() {}, closeOverlay() {},
+  };
+  const View = loadMod(file, bindings);
+  const view = new View();
+  view.role = role; view.gone = {}; view.search = { value: () => "" };
+  const cx = { notify() {}, stop_propagation() {}, timer: { after() {}, every() {} }, spawn() {}, focus_handle: () => ({}) };
+  view.init?.({}, cx);
+  view.role = role;
+  view.render(cx);
+  return { texts, clicks, writes, cx };
+}
+
+test("i18n: both Mods follow the one Toolkit language and never show a key or undefined", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js", USAGE = "../features/koboolean-usage/mods/usage-bar/main.js";
+  for (const [language, gridWord, usageWord] of [[undefined, "Terminal", "Usage"], ["en", "Terminal", "Usage"], ["ko", "일반 터미널", "사용량"]]) {
+    const store = new Map(language ? [[LANGUAGE_KEY, language]] : []);
+    const grid = [...renderTexts(GRID, "bar", store).texts, ...renderTexts(GRID, "picker", store).texts, ...renderTexts(GRID, "empty", store).texts, ...renderTexts(GRID, "presets", store).texts];
+    store.set("koboolean-usage.view", { collapsed: true });
+    const usage = [...renderTexts(USAGE, "bar", store).texts, ...renderTexts(USAGE, "details", store).texts];
+    assert.ok(grid.includes(gridWord), `${language}: grid shows ${gridWord}`);
+    assert.ok(usage.includes(usageWord), `${language}: usage shows ${usageWord}`);
+    for (const text of [...grid, ...usage]) {
+      assert.equal(/undefined|^(grid|usage|installer|common|settings|time)\.[\w.]+$/.test(text), false, `${language}: "${text}"`);
+    }
+    assert.ok(grid.includes("English") && grid.includes("한국어"), "language names in their own language");
+  }
+});
+
+test("i18n: choosing a language writes only the language key, in either Mod", () => {
+  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "presets", "tg-lang-ko"], ["../features/koboolean-usage/mods/usage-bar/main.js", "details", "kb-usage-lang-ko"]]) {
+    const store = new Map([["terminal-grid.state", "kept"], ["koboolean-usage.view", { collapsed: true, hidden: ["gemini"] }]]);
+    const { clicks, writes, cx } = renderTexts(file, role, store);
+    writes.length = 0;
+    clicks[button](null, cx);
+    assert.deepEqual(writes, [LANGUAGE_KEY]);
+    assert.equal(store.get(LANGUAGE_KEY), "ko");
+    assert.deepEqual(store.get("koboolean-usage.view"), { collapsed: true, hidden: ["gemini"] });
+  }
+});
+
+test("installer: --lang picks the message language; the default is English", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-lang-"));
+  fs.mkdirSync(path.join(home, "layouts"));
+  const run = (...args) => spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, ...args, "--home", home, "--no-app"], { encoding: "utf8" });
+  try {
+    assert.match(run("status").stdout, /^home: /m);
+    assert.match(run("status", "--lang", "ko").stdout, /^설정 폴더: /m);
+    assert.match(run("status", "--lang", "en").stdout, /^home: /m);
+    const bad = run("status", "--lang", "fr");
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /Unknown language fr\. Languages: en, ko/);
+    assert.match(run("frobnicate", "--lang", "ko").stderr, /알 수 없는 명령 frobnicate/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("installer: the single i18n source is installed into every Toolkit Mod and removed with it", (t) => {
+  const { kit, exists, home } = fixture(t, { usage: false });
+  fs.cpSync(new URL("../shared/", import.meta.url), path.join(kit.source, "shared"), { recursive: true });
+  kit.install(["git-tools"]);
+  for (const file of ["i18n/index.js", "i18n/locales/en.js", "i18n/locales/ko.js"]) {
+    assert.ok(exists(`mods/terminal-grid/${file}`), file);
+    assert.equal(fs.readFileSync(path.join(home, "mods/terminal-grid", file), "utf8"), sourceOf(`../shared/${file}`));
+  }
+  const keys = JSON.parse(fs.readFileSync(path.join(home, "keys.json"), "utf8"));
+  kit.install(["git-tools"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "keys.json"), "utf8")), keys, "repeat install is idempotent");
+  kit.uninstall(["git-tools", "terminal-grid"]);
+  assert.equal(exists("mods/terminal-grid/i18n/index.js"), false);
 });
 
 function fixture(t, { usage = true } = {}) {
@@ -688,7 +894,7 @@ test("an explicit request for an omitted Usage Bar leaves the existing installat
   const { kit, write, read, exists, home } = fixture(t, { usage: false });
   const mod = "mods/usage-bar/main.js";
   write(mod, "// local-only installer fixture\n");
-  assert.throws(() => kit.install(["usage-bar"]), /공개 배포/);
+  assert.throws(() => kit.install(["usage-bar"]), /isn't part of this distribution/);
   assert.equal(fs.readFileSync(path.join(home, mod), "utf8"), "// local-only installer fixture\n");
   assert.equal(exists(`${project}/manifest.json`), false);
   assert.deepEqual(read(gitFile), original);

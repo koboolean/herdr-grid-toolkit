@@ -131,13 +131,22 @@ async function saveClaudeLimits(input, receivedAt) {
   let windows = [];
   try { windows = claudeWindows(JSON.parse(input)); } catch { return; }
   if (!windows.length) return;
-  try {
-    const current = JSON.parse(await readFile(claudeCache, "utf8"));
-    if (Number.isSafeInteger(current?.at) && current.at > receivedAt) return;
-  } catch { /* first payload */ }
+  let current = null;
+  try { current = JSON.parse(await readFile(claudeCache, "utf8")); } catch { /* first payload */ }
+  if (Number.isSafeInteger(current?.at) && current.at > receivedAt) return;
+  // Claude Code may leave a window out of a payload ("each window may be independently absent"),
+  // and several sessions report at once: one without five_hour must not erase a five_hour window
+  // another session reported that is still running. A window past its reset time is not kept.
+  const merged = [...windows];
+  for (const kept of Array.isArray(current?.windows) ? current.windows : []) {
+    const window = quota(kept?.usedPercent, kept?.minutes, kept?.resetsAt);
+    if (!window || merged.some(w => w.minutes === window.minutes)) continue;
+    if (window.resetsAt && window.resetsAt * 1000 > receivedAt) merged.push(window);
+  }
+  merged.sort((a, b) => a.minutes - b.minutes);
   const temporary = claudeCache + "." + randomUUID();
   try {
-    await writeFile(temporary, JSON.stringify({ at: receivedAt, windows }), { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, JSON.stringify({ at: receivedAt, windows: merged }), { mode: 0o600, flag: "wx" });
     await rename(temporary, claudeCache);
   } finally { await rm(temporary, { force: true }); }
 }

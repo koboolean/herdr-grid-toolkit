@@ -23,6 +23,15 @@ import {
 } from "./core.js";
 
 import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEYS } from "./i18n/index.js";
+
+// One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
+const i18n = createI18n({
+  read: () => shared(LANGUAGE_KEY),
+  write: (code) => setShared(LANGUAGE_KEY, code),
+  legacy: () => shared(LEGACY_LANGUAGE_KEYS[0]),
+});
+const tx = i18n.t;
 
 const BASE_KEY = "terminal-grid.base-font";
 let viewport;
@@ -47,35 +56,9 @@ function cancelDrag(cx) {
   if (moved && onGrid()) requestFocus(ref.address);
   cx?.notify();
 }
-const LANG_KEY = "terminal-grid.lang";
 const FOCUS_KEY = "terminal-grid.focus";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
-const TEXT = {
-  ko: {
-    title: "터미널 그리드", fill: "빈 셀 채우기", back: "돌아가기", pick: "셸 선택", replace: "셸 교체",
-    go: "원래 스페이스로 이동", zoom: "셀 확대", unzoom: "원래대로", close: "터미널 배치 해제",
-    empty: "빈 셀", chooseFor: (n) => `셀 ${n}에 표시할 셸`, here: "이 컴퓨터", shown: (n) => `셀 ${n}`,
-    current: "현재 셀", none: "표시할 셸이 없습니다.", hint: "기존 셸만 표시합니다. 새 셸은 만들지 않습니다.",
-    moves: "선택하면 이 셀로 옮깁니다", clear: "이 셀 비우기", needs: "확인 필요", shells: (a, b) => `${a}/${b} 셀`,
-    notGrid: "터미널 그리드 레이아웃에서만 동작합니다.", closeHint: "닫기", lang: "English",
-  },
-  en: {
-    title: "Terminal Grid", fill: "Fill empty cells", back: "Back", pick: "Choose a shell", replace: "Replace shell",
-    go: "Go to its space", zoom: "Zoom cell", unzoom: "Restore", close: "Close in grid (shell keeps running)",
-    empty: "Empty cell", chooseFor: (n) => `Shell for cell ${n}`, here: "This computer", shown: (n) => `Cell ${n}`,
-    current: "This cell", none: "No shells to show.", hint: "Shows existing shells only. Never starts a new one.",
-    moves: "Choosing it moves it here", clear: "Empty this cell", needs: "Needs you", shells: (a, b) => `${a}/${b} cells`,
-    notGrid: "Works in the Terminal Grid layout only.", closeHint: "Close", lang: "한국어",
-  },
-};
-
-function lang() {
-  const saved = shared(LANG_KEY);
-  if (saved === "ko" || saved === "en") return saved;
-  return "ko";
-}
-const tr = () => TEXT[lang()];
 
 const load = () => normalize(shared(STATE_KEY));
 function save(next) {
@@ -146,7 +129,7 @@ function writeLayout(tree, owner) {
       if (appWindow()?.platform === "windows" && payload.length > 24_000) {
         const path = `${appHome()}/layouts/${shared("layout")}.json`;
         const original = await readTextFile(path);
-        if (original === null) throw new Error("현재 레이아웃 파일을 읽을 수 없습니다.");
+        if (original === null) throw new Error(tx("grid.error.readLayout"));
         await writeTextFile(path, JSON.stringify(tree, null, 2) + "\n", original);
         return true;
       }
@@ -155,7 +138,7 @@ function writeLayout(tree, owner) {
       if (result.code !== 0 || !response.ok) throw new Error(response.error || result.stderr);
       return true;
     } catch (error) {
-      notify({ title: "그리드 구성을 적용하지 못했습니다", body: String(error), level: "error" });
+      notify({ title: tx("grid.error.apply"), body: String(error), level: "error" });
       return false;
     } finally {
       if (layoutWrite === write) layoutWrite = null;
@@ -181,6 +164,20 @@ async function toggleMode(cx, owner, active = !onGrid()) {
   return writeLayout(tree, owner);
 }
 
+/** "Language  English | 한국어": the Toolkit-wide choice, shown in each language's own name. */
+function languageRow(t) {
+  const current = i18n.language();
+  return h_flex().h(22).flex_none().px(3).gap(4).items_center().text_size(11)
+    .child(div().flex_1().text_color(t.dim).child(tx("settings.language")))
+    .children(Object.entries(i18n.languages).map(([code, name]) => Button.new(`tg-lang-${code}`).h(20).px(6).rounded(4)
+      .flex().items_center().cursor_pointer().bg(code === current ? t.selected : "#00000000")
+      .text_color(code === current ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
+      .accessibility_label(name)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); i18n.setLanguage(code); })
+      .child(name)));
+}
+
 function programIcon(program, size, color) {
   if (!program?.icon) return null;
   return program.tint ? svg(program.icon).size(size).flex_none().text_color(color) : image(program.icon).w(size).h(size).flex_none();
@@ -188,7 +185,7 @@ function programIcon(program, size, color) {
 
 function shellName(shell) {
   const program = shell.program;
-  return shell.title || ((program?.agent || program?.shell) && program.name) || program?.name || "shell";
+  return shell.title || ((program?.agent || program?.shell) && program.name) || program?.name || tx("grid.terminal");
 }
 
 function iconButton(t, id, icon, tip, action, active = false, size = 24) {
@@ -201,18 +198,18 @@ function iconButton(t, id, icon, tip, action, active = false, size = 24) {
     .child(svg(icon.endsWith(".svg") ? icon : ICON(icon)).size(14));
 }
 
-function statusMark(t, status, T) {
+function statusMark(t, status) {
   if (status === "working") return div().size(7).flex_none().rounded(4).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
-  if (status === "blocked") return div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child(T.needs);
+  if (status === "blocked") return div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child(tx("grid.status.needsYou"));
   if (status === "done") return div().size(7).flex_none().rounded(4).bg(t.done);
   return null;
 }
 
-function machineChip(t, machine, T) {
+function machineChip(t, machine) {
   return h_flex().flex_none().gap(4).items_center().px(5).h(17).rounded(4)
     .bg(machine ? t.accent + "22" : t.raised).text_size(10.5).text_color(machine ? t.accent : t.dim)
     .when(Boolean(machine), (el) => el.child(svg(ICON("server")).size(10)))
-    .child(machine ?? T.here);
+    .child(machine ?? tx("grid.picker.thisComputer"));
 }
 
 function openPicker(cell) {
@@ -256,7 +253,7 @@ export default class TerminalGrid extends View {
   init(_props, cx) {
     this.role = props()?.role ?? "picker";
     if (this.role === "picker") {
-      this.search = InputState.new({ placeholder: "Space, 탭 또는 셸 검색" });
+      this.search = InputState.new({ placeholder: tx("grid.picker.search") });
       this.search.on("change", (_event, cx) => cx.notify());
       if (props()?.overlay && !checking()) this.search.focus();
     }
@@ -437,8 +434,8 @@ export default class TerminalGrid extends View {
     const t = theme();
     const { rows, cols } = dims(load().preset);
     const target = this.targetSize ?? { rows, cols };
-    return v_flex().w_full().h(222).p(7).gap(5).bg(t.popover ?? t.chrome)
-      .child(div().px(3).text_size(12).text_color(t.foreground).child(`${target.rows} × ${target.cols}`))
+    return v_flex().w_full().h(250).p(7).gap(5).bg(t.popover ?? t.chrome)
+      .child(div().px(3).text_size(12).text_color(t.foreground).child(tx("grid.size.label", { rows: target.rows, cols: target.cols })))
       .child(v_flex().id("tg-size-scroll").h(188).flex_none().gap(2).overflow_y_scrollbar()
         .children(Array.from({ length: MAX_AXIS }, (_, r) => h_flex().gap(2).flex_none()
           .children(Array.from({ length: MAX_AXIS }, (_, c) => {
@@ -451,7 +448,7 @@ export default class TerminalGrid extends View {
             };
             return div().id(`tg-size-${row}x${col}`).size(17).flex_none().rounded(3).cursor_pointer()
               .bg(lit ? t.selected : t.background).border(1).border_color(lit ? t.accent : t.border)
-              .accessibility_label(`${row}행 ${col}열`)
+              .accessibility_label(tx("grid.size.cellLabel", { rows: row, cols: col }))
               .on_hover((hovered, cx) => { if (hovered) select(null, cx); })
               .on_mouse_move(select)
               .on_click(() => {
@@ -460,11 +457,12 @@ export default class TerminalGrid extends View {
                 closeOverlay(props().overlay);
                 if (!onGrid()) run("terminal-grid.enter");
               });
-          })))));
+          })))))
+      .child(languageRow(t));
   }
 
   openSizes() {
-    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 224, props: { role: "presets" } });
+    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
   }
 
   measure(size) {
@@ -525,24 +523,24 @@ export default class TerminalGrid extends View {
         }).child(svg(path).size(14)).child(label);
     });
     if (w?.buttons) buttons.push(
-      iconButton(t, "tg-window-min", "mods/tabs/win-min.svg", "창 최소화", () => run("window.minimize")),
-      iconButton(t, "tg-window-max", `mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`, "창 크기 전환", () => run("window.maximize")),
-      iconButton(t, "tg-window-close", "mods/tabs/win-close.svg", "창 닫기", () => run("window.close")),
+      iconButton(t, "tg-window-min", "mods/tabs/win-min.svg", tx("grid.window.minimize"), () => run("window.minimize")),
+      iconButton(t, "tg-window-max", `mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`, tx("grid.window.maximize"), () => run("window.maximize")),
+      iconButton(t, "tg-window-close", "mods/tabs/win-close.svg", tx("grid.window.close"), () => run("window.close")),
     );
     return buttons;
   }
 
   bar(cx) {
-    const t = theme(), T = tr();
+    const t = theme();
     if (this.role === "bar") this.queueSync(cx);
     if (props()?.integrated) {
       const grid = onGrid();
       return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)
         .border_b(1).border_color(t.border)
         .child(iconButton(t, "tg-normal-mode", "mods/workspace-chrome/terminal.svg",
-          "일반 터미널", () => { if (onGrid()) run("terminal-grid.leave"); }, !grid, 26))
+          tx("grid.mode.normal"), () => { if (onGrid()) run("terminal-grid.leave"); }, !grid, 26))
         .child(iconButton(t, "tg-grid-mode", "grid",
-          "터미널 그리드 · 행과 열 선택", () => this.openSizes(), grid, 26));
+          tx("grid.mode.grid"), () => this.openSizes(), grid, 26));
     }
     const standalone = this.role === "bar";
     const state = load();
@@ -565,37 +563,36 @@ export default class TerminalGrid extends View {
       .border_b(1).border_color(t.border)
       .child(Button.new("tg-presets").h_flex().items_center().h(24).px(6).gap(5).rounded(5)
         .text_size(11.5).text_color(t.muted).hover(el => el.bg(t.hover))
-        .tooltip("그리드 행과 열 선택").accessibility_label("그리드 행과 열 선택")
-        .child(svg(ICON("grid")).size(14)).child(state.removed.length ? `${visibleRows(state).flat().length}셀` : state.preset.replace("x", "×"))
+        .tooltip(tx("grid.mode.grid")).accessibility_label(tx("grid.size.choose"))
+        .child(svg(ICON("grid")).size(14)).child(state.removed.length ? tx("grid.size.cells", { count: visibleRows(state).flat().length }) : state.preset.replace("x", "×"))
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(10))
         .on_click(() => this.openSizes()))
       .when(!standalone, el => el
-        .child(control("tg-font-minus", "−", "그리드 글자 작게", () => adjust(-1), font <= FONT_MIN))
+        .child(control("tg-font-minus", "−", tx("grid.font.decrease"), () => adjust(-1), font <= FONT_MIN))
         .child(div().text_size(11).text_color(t.muted).child(`${font}px`))
-        .child(control("tg-font-plus", "+", "그리드 글자 크게", () => adjust(1), font >= FONT_MAX))
-        .child(control("tg-font-reset", "↺", "그리드 글자 크기 자동으로 복원", () => adjust(0), !state.fonts[state.preset])))
-      .child(iconButton(t, "tg-fill", "fill", T.fill, () => save(fill(load(), shells()))))
+        .child(control("tg-font-plus", "+", tx("grid.font.increase"), () => adjust(1), font >= FONT_MAX))
+        .child(control("tg-font-reset", "↺", tx("grid.font.reset"), () => adjust(0), !state.fonts[state.preset])))
+      .child(iconButton(t, "tg-fill", "fill", tx("grid.cell.fill"), () => save(fill(load(), shells()))))
       .when(state.removed.length > 0, el => el.child(iconButton(t, "tg-restore-cell", "plus",
-        "제거한 빈 셀 다시 추가", () => save(restoreCell(load())))))
-      .child(iconButton(t, "tg-even-cells", "grid", "셀을 균등하게 분할", () => run("terminal-grid.even-cells")))
+        tx("grid.cell.add"), () => save(restoreCell(load())))))
+      .child(iconButton(t, "tg-even-cells", "grid", tx("grid.cell.even"), () => run("terminal-grid.even-cells")))
       .child(div().flex_1().min_w(0))
       .when(!standalone, el => el.children(this.panelButtons(t)))
-      .when(standalone, el => el.child(iconButton(t, "tg-back", "back", T.back,
+      .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
         () => run("layout.switch", { name: backTarget() }))));
   }
 
   // ---- header ---------------------------------------------------------------------------
 
   cellActions(cell, ref, zoomed) {
-    const T = tr();
     return [
-      ["go", "go", T.go, () => run(`terminal-grid.source-${ref.address}`)],
-      ["swap", "swap", T.replace, () => openPicker(cell)],
-      ["zoom", zoomed ? "unzoom" : "zoom", zoomed ? T.unzoom : T.zoom, () => {
+      ["go", "go", tx("grid.cell.go"), () => run(`terminal-grid.source-${ref.address}`)],
+      ["swap", "swap", tx("grid.cell.replace"), () => openPicker(cell)],
+      ["zoom", zoomed ? "unzoom" : "zoom", zoomed ? tx("grid.cell.restore") : tx("grid.cell.maximize"), () => {
         save(toggleZoom(load(), cell));
         requestFocus(ref.address);
       }],
-      ["close", "close", T.close, () => save(closeCell(load(), cell))],
+      ["close", "close", tx("grid.cell.unassign"), () => save(closeCell(load(), cell))],
     ];
   }
 
@@ -659,7 +656,7 @@ export default class TerminalGrid extends View {
   dropHint(t, swapping) {
     return h_flex().flex_none().h(18).px(6).gap(4).items_center().rounded(4).bg(t.accent).text_color(t.accent_foreground ?? t.background)
       .text_size(10.5).font_semibold()
-      .child(svg(ICON(swapping ? "swap" : "go")).size(11)).child(swapping ? "여기와 교환" : "여기로 이동");
+      .child(svg(ICON(swapping ? "swap" : "go")).size(11)).child(tx(swapping ? "grid.drag.swap" : "grid.drag.move"));
   }
 
   header() {
@@ -703,7 +700,7 @@ export default class TerminalGrid extends View {
       .when(target, el => el.child(this.dropHint(t, true)))
       .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
         .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
-        .tooltip("셀 조작").accessibility_label("셀 조작")
+        .tooltip(tx("grid.cell.actions")).accessibility_label(tx("grid.cell.actions"))
         .on_click((_event, cx) => {
           cx.stop_propagation();
           openOverlay({ mod: MOD, kind: "popup", width: 202, height: 122, props: { role: "cell-actions", cell } });
@@ -715,7 +712,7 @@ export default class TerminalGrid extends View {
   // ---- empty cell -------------------------------------------------------------------------
 
   empty() {
-    const t = theme(), T = tr();
+    const t = theme();
     const cell = props()?.cell ?? 0;
     const state = load();
     const last = visibleRows(state).flat().length <= 1;
@@ -724,7 +721,7 @@ export default class TerminalGrid extends View {
       .bg(target ? t.accent + "22" : t.background).border_1().border_color(target ? t.accent : "#00000000")
       .child(h_flex().h(26).flex_none().justify_end()
         .child(Button.new(`tg-remove-${cell}`).size(24).disabled(last).text_color(last ? t.dim : t.muted)
-          .tooltip("빈 셀 제거").accessibility_label("빈 셀 제거").child(svg(ICON("close")).size(14))
+          .tooltip(tx("grid.cell.remove")).accessibility_label(tx("grid.cell.remove")).child(svg(ICON("close")).size(14))
           .on_click((_e, cx) => {
             cancelDrag(cx);
             const current = load();
@@ -732,13 +729,13 @@ export default class TerminalGrid extends View {
           })))
       .child(h_flex().flex_1().min_h(0).items_center().justify_center()
         .when(target, el => el.child(this.dropHint(t, false)))
-        .when(!target, el => el.child(iconButton(t, `tg-add-${cell}`, "plus", T.chooseFor(cell + 1), () => openPicker(cell), false, 28)))), cell, "empty");
+        .when(!target, el => el.child(iconButton(t, `tg-add-${cell}`, "plus", tx("grid.cell.select", { cell: cell + 1 }), () => openPicker(cell), false, 28)))), cell, "empty");
   }
 
   // ---- picker -----------------------------------------------------------------------------
 
   picker() {
-    const t = theme(), T = tr();
+    const t = theme();
     const close = () => closeOverlay(props().overlay);
     const state = load();
     const { count } = dims(state.preset);
@@ -770,35 +767,35 @@ export default class TerminalGrid extends View {
       return h_flex().id(`tg-pick-${shell.address}`).w_full().gap(8).px(10).h(34).items_center().rounded(6)
         .cursor_pointer().bg(here ? t.selected : "#00000000").hover((s) => s.bg(here ? t.selected : t.hover))
         .accessibility_label(`${shell.spaceName} ${shellName(shell)}`)
-        .when(placed && !here, (el) => el.tooltip(T.moves))
+        .when(placed && !here, (el) => el.tooltip(tx("grid.picker.moves")))
         .on_click(() => choose(shell))
         .child(div().w(16).flex_none().flex().items_center().justify_center().child(pic ?? div().size(6).rounded(3).bg(t.dim)))
         .child(div().flex_none().max_w(150).truncate().text_color(t.foreground).child(shell.program?.name ?? "shell"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${shell.tabName} · ${shellName(shell)}`))
-        .when(Boolean(statusMark(t, shell.status, T)), (el) => el.child(statusMark(t, shell.status, T)))
+        .when(Boolean(statusMark(t, shell.status)), (el) => el.child(statusMark(t, shell.status)))
         .when(placed, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5)
           .bg(here ? t.accent : t.raised).text_size(10.5).font_semibold()
-          .text_color(here ? t.accent_foreground : t.muted).child(here ? T.current : T.shown(at + 1))));
+          .text_color(here ? t.accent_foreground : t.muted).child(here ? tx("grid.picker.thisCell") : tx("grid.picker.cell", { cell: at + 1 }))));
     };
     return v_flex().id("tg-picker").size_full().bg(t.popover ?? t.chrome).text_size(12).text_color(t.foreground)
       .child(h_flex().flex_none().px(14).h(44).items_center().justify_between().border_b(1).border_color(t.border)
-        .child(div().font_semibold().text_size(13.5).child(T.chooseFor(cell + 1)))
+        .child(div().font_semibold().text_size(13.5).child(tx("grid.cell.select", { cell: cell + 1 })))
         .child(h_flex().gap(4).items_center()
           .when(Boolean(state.cells[cell]), (el) => el.child(div().id("tg-pick-clear").px(8).h(24).flex().items_center().rounded(5)
             .cursor_pointer().text_size(11.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_click(() => { if (onGrid()) save(closeCell(load(), cell)); close(); }).child(T.clear)))
-          .child(iconButton(t, "tg-pick-close", "close", T.closeHint, close))))
+            .on_click(() => { if (onGrid()) save(closeCell(load(), cell)); close(); }).child(tx("grid.picker.clear"))))
+          .child(iconButton(t, "tg-pick-close", "close", tx("common.close"), close))))
       .child(h_flex().h(32).flex_none().mx(10).mt(8).px(8).gap(7).items_center()
         .rounded(6).border(1).border_color(t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).text_color(t.dim))
         .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground)))
       .child(v_flex().id("tg-pick-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
-        .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(T.notGrid)))
-        .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(T.none)))
+        .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(tx("grid.picker.notGrid"))))
+        .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(tx("grid.picker.empty"))))
         .children(groups.flatMap((group) => [
           h_flex().id(`tg-pick-space-${group.space}`).w_full().gap(8).px(10).pt(8).pb(4).items_center()
             .child(div().truncate().text_size(11.5).font_semibold().text_color(t.muted).child(group.name))
-            .child(machineChip(t, group.machine, T)),
+            .child(machineChip(t, group.machine)),
           ...group.rows.map(row),
         ])));
   }

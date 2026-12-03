@@ -1,38 +1,36 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, openOverlay, props, setShared, shared, theme, window as appWindow } from "herdr";
+import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEYS } from "./i18n/index.js";
+
+// One Toolkit-wide language, the same shared key Terminal Grid reads.
+const i18n = createI18n({
+  read: () => shared(LANGUAGE_KEY),
+  write: (code) => setShared(LANGUAGE_KEY, code),
+  legacy: () => shared(LEGACY_LANGUAGE_KEYS[0]),
+});
+const { t: tx, format: fmt } = i18n;
 
 // Toolkit's own Usage Bar (MIT). One bottom-bar row: [collapse] [Claude Code] [Codex] [Gemini CLI] [refresh].
 // Each service is collected on its own by collect.mjs; a slow or failing one never holds another.
 const services = [
-  { id: "claude", name: "Claude Code", short: "Claude", interval: 60_000, staleAfter: 15 * 60_000, cacheOnly: true,
-    detail: "Claude Code가 응답할 때 statusLine으로 전달한 계정 5시간·7일 한도 (공식 조회 경로)" },
-  { id: "codex", name: "Codex", short: "Codex", interval: 300_000, detail: "Codex App Server · ChatGPT 계정 제한" },
-  { id: "gemini", name: "Gemini CLI", short: "Gemini", interval: 600_000, detail: "할당량 조회 API 미지원 · /stats model에서 확인" },
+  { id: "claude", name: "Claude Code", short: "Claude", interval: 60_000, staleAfter: 15 * 60_000, cacheOnly: true },
+  { id: "codex", name: "Codex", short: "Codex", interval: 300_000 },
+  { id: "gemini", name: "Gemini CLI", short: "Gemini", interval: 600_000 },
 ];
 const states = new Map();
-const labels = {
-  loading: "조회 전", missing: "미설치", auth: "인증 필요", unsupported: "조회 미지원", link: "연동 필요",
-  waiting: "데이터 수신 대기", timeout: "시간 초과", error: "조회 실패", "no-data": "데이터 없음", ok: "정상",
+// collect.mjs status -> catalog key. Display text never lives in feature code.
+const STATUS_KEYS = {
+  loading: "usage.status.loading", missing: "usage.status.missing", auth: "usage.status.auth",
+  unsupported: "usage.status.unsupported", link: "usage.status.link", waiting: "usage.status.waiting",
+  timeout: "usage.status.timeout", error: "usage.status.error", "no-data": "usage.status.noData", ok: "usage.status.ok",
 };
-const reasons = {
-  claude: {
-    link: "Claude Code는 statusLine 명령에만 한도를 전달합니다. 터미널에서 ./install.sh install claude-statusline 을 실행하면 연동됩니다 (기존 statusLine은 유지).",
-    waiting: "연동되었습니다. Claude Code가 다음 응답을 마치면 값이 들어옵니다 (Pro·Max 구독 세션만 제공).",
-    unsupported: "claude.ai 구독 로그인에서만 한도가 제공됩니다.",
-  },
-  gemini: { unsupported: "Gemini CLI는 사용 한도 조회 명령을 제공하지 않습니다." },
-};
-const duration = minutes => minutes === 10080 ? "7일" : minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`;
-// Own formatting: the Mod runtime's Intl falls back to en-US ("PM"). 24-hour, local time zone.
-const two = n => String(n).padStart(2, "0");
-const clock = ms => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
-const stamp = ms => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${two(d.getHours())}:${two(d.getMinutes())}`; };
-function remaining(seconds) {
-  const left = Math.max(0, Math.round((seconds * 1000 - Date.now()) / 60_000));
-  const days = Math.floor(left / 1440), hours = Math.floor(left % 1440 / 60), minutes = left % 60;
-  return days ? `${days}일 ${hours}시간` : hours ? `${hours}시간 ${minutes}분` : `${minutes}분`;
-}
+const statusText = status => tx(STATUS_KEYS[status] ?? "usage.status.loading");
+const REASONS = { claude: ["link", "waiting", "unsupported"], gemini: ["unsupported"] };
+const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`) : null;
+const detail = service => tx(`usage.detail.${service.id}`);
+const remainingMinutes = seconds => (seconds * 1000 - Date.now()) / 60_000;
+const remaining = seconds => fmt.duration(remainingMinutes(seconds));
 const KEY = name => `koboolean-usage:v1:${name}`;
 function readJson(name, fallback) {
   try { const value = JSON.parse(localStorage.getItem(KEY(name))); return value ?? fallback; } catch { return fallback; }
@@ -60,7 +58,7 @@ function readCache(id) {
 const EXEC_TIMEOUT = 14_000;
 const RUN_STALE = EXEC_TIMEOUT + 6_000;
 const MANUAL_GAP = 3_000;
-const DETAILS = { width: 360, height: 392 };
+const DETAILS = { width: 360, height: 470 };
 const busy = state => Boolean(state.running) && Date.now() - state.running.at < RUN_STALE;
 
 async function collect(service, state, cx, owner, manual = false) {
@@ -117,16 +115,29 @@ function view(service) {
 function tooltip(service) {
   const { state, windows, stale, running } = view(service);
   return [
-    service.name, service.detail,
-    ...windows.map(quota => `${duration(quota.minutes)} 사용 ${Math.round(quota.usedPercent)}% · ` +
-      (quota.resetsAt ? `${remaining(quota.resetsAt)} 후 초기화 (${stamp(quota.resetsAt * 1000)})` : "초기화 시각 없음")),
-    running ? "조회 중…" : `상태: ${labels[state?.status] ?? "조회 전"}`,
-    reasons[service.id]?.[state?.status],
-    stale && "이전 데이터",
-    state?.success && (service.cacheOnly ? `마지막 수신 ${stamp(state.success.at)}` : `마지막 성공 ${stamp(state.success.at)}`),
-    state?.attempted && (service.cacheOnly ? `마지막 확인 ${clock(state.attempted)} (수신 값 다시 읽기)` : `마지막 조회 ${clock(state.attempted)}`),
-    "클릭: 상세 보기",
+    service.name, detail(service),
+    ...windows.map(quota => quota.resetsAt
+      ? tx("usage.window.line", { window: fmt.window(quota.minutes), percent: fmt.percent(quota.usedPercent), remaining: remaining(quota.resetsAt), time: fmt.dateTime(quota.resetsAt * 1000) })
+      : tx("usage.window.lineNoReset", { window: fmt.window(quota.minutes), percent: fmt.percent(quota.usedPercent) })),
+    running ? tx("usage.refresh.running") : tx("usage.status.line", { status: statusText(state?.status) }),
+    reason(service, state?.status),
+    stale && tx("usage.status.stale"),
+    state?.success && tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time: fmt.dateTime(state.success.at) }),
+    state?.attempted && tx(service.cacheOnly ? "usage.lastCheckedReread" : "usage.lastChecked", { time: fmt.time(state.attempted, { seconds: true }) }),
+    tx("usage.openDetails"),
   ].filter(Boolean).join("\n");
+}
+
+/** "Language  English | 한국어": the Toolkit-wide choice, each language in its own name. */
+function languageRow(t) {
+  const current = i18n.language();
+  return h_flex().h(22).items_center().gap(4).text_size(11)
+    .child(div().flex_1().text_color(t.dim).child(tx("settings.language")))
+    .children(Object.entries(i18n.languages).map(([code, name]) => Button.new(`kb-usage-lang-${code}`).h(20).px(6).rounded(4)
+      .flex().items_center().cursor_pointer().bg(code === current ? t.selected : "#00000000")
+      .text_color(code === current ? t.foreground : t.muted).hover(s => s.bg(t.hover)).accessibility_label(name)
+      .on_click((_e, cx) => { cx.stop_propagation?.(); i18n.setLanguage(code); })
+      .child(name)));
 }
 
 function meter(t, used, width = 22) {
@@ -182,13 +193,13 @@ export default class KobooleanUsage extends View {
     if (!windows.length) {
       const failed = ["error", "timeout"].includes(state?.status);
       return chip.child(div().flex_none().text_color(failed ? t.error ?? t.blocked : t.dim)
-        .child(state?.status === "loading" && view(service).running ? "조회 중" : labels[state?.status] ?? "N/A"));
+        .child(state?.status === "loading" && view(service).running ? tx("usage.status.checking") : statusText(state?.status)));
     }
     windows.forEach((quota, index) => {
       if (index) chip.child(div().flex_none().text_color(t.dim).child("·"));
-      chip.when(density < 3, el => el.child(div().flex_none().text_color(t.dim).child(duration(quota.minutes))))
+      chip.when(density < 3, el => el.child(div().flex_none().text_color(t.dim).child(fmt.window(quota.minutes))))
         .when(density < 2, el => el.child(meter(t, quota.usedPercent)))
-        .child(div().flex_none().text_color(stale ? t.muted : t.foreground).child(`${Math.round(quota.usedPercent)}%${stale ? "*" : ""}`));
+        .child(div().flex_none().text_color(stale ? t.muted : t.foreground).child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`));
       if (countdowns() && density < 1 && quota.resetsAt) chip.child(div().flex_none().text_color(t.dim).child(`(${remaining(quota.resetsAt)})`));
     });
     return chip;
@@ -200,7 +211,7 @@ export default class KobooleanUsage extends View {
     const running = shown().some(service => view(service).running);
     const lastSuccess = Math.max(0, ...shown().map(service => view(service).state?.success?.at ?? 0));
     const toggle = icon(t, "kb-usage-toggle", `mods/workspace-chrome/${folded ? "chevron-right" : "chevron-left"}.svg`,
-      folded ? "사용량 표시 펼치기" : "사용량 표시 접기 (접는 동안 자동 갱신 일시 중지)",
+      tx(folded ? "usage.expand" : "usage.collapse"),
       cx => { setSetting("collapsed", !folded); if (folded) refresh(cx, this, false); cx.notify(); });
     const row = h_flex().id("koboolean-usage").size_full().min_w(0).items_center().gap(2).pl(4).pr(6)
       .on_size_change((size, cx) => {
@@ -209,14 +220,14 @@ export default class KobooleanUsage extends View {
       })
       .bg(t.chrome).border_t(1).border_color(t.border).text_size(11.5).overflow_hidden()
       .child(toggle);
-    if (folded) return row.child(div().text_size(11).text_color(t.dim).child("사용량"));
+    if (folded) return row.child(div().text_size(11).text_color(t.dim).child(tx("usage.folded")));
     return row
       .child(h_flex().id("kb-usage-services").flex_shrink(1).min_w(0).items_center().gap(2).overflow_x_scroll()
         .children(shown().filter(service => this.density() < 3 || view(service).windows.length).map(service => this.chip(t, service)))
-        .when(shown().length === 0, el => el.child(div().px(6).text_color(t.dim).child("표시할 서비스 없음"))))
+        .when(shown().length === 0, el => el.child(div().px(6).text_color(t.dim).child(tx("usage.noServices")))))
       .child(icon(t, "kb-usage-refresh", running ? "mods/workspace-chrome/spinner.svg" : "mods/usage-bar/icons/refresh.svg",
-        [running ? "사용량 조회 중…" : "사용량 새로고침", "Codex·Gemini는 다시 조회하고, Claude Code는 마지막으로 받은 값을 다시 읽습니다.", "모델 요청은 보내지 않습니다.",
-          lastSuccess ? `마지막 성공 ${clock(lastSuccess)}` : "아직 성공한 조회가 없습니다."].join("\n"),
+        [tx(running ? "usage.refresh.running" : "usage.refresh.all"), tx("usage.refresh.how"), tx("usage.refresh.noModel"),
+          lastSuccess ? tx("usage.lastUpdated", { time: fmt.time(lastSuccess) }) : tx("usage.refresh.never")].join("\n"),
         cx => refresh(cx, this, true), { spin: running }));
   }
 
@@ -226,11 +237,11 @@ export default class KobooleanUsage extends View {
     const body = v_flex().id("kb-usage-details").size_full().p(12).gap(10).bg(t.popover ?? t.chrome)
       .text_size(12).text_color(t.foreground).overflow_y_scrollbar()
       .child(h_flex().items_center().justify_between()
-        .child(div().font_semibold().text_size(13.5).child("AI 사용량"))
+        .child(div().font_semibold().text_size(13.5).child(tx("usage.title")))
         .child(h_flex().gap(4)
           .child(icon(t, "kb-usage-details-refresh", shown().some(s => view(s).running) ? "mods/workspace-chrome/spinner.svg" : "mods/usage-bar/icons/refresh.svg",
-            "표시 중인 서비스 새로고침", cx => refresh(cx, this, true), { spin: shown().some(s => view(s).running) }))
-          .child(icon(t, "kb-usage-details-close", "mods/workspace-chrome/x.svg", "닫기", () => closeOverlay(props().overlay)))));
+            tx("usage.refresh.shown"), cx => refresh(cx, this, true), { spin: shown().some(s => view(s).running) }))
+          .child(icon(t, "kb-usage-details-close", "mods/workspace-chrome/x.svg", tx("common.close"), () => closeOverlay(props().overlay)))));
     for (const service of services) {
       const { state, windows, stale, running } = view(service);
       const on = !hidden.includes(service.id);
@@ -238,7 +249,7 @@ export default class KobooleanUsage extends View {
         .child(h_flex().items_center().gap(8)
           .child(Button.new(`kb-usage-show-${service.id}`).size(16).flex_none().flex().items_center().justify_center()
             .rounded(3).border(1).border_color(on ? t.accent : t.border).bg(on ? t.selected : "#00000000").cursor_pointer()
-            .tooltip(on ? "하단 막대에서 숨기기" : "하단 막대에 표시").accessibility_label(`${service.name} 표시`)
+            .tooltip(tx(on ? "usage.show.hide" : "usage.show.show")).accessibility_label(tx("usage.show", { service: service.name }))
             .on_click((_e, cx) => {
               setSetting("hidden", on ? [...hidden, service.id] : hidden.filter(id => id !== service.id));
               if (!on) cx.spawn(cx => collect(service, states.get(service.id), cx, this, true));
@@ -247,33 +258,36 @@ export default class KobooleanUsage extends View {
             .when(on, el => el.child(svg("mods/workspace-chrome/check.svg").size(11))))
           .child(div().flex_1().font_semibold().child(service.name))
           .child(div().text_size(11).text_color(running ? t.accent : ["error", "timeout"].includes(state?.status) ? t.error ?? t.blocked : t.dim)
-            .child(running ? "조회 중…" : labels[state?.status] ?? "조회 전"))
+            .child(running ? tx("usage.refresh.running") : statusText(state?.status)))
           .child(icon(t, `kb-usage-refresh-${service.id}`, running ? "mods/workspace-chrome/spinner.svg" : "mods/usage-bar/icons/refresh.svg",
-            service.cacheOnly ? `${service.name}: 마지막으로 받은 값 다시 읽기 (계정 조회나 모델 요청 없음)` : `${service.name}만 새로고침`, cx => cx.spawn(cx => collect(service, states.get(service.id), cx, this, true)), { spin: running })));
+            tx(service.cacheOnly ? "usage.refresh.reread" : "usage.refresh.service", { service: service.name }), cx => cx.spawn(cx => collect(service, states.get(service.id), cx, this, true)), { spin: running })));
       for (const quota of windows) {
         block.child(h_flex().items_center().gap(8)
-          .child(div().w(36).flex_none().text_color(t.muted).child(duration(quota.minutes)))
+          .child(div().w(36).flex_none().text_color(t.muted).child(fmt.window(quota.minutes)))
           .child(meter(t, quota.usedPercent, 150))
-          .child(div().w(40).flex_none().child(`${Math.round(quota.usedPercent)}%${stale ? "*" : ""}`))
+          .child(div().w(40).flex_none().child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-            .child(quota.resetsAt ? `${remaining(quota.resetsAt)} 후` : "초기화 정보 없음")));
+            .child(quota.resetsAt ? tx("usage.resetsIn", { remaining: remaining(quota.resetsAt) }) : tx("usage.noReset"))));
       }
-      const note = reasons[service.id]?.[state?.status] ?? (!windows.length && service.detail);
+      const note = reason(service, state?.status) ?? (!windows.length && detail(service));
       if (note) block.child(div().text_size(11).text_color(t.dim).child(note));
       block.child(div().text_size(10.5).text_color(t.dim).child([
-        state?.success ? `${service.cacheOnly ? "마지막 수신" : "마지막 성공"} ${stamp(state.success.at)}` : service.cacheOnly ? "수신한 값 없음" : "성공한 조회 없음",
-        state?.attempted && `${service.cacheOnly ? "확인" : "조회"} ${clock(state.attempted)}`, stale && "이전 데이터",
+        state?.success ? tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time: fmt.dateTime(state.success.at) })
+          : tx(service.cacheOnly ? "usage.nothingReceived" : "usage.noSuccess"),
+        state?.attempted && tx(service.cacheOnly ? "usage.lastCheckedReread" : "usage.lastChecked", { time: fmt.time(state.attempted, { seconds: true }) }),
+        stale && tx("usage.status.stale"),
       ].filter(Boolean).join(" · ")));
       body.child(block);
     }
     return body.child(Button.new("kb-usage-countdowns").h_flex().items_center().gap(8).cursor_pointer()
-      .accessibility_label("막대에 초기화까지 남은 시간 표시")
+      .accessibility_label(tx("usage.showRemaining"))
       .on_click((_e, cx) => { setSetting("countdowns", !countdowns()); cx.notify(); })
       .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(3).border(1)
         .border_color(countdowns() ? t.accent : t.border).bg(countdowns() ? t.selected : "#00000000")
         .when(countdowns(), el => el.child(svg("mods/workspace-chrome/check.svg").size(10))))
-      .child(div().text_size(11.5).text_color(t.muted).child("막대에 초기화까지 남은 시간 표시")))
-      .child(div().text_size(10.5).text_color(t.dim).child("자동 확인: Claude 1분 · Codex 5분 · Gemini 10분 간격, 접힌 동안과 창이 숨겨진 동안 중지. Claude 값은 Claude Code가 응답할 때 들어옵니다."));
+      .child(div().text_size(11.5).text_color(t.muted).child(tx("usage.showRemaining"))))
+      .child(languageRow(t))
+      .child(div().text_size(10.5).text_color(t.dim).child(tx("usage.schedule")));
   }
 
   render(cx) {

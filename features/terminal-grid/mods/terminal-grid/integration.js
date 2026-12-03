@@ -1,5 +1,10 @@
 import { MOD, GRID_ID, GRID_CONTENT_ID, BAR_ID, findNode, gridChildren, applyGrid, ROOT_ID } from "./core.js";
 
+/** Errors the installer shows: English text plus a code it translates (installer.error.<code>). */
+function integrationError(code, message, params = {}) {
+  return Object.assign(new Error(message), { code, params });
+}
+
 export const GIT_LAYOUT = "git-tools";
 export const STACK_ID = "tg-git-terminal-mode";
 const TAB_STACK = "tg-tab-mode";
@@ -50,10 +55,10 @@ export function installGrid(tree) {
   const tabs = findNode(next, "git-tabs");
   const main = body?.children?.findIndex((child) => child.id === "main") ?? -1;
   if (main < 0 || tabs?.type !== "row" || body.children[main].content?.tab !== "active") {
-    throw new Error("git-tools: work-body/main 활성 탭과 git-tabs 영역이 필요합니다.");
+    throw integrationError("gitToolsArea", "git-tools: the work-body/main active tab and the git-tabs area are required.");
   }
   for (const id of [STACK_ID, BAR_ID, GRID_ID]) {
-    if (findNode(tree, id)) throw new Error(`git-tools: 레이아웃 ID 충돌 (${id})`);
+    if (findNode(tree, id)) throw integrationError("gitToolsId", `git-tools: layout ID conflict (${id})`, { id });
   }
   const original = body.children[main];
   body.children[main] = {
@@ -77,7 +82,7 @@ export function removeGrid(tree) {
   const position = body?.children?.findIndex((child) => child.id === STACK_ID) ?? -1;
   const original = body?.children?.[position]?.children?.find((child) => child.id === "main");
   if (!original || !tabs?.children?.some((child) => child.id === BAR_ID)) {
-    throw new Error("git-tools: 통합 영역이 변경되었습니다. 백업과 현재 레이아웃을 비교하세요.");
+    throw integrationError("gitToolsChanged", "git-tools: the integrated area was changed. Compare the backup with the current layout.");
   }
   body.children[position] = original;
   const savedFont = normalFont(next);
