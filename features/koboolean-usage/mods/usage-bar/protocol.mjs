@@ -18,3 +18,15 @@ export function claudeWindows(payload) {
     return quota(window?.used_percentage, minutes, window?.resets_at);
   }).filter(Boolean);
 }
+
+// ---- Claude Code statusLine link (shared by the installer and collect.mjs) ----------------------
+// The only official, documented source of Claude.ai plan limits is the JSON Claude Code passes to a
+// statusLine command (`rate_limits.five_hour` / `seven_day`). The Toolkit's command is recognised by
+// this marker, so it is never mistaken for a person's own status line.
+export const STATUSLINE_MARKER = "claude-statusline";
+export function statusLineKind(settings) {
+  const line = settings?.statusLine;
+  if (line === undefined || line === null) return "none";
+  if (typeof line !== "object" || line.type !== "command" || typeof line.command !== "string") return "unsupported";
+  return /usage-bar[\\/]collect\.mjs["']?\s+claude-statusline\b/.test(line.command) ? "toolkit" : "user";
+}

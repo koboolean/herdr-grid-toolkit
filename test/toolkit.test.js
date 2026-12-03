@@ -6,7 +6,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit } from "../install.mjs";
+import { Toolkit, claudeCommand, stableNode } from "../install.mjs";
+import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
 
@@ -325,6 +326,112 @@ test("a late result from an expired run never overwrites a newer one", async () 
   const cached = JSON.parse(usage.store.get("koboolean-usage:v1:claude"));
   assert.equal(cached.windows[0].usedPercent, 55);
   assert.equal(usage.calls.length, 2);
+});
+
+// ---- Claude Code statusLine link ------------------------------------------------------------
+function claudeFixture(t, settings) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "herdr kit claude "));   // spaces on purpose
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "herdr home"), claudeDir = path.join(root, ".claude"), bin = path.join(root, "bin");
+  fs.mkdirSync(path.join(home, "layouts"), { recursive: true });
+  fs.cpSync(new URL("../features/koboolean-usage/mods/usage-bar/", import.meta.url), path.join(home, "mods", "usage-bar"), { recursive: true });
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho \'{"loggedIn":true,"authMethod":"claude.ai"}\'\n', { mode: 0o755 });
+  if (settings !== undefined) {
+    fs.mkdirSync(claudeDir);
+    fs.writeFileSync(path.join(claudeDir, "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings, null, 2), { mode: 0o640 });
+  }
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const kit = new Toolkit({ home, app: false, log: () => {} });
+  const file = path.join(claudeDir, "settings.json");
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  const collect = path.join(home, "mods", "usage-bar", "collect.mjs");
+  const run = (args, input) => spawnSync(process.execPath, [collect, ...args], { input, env, encoding: "utf8" });
+  const backups = () => { const dir = path.join(home, "herdr-koboolean-toolkit", "backups", "claude"); return fs.existsSync(dir) ? fs.readdirSync(dir) : []; };
+  return { kit, env, file, read, run, backups, home, claudeDir };
+}
+const payload = (five, week) => JSON.stringify({ rate_limits: { five_hour: { used_percentage: five, resets_at: Math.floor(Date.now() / 1000) + 3600 },
+  seven_day: { used_percentage: week, resets_at: Math.floor(Date.now() / 1000) + 86400 } } });
+
+test("claude link: no Claude Code folder is skipped, not an error", t => {
+  const { kit, env } = claudeFixture(t);
+  assert.equal(kit.linkClaude({ env }), "skipped");
+});
+
+test("claude link adds only statusLine, keeps every other setting, backs up uniquely, is idempotent", t => {
+  const original = { model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "x" }] }] }, permissions: { allow: ["Bash(ls)"] }, mcpServers: { a: { command: "b" } } };
+  const c = claudeFixture(t, original);
+  assert.equal(c.run(["claude"]).stdout.includes('"status":"link"'), true, "not linked: says so instead of no-data");
+  assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
+  const linked = c.read();
+  assert.deepEqual({ ...linked, statusLine: undefined }, { ...original, statusLine: undefined });
+  assert.match(linked.statusLine.command, /claude-statusline$/);
+  assert.equal(fs.statSync(c.file).mode & 0o777, 0o640, "file mode kept");
+  assert.equal(c.backups().length, 1);
+  assert.equal(c.kit.linkClaude({ env: c.env }), "unchanged");
+  assert.equal(c.backups().length, 1, "a repeat install writes no second backup");
+  assert.equal(c.run(["claude"]).stdout.includes('"status":"waiting"'), true, "linked, nothing received yet");
+  // Claude Code runs the command through a shell: exactly the string in settings.
+  const shell = spawnSync(linked.statusLine.command, { shell: true, input: payload(42, 7), env: c.env, encoding: "utf8" });
+  assert.equal(shell.status, 0);
+  assert.equal(shell.stdout, "", "no own output: an unlinked person's line stays as before (empty)");
+  const ok = JSON.parse(c.run(["claude"]).stdout);
+  assert.equal(ok.status, "ok");
+  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[300, 42], [10080, 7]]);
+  assert.equal(c.kit.unlinkClaude({ env: c.env }), "unlinked");
+  assert.deepEqual(c.read(), original);
+  assert.equal(c.backups().length, 2, "unlink keeps its own backup, the first one is never overwritten");
+});
+
+test("claude link wraps an existing statusLine: its output and padding stay, unlink restores it", t => {
+  const mine = { type: "command", command: "printf 'MY LINE %s' \"$(cat | head -c 1)\"", padding: 2 };
+  const c = claudeFixture(t, { statusLine: mine, theme: "dark" });
+  assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
+  const linked = c.read();
+  assert.equal(linked.statusLine.padding, 2);
+  assert.equal(linked.theme, "dark");
+  const shell = spawnSync(linked.statusLine.command, { shell: true, input: payload(10, 20), env: c.env, encoding: "utf8" });
+  assert.equal(shell.stdout, "MY LINE {", "the person's command ran with the same input and drew the line");
+  assert.equal(JSON.parse(c.run(["claude"]).stdout).windows[0].usedPercent, 10);
+  // Changed by the person afterwards: theirs, untouched by uninstall.
+  c.kit.unlinkClaude({ env: c.env });
+  assert.deepEqual(c.read().statusLine, mine);
+  c.kit.linkClaude({ env: c.env });
+  const changed = { ...c.read(), statusLine: { type: "command", command: "echo changed" } };
+  fs.writeFileSync(c.file, JSON.stringify(changed));
+  assert.equal(c.kit.unlinkClaude({ env: c.env }), "untouched");
+  assert.deepEqual(c.read(), changed);
+});
+
+test("claude link refuses settings it cannot safely edit", t => {
+  const odd = claudeFixture(t, { statusLine: "not-a-command" });
+  assert.throws(() => odd.kit.linkClaude({ env: odd.env }), /command 형식/);
+  assert.deepEqual(odd.read(), { statusLine: "not-a-command" });
+  const broken = claudeFixture(t, "{ not json");
+  assert.throws(() => broken.kit.linkClaude({ env: broken.env }), /JSON/);
+  assert.equal(fs.readFileSync(broken.file, "utf8"), "{ not json");
+});
+
+test("an older statusLine payload never replaces a newer one from another session", t => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const cache = path.join(c.home, "mods", "usage-bar", ".claude-quota.json");
+  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() + 30_000, windows: [{ usedPercent: 80, minutes: 300, resetsAt: null }] }));
+  c.run(["claude-statusline"], payload(5, 5));
+  assert.equal(JSON.parse(fs.readFileSync(cache, "utf8")).windows[0].usedPercent, 80);
+});
+
+test("the statusLine uses node as found on PATH, not a versioned install path", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "node-bin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.symlinkSync(process.execPath, path.join(dir, "node"));
+  assert.equal(stableNode({ PATH: `${dir}${path.delimiter}/nonexistent` }, "darwin", "/fallback"), path.join(dir, "node"));
+  assert.equal(stableNode({ PATH: "/nonexistent" }, "darwin", "/fallback"), "/fallback");
+});
+
+test("the statusLine command quotes paths with spaces and uses forward slashes", () => {
+  assert.equal(claudeCommand("C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\a b\\herdr-app\\mods\\usage-bar\\collect.mjs"),
+    '"C:/Program Files/nodejs/node.exe" "C:/Users/a b/herdr-app/mods/usage-bar/collect.mjs" claude-statusline');
 });
 
 function fixture(t, { usage = true } = {}) {

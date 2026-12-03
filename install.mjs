@@ -12,6 +12,7 @@ import {
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 
 export const VERSION = "0.3.0";
 const PROJECT = "herdr-koboolean-toolkit";
@@ -142,6 +143,49 @@ export function resolveHome(options = {}, env = process.env) {
     (xdg || [fallback, roaming].find((candidate) => candidate && exists(path.join(candidate, "layouts"))) || fallback));
 }
 
+
+// ---- Claude Code statusLine link ------------------------------------------------------------------
+// Claude.ai plan limits reach a program only through the statusLine command's stdin. Linking edits
+// one key of the person's Claude Code settings, so it runs only when asked by name
+// (`install claude-statusline`), keeps a unique backup each time, and wraps a statusLine that is
+// already there instead of replacing it: that command still runs and still draws the line.
+
+export const CLAUDE_LINK = "claude-statusline";
+
+export function claudeSettingsFile(env = process.env) {
+  return path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
+}
+
+/** The statusLine command: absolute node and collect.mjs, quoted (spaces), forward slashes
+ *  (Claude Code runs it through Git Bash or PowerShell on Windows, through sh elsewhere). */
+export function claudeCommand(node, collect) {
+  const slash = (p) => p.replace(/\\/g, "/");
+  return `"${slash(node)}" "${slash(collect)}" ${CLAUDE_LINK}`;
+}
+
+/** `node` as the shell finds it (a stable link such as /opt/homebrew/bin/node), not the versioned
+ *  path the running process resolved to, which a package upgrade removes. */
+export function stableNode(env = process.env, platform = process.platform, fallback = process.execPath) {
+  const names = platform === "win32" ? ["node.exe", "node.cmd"] : ["node"];
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean)) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try { fs.accessSync(candidate, fs.constants.X_OK); if (fs.statSync(candidate).isFile()) return candidate; } catch { /* next */ }
+    }
+  }
+  return fallback;
+}
+
+function writeJsonAtomic(file, value) {
+  const text = JSON.stringify(value, null, 2) + "\n";
+  JSON.parse(text);
+  const mode = exists(file) ? fs.statSync(file).mode & 0o777 : 0o600;
+  const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  fs.writeFileSync(temporary, text, { mode, flag: "wx" });
+  try { fs.chmodSync(temporary, mode); fs.renameSync(temporary, file); }
+  finally { if (exists(temporary)) fs.rmSync(temporary, { force: true }); }
+}
+
 // ---- the installer -------------------------------------------------------------------------------
 
 export class Toolkit {
@@ -168,6 +212,78 @@ export class Toolkit {
     return manifest;
   }
   saveManifest(manifest) { writeJson(this.manifestFile, { ...manifest, version: VERSION }); }
+
+  claudePaths(env = process.env) {
+    return {
+      settings: claudeSettingsFile(env),
+      wrap: path.join(this.own, "claude-statusline.json"),
+      collect: path.join(this.home, "mods", "usage-bar", "collect.mjs"),
+    };
+  }
+
+  /** none | toolkit | user | unsupported | missing (no Claude Code settings folder) | invalid */
+  claudeLink(env = process.env) {
+    const { settings } = this.claudePaths(env);
+    if (!exists(path.dirname(settings))) return { kind: "missing", settings };
+    if (!exists(settings)) return { kind: "none", settings, value: {} };
+    let value;
+    try { value = readJson(settings); } catch { return { kind: "invalid", settings }; }
+    return { kind: statusLineKind(value), settings, value };
+  }
+
+  linkClaude({ env = process.env, node = stableNode(env) } = {}) {
+    const paths = this.claudePaths(env);
+    const state = this.claudeLink(env);
+    if (state.kind === "missing") { this.log(`  claude: ${path.dirname(paths.settings)} 없음 · Claude Code 미설치로 연동을 건너뜁니다.`); return "skipped"; }
+    if (state.kind === "invalid") throw new Error(`${paths.settings}가 올바른 JSON이 아닙니다. 수정하지 않았습니다.`);
+    if (state.kind === "unsupported") throw new Error("statusLine이 command 형식이 아니어서 함께 실행할 수 없습니다. 수정하지 않았습니다.");
+    if (!exists(paths.collect)) throw new Error("Usage Bar가 설치되어 있지 않습니다. 먼저 `install usage-bar`를 실행하세요.");
+    const command = claudeCommand(node, paths.collect);
+    const next = structuredClone(state.value);
+    if (state.kind === "toolkit" && next.statusLine.command === command) { this.log("  claude: statusLine 연동이 이미 최신입니다."); return "unchanged"; }
+    const backup = this.claudeBackup(paths.settings);
+    if (state.kind === "user") {
+      // Keep the person's line: collect.mjs runs it with the same input and passes its output on.
+      writeJsonAtomic(paths.wrap, { original: state.value.statusLine, settings: paths.settings, at: new Date().toISOString() });
+      this.log(`  claude: 기존 statusLine을 유지하고 함께 실행합니다 (${state.value.statusLine.command})`);
+    }
+    next.statusLine = { ...(state.kind === "toolkit" ? next.statusLine : state.value.statusLine ?? {}), type: "command", command };
+    writeJsonAtomic(paths.settings, next);
+    this.log(`  claude: statusLine 연동 완료 · 백업 ${backup ?? "(기존 파일 없음)"}`);
+    return "linked";
+  }
+
+  unlinkClaude({ env = process.env } = {}) {
+    const paths = this.claudePaths(env);
+    const state = this.claudeLink(env);
+    const wrapped = exists(paths.wrap) ? readJson(paths.wrap).original : null;
+    if (state.kind !== "toolkit") {
+      // The person changed it since: theirs now, nothing of ours to take out.
+      if (exists(paths.wrap)) fs.rmSync(paths.wrap);
+      if (state.kind !== "missing") this.log("  claude: Toolkit statusLine이 아니므로 그대로 둡니다.");
+      return "untouched";
+    }
+    const backup = this.claudeBackup(paths.settings);
+    const next = structuredClone(state.value);
+    if (wrapped) next.statusLine = wrapped; else delete next.statusLine;
+    writeJsonAtomic(paths.settings, next);
+    if (exists(paths.wrap)) fs.rmSync(paths.wrap);
+    this.log(`  claude: statusLine 연동 제거${wrapped ? " · 기존 statusLine 복원" : ""} · 백업 ${backup}`);
+    return "unlinked";
+  }
+
+  claudeBackup(settings) {
+    if (!exists(settings)) return null;
+    const now = new Date(), two = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    const dir = path.join(this.own, "backups", "claude");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let file = path.join(dir, `settings-${stamp}.json`);
+    for (let n = 2; exists(file); n++) file = path.join(dir, `settings-${stamp}-${n}.json`);
+    fs.copyFileSync(settings, file, fs.constants.COPYFILE_EXCL);
+    return file;
+  }
+
 
   herdr(args) {
     if (!this.app) return { code: 127, out: "", err: "herdr-app not called (--no-app)" };
@@ -578,7 +694,7 @@ export function parseArgs(argv) {
 export function featureNames(names, fallbackAll) {
   if (!names.length) {
     if (fallbackAll) return Object.keys(FEATURES);
-    throw new Error("Name what to uninstall: usage-bar, terminal-grid or all.");
+    throw new Error("Name what to uninstall: usage-bar, terminal-grid, claude-statusline or all.");
   }
   if (names.includes("all")) return Object.keys(FEATURES);
   for (const name of names) if (!FEATURES[name]) throw new Error(`Unknown feature ${name}. Features: ${Object.keys(FEATURES).join(", ")}, all.`);
@@ -592,6 +708,12 @@ export function main(argv, env = process.env) {
   switch (options.command) {
     case "install":
     case "update": {
+      if (options.names.includes(CLAUDE_LINK)) {
+        options.names = options.names.filter(name => name !== CLAUDE_LINK);
+        if (options.names.length) main([options.command, ...options.names, ...argv.slice(1).filter(a => a.startsWith("--"))], env);
+        kit.linkClaude({ env });
+        break;
+      }
       const requested = featureNames(options.names, true);
       const bulk = !options.names.length || options.names.includes("all");
       const names = bulk && !kit.hasUsageSource() ? requested.filter(name => name !== "usage-bar") : requested;
@@ -601,20 +723,31 @@ export function main(argv, env = process.env) {
         catch (error) { throw new Error(`Terminal Grid 설치 완료. Usage Bar 설치 실패: ${error.message}`); }
       } else kit.install(names, { dock: options.dock ?? null });
       console.log("설치 완료. git-tools 통합을 설치했다면 탭 막대의 터미널 그리드 버튼을 사용하세요.");
+      if (names.includes("usage-bar") && kit.claudeLink(env).kind !== "toolkit" && kit.claudeLink(env).kind !== "missing") {
+        console.log("Claude Code 사용량은 statusLine 연동 후 표시됩니다: ./install.sh install claude-statusline (Claude 설정 statusLine 한 항목만 변경, 백업 후 진행)");
+      }
       break;
     }
-    case "uninstall":
-      kit.uninstall(featureNames(options.names, false).reverse(), { purge: options.purge });
+    case "uninstall": {
+      const all = options.names.includes("all");
+      // Removing the Usage Bar removes the collect.mjs the statusLine runs: take the link out first.
+      if (all || options.names.includes(CLAUDE_LINK) || options.names.includes("usage-bar")) kit.unlinkClaude({ env });
+      const names = options.names.filter(name => name !== CLAUDE_LINK);
+      if (names.length) kit.uninstall(featureNames(names, false).reverse(), { purge: options.purge });
       break;
+    }
     case "restore":
       kit.restore(options.names[0] ?? null);
       break;
     case "backup":
       kit.transaction(() => kit.backup());
       break;
-    case "status":
+    case "status": {
       kit.status();
+      const link = kit.claudeLink(env).kind;
+      console.log(`  claude statusLine: ${{ toolkit: "연동됨", none: "연동 필요", user: "사용자 statusLine (연동 필요)", unsupported: "지원되지 않는 statusLine", missing: "Claude Code 설정 없음", invalid: "settings.json 오류" }[link]}`);
       break;
+    }
     default:
       throw new Error(`Unknown command ${options.command}. Commands: install, update, uninstall, backup, restore, status.`);
   }
