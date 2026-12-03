@@ -3,9 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
 import { Toolkit } from "../install.mjs";
+import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
+import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
 
 const original = {
   id: "root", type: "row", children: [
@@ -23,6 +26,59 @@ const original = {
 const ref = (id) => ({ address: `t${id}`, pane: `p${id}`, space: `s${id}`, tab: `tab${id}` });
 const gitFile = "layouts/git-tools.json";
 const project = "herdr-koboolean-toolkit";
+
+test("Grid assignment applies from a deferred Mod task after rendering", async () => {
+  const initial = gridCore.baseLayout();
+  let tree = initial;
+  const shell = ref(1);
+  const state = assign(normalize(), 0, shell);
+  const writes = [];
+  const timers = [];
+  const tasks = [];
+  const element = new Proxy({}, { get: () => () => element });
+  const bindings = {
+    ...gridCore,
+    ...gridIntegration,
+    View: class {},
+    Button: { new: () => element },
+    h_flex: () => element,
+    svg: () => element,
+    props: () => ({ integrated: true }),
+    theme: () => ({}),
+    checking: () => false,
+    layout: () => tree,
+    shared: key => key === "layout" ? gridCore.LAYOUT : key === gridCore.STATE_KEY ? state : null,
+    spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }],
+    panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }],
+    settings: () => ({ font_size: 14 }),
+    appWindow: () => ({ platform: "macos" }),
+    exec: async (_command, args) => {
+      writes.push(args);
+      tree = JSON.parse(args[2]).layout;
+      return { code: 0, stdout: '{"ok":true}' };
+    },
+  };
+  const main = fs.readFileSync(new URL("../features/terminal-grid/mods/terminal-grid/main.js", import.meta.url), "utf8");
+  const Grid = vm.runInNewContext(main.replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";\s*/gm, "")
+    .replace("export default class TerminalGrid", "(class TerminalGrid") + ")", bindings);
+  const view = new Grid();
+  view.role = "bar";
+  view.gone = {};
+  const cx = {
+    timer: { after: (_ms, callback) => timers.push(callback) },
+    spawn: callback => tasks.push(callback(cx)),
+    notify() {},
+  };
+  view.render(cx);
+  view.render(cx);
+  assert.equal(timers.length, 1);
+  assert.equal(writes.length, 0);
+  assert.equal(tree, initial);
+  timers.shift()(cx);
+  await Promise.all(tasks);
+  assert.equal(writes.length, 1);
+  assert.equal(findNode(tree, "tg-term-0").content.terminal, shell.address);
+});
 
 function fixture(t, { usage = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-kit-"));

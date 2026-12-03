@@ -138,11 +138,10 @@ function writeLayout(tree) {
   return layoutWrite;
 }
 
-async function toggleMode() {
+async function toggleMode(active = !onGrid()) {
   while (layoutWrite) await layoutWrite;
-  if (!integrated()) return;
+  if (!integrated() || active === onGrid()) return;
   cancelDrag();
-  const active = !onGrid();
   const state = reconcile(load(), shells());
   const base = Number(settings()?.font_size) || 14;
   if (active) setShared(BASE_KEY, base);
@@ -244,7 +243,7 @@ export default class TerminalGrid extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        try { this.command(command, cx); } catch (error) { console.log(`terminal-grid: ${command}: ${error}`); }
+        try { await this.command(command); } catch (error) { console.log(`terminal-grid: ${command}: ${error}`); }
         cx.notify();
       }
     });
@@ -256,7 +255,7 @@ export default class TerminalGrid extends View {
       pendingViewport = null;
       cx.notify();
     });
-    cx.timer.every(2000, (cx) => { if (this.applied || shared(FOCUS_KEY) || Object.keys(this.gone).length) cx.notify(); });
+    cx.timer.every(2000, (cx) => { if (Object.keys(this.gone).length) this.queueSync(cx); });
     // Entering the grid: give the keyboard to a cell, so typing can't reach a hidden pane.
     cx.timer.after(250, () => {
       const state = load();
@@ -269,8 +268,12 @@ export default class TerminalGrid extends View {
 
   // ---- bar: commands -------------------------------------------------------------------
 
-  command(command, _cx) {
-    if (command === "toggle") { toggleMode(); return; }
+  command(command) {
+    if (command === "toggle") return toggleMode();
+    if (command === "enter") return toggleMode(true);
+    if (command === "leave") return toggleMode(false);
+    if (command === "even-cells") return this.evenCells();
+    if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7));
     if (command === "sizes") { if (integrated() || onGrid()) this.openSizes(); return; }
     if (command === "safe-tab-close" || command === "safe-pane-close") {
       if (!onGrid()) {
@@ -342,7 +345,18 @@ export default class TerminalGrid extends View {
 
   // ---- bar: keep the layout equal to the state ----------------------------------------
 
-  sync() {
+  queueSync(cx) {
+    if (checking() || this.syncQueued || layoutWrite || !onGrid()) return;
+    this.syncQueued = true;
+    // Rendering can describe another frame while the IPC command is pending.
+    // Start the command from a task with a live Mod context outside render.
+    cx.timer.after(1, cx => {
+      this.syncQueued = false;
+      cx.spawn(cx => this.sync(cx));
+    });
+  }
+
+  async sync(cx) {
     if (drag && (!appWindow()?.active || !onGrid() || shapeKey(load()) !== drag.shape)) drag = null;
     if (checking() || layoutWrite || !onGrid()) return;
     let state = load();
@@ -359,23 +373,20 @@ export default class TerminalGrid extends View {
       state = save(next);
     }
     const tree = layout();
-    if (state.zoom === null) {
-      const current = signature(tree);
-      const expanded = integrated() ? applyIntegratedGrid(tree, reconcile(state, list)) : applyGrid(tree, reconcile(state, list));
-      if (expanded && current === signature(expanded)) {
-        const sizes = { ...state.ratios[state.preset], ...gridSizes(tree, state.preset) };
-        if (Object.keys(sizes).length && !same(state.ratios[state.preset], sizes)) {
-          state = save({ ...state, ratios: { ...state.ratios, [state.preset]: sizes } });
-        }
-      }
-    }
+    const isIntegratedGrid = integrated();
     const displayed = reconcile(state, list);
     const font = gridFont(state, Number(shared(BASE_KEY)) || Number(settings()?.font_size) || 14, viewport);
-    const want = integrated() ? applyIntegratedGrid(tree, displayed, font) : applyGrid(tree, displayed);
+    const want = isIntegratedGrid ? applyIntegratedGrid(tree, displayed, font) : applyGrid(tree, displayed);
     if (!want) return;
     const sig = signature(want);
     if (sig === signature(tree)) {
       this.applied = null; this.tries = 0;
+      if (state.zoom === null) {
+        const sizes = { ...state.ratios[state.preset], ...gridSizes(tree, state.preset) };
+        if (Object.keys(sizes).length && !same(state.ratios[state.preset], sizes)) {
+          save({ ...state, ratios: { ...state.ratios, [state.preset]: sizes } });
+        }
+      }
       const ask = shared(FOCUS_KEY);
       if (ask?.address) {
         setShared(FOCUS_KEY, null);
@@ -387,7 +398,8 @@ export default class TerminalGrid extends View {
     if (this.applied === sig && this.tries >= 3) return;
     this.tries = this.applied === sig ? this.tries + 1 : 1;
     this.applied = sig;
-    void writeLayout(want);
+    await writeLayout(want);
+    cx.notify();
   }
 
   presets() {
@@ -415,7 +427,7 @@ export default class TerminalGrid extends View {
                 if (!onGrid() && !integrated()) return closeOverlay(props().overlay);
                 save(setPreset(load(), `${row}x${col}`));
                 closeOverlay(props().overlay);
-                if (!onGrid()) toggleMode();
+                if (!onGrid()) run("terminal-grid.enter");
               });
           })))));
   }
@@ -447,7 +459,17 @@ export default class TerminalGrid extends View {
       for (const cell of row.children) cell.size = { weight: 1 };
     }
     save({ ...state, ratios: { ...state.ratios, [state.preset]: {} } });
-    void writeLayout(tree);
+    await writeLayout(tree);
+  }
+
+  async goToSource(address) {
+    const shell = shells().find(item => item.address === address);
+    if (!shell) return;
+    if (shell.space) run("space.select", { id: shell.space });
+    if (shell.tab) run("tab.select", { id: shell.tab });
+    if (integrated()) await toggleMode(false);
+    else run("layout.switch", { name: backTarget() });
+    run("pane.focus", { pane: shell.pane });
   }
 
   // Adapted from Herdr App v0.1.18 defaults/mods/tabs/main.js (Apache-2.0).
@@ -479,15 +501,15 @@ export default class TerminalGrid extends View {
     return buttons;
   }
 
-  bar() {
+  bar(cx) {
     const t = theme(), T = tr();
-    if (this.role === "bar") this.sync();
+    if (this.role === "bar") this.queueSync(cx);
     if (props()?.integrated) {
       const grid = onGrid();
       return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)
         .border_b(1).border_color(t.border)
         .child(iconButton(t, "tg-normal-mode", "mods/workspace-chrome/terminal.svg",
-          "일반 터미널", () => { if (onGrid()) toggleMode(); }, !grid, 26))
+          "일반 터미널", () => { if (onGrid()) run("terminal-grid.leave"); }, !grid, 26))
         .child(iconButton(t, "tg-grid-mode", "grid",
           "터미널 그리드 · 행과 열 선택", () => this.openSizes(), grid, 26));
     }
@@ -524,7 +546,7 @@ export default class TerminalGrid extends View {
       .child(iconButton(t, "tg-fill", "fill", T.fill, () => save(fill(load(), shells()))))
       .when(state.removed.length > 0, el => el.child(iconButton(t, "tg-restore-cell", "plus",
         "제거한 빈 셀 다시 추가", () => save(restoreCell(load())))))
-      .child(iconButton(t, "tg-even-cells", "grid", "셀을 균등하게 분할", () => this.evenCells()))
+      .child(iconButton(t, "tg-even-cells", "grid", "셀을 균등하게 분할", () => run("terminal-grid.even-cells")))
       .child(div().flex_1().min_w(0))
       .when(!standalone, el => el.children(this.panelButtons(t)))
       .when(standalone, el => el.child(iconButton(t, "tg-back", "back", T.back,
@@ -536,13 +558,7 @@ export default class TerminalGrid extends View {
   cellActions(cell, ref, zoomed) {
     const T = tr();
     return [
-      ["go", "go", T.go, async () => {
-        if (ref.space) run("space.select", { id: ref.space });
-        if (ref.tab) run("tab.select", { id: ref.tab });
-        if (integrated()) await toggleMode();
-        else run("layout.switch", { name: backTarget() });
-        run("pane.focus", { pane: ref.pane });
-      }],
+      ["go", "go", T.go, () => run(`terminal-grid.source-${ref.address}`)],
       ["swap", "swap", T.replace, () => openPicker(cell)],
       ["zoom", zoomed ? "unzoom" : "zoom", zoomed ? T.unzoom : T.zoom, () => {
         save(toggleZoom(load(), cell));
@@ -593,20 +609,7 @@ export default class TerminalGrid extends View {
             visibleSlot(state, cell) && live.cells[pending.from] &&
             (!state.cells[cell] || live.cells[cell]);
           cancelDrag(cx);
-          if (valid && !layoutWrite) {
-            const next = swap(state, pending.from, cell);
-            const displayed = reconcile(next, shells());
-            const tree = integrated()
-              ? applyIntegratedGrid(layout(), displayed, gridFont(next, Number(shared(BASE_KEY)) || 14, viewport))
-              : applyGrid(layout(), displayed);
-            if (!tree) return;
-            cx.spawn(async cx => {
-              if (await writeLayout(tree) && onGrid() && shapeKey(load()) === pending.shape) {
-                save({ ...load(), cells: next.cells });
-              }
-              cx.notify();
-            });
-          }
+          if (valid) save(swap(state, pending.from, cell));
         } else if (pending.from === cell) {
           cx.timer.after(1, cx => { if (drag === pending) cancelDrag(cx); });
         }
@@ -748,8 +751,8 @@ export default class TerminalGrid extends View {
         ])));
   }
 
-  render() {
-    if (this.role === "bar" || this.role === "controls") return this.bar();
+  render(cx) {
+    if (this.role === "bar" || this.role === "controls") return this.bar(cx);
     if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size));
     if (this.role === "presets") return this.presets();
     if (this.role === "cell-actions") return this.cellMenu();
