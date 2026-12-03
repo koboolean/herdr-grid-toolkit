@@ -80,6 +80,177 @@ test("Grid assignment applies from a deferred Mod task after rendering", async (
   assert.equal(findNode(tree, "tg-term-0").content.terminal, shell.address);
 });
 
+// Herdr cancels a closed copy's pending calls and a cancelled task's promise never settles
+// (gpui-kit `Task`; reproduced in Herdr 0.1.18 with a probe Mod). These helpers load a Mod's
+// main.js with a fake clock, so a stranded call can be modelled exactly: a promise that
+// never resolves, never rejects and never runs `finally`.
+const stranded = () => new Promise(() => {});
+function loadMod(file, bindings) {
+  const source = fs.readFileSync(new URL(file, import.meta.url), "utf8");
+  return vm.runInNewContext(source.replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";\s*/gm, "")
+    .replace(/export default class (\w+)/, "(class $1") + ")", bindings);
+}
+function asyncCx(clock, extra = {}) {
+  const cx = {
+    sleeps: 0,
+    notify() {},
+    sleep: async ms => { cx.sleeps++; clock.now += ms; },
+    timer: { after: () => {}, every: () => {} },
+    spawn: callback => callback(cx),
+    ...extra,
+  };
+  return cx;
+}
+function gridHarness() {
+  const shell = ref(1);
+  const state = assign(normalize(), 0, shell);
+  const clock = { now: 1_000_000 };
+  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], clock };
+  const element = new Proxy({}, { get: () => () => element });
+  const bindings = {
+    ...gridCore, ...gridIntegration,
+    Date: { now: () => clock.now }, JSON, Number, Object, Math, String, Array, Promise, Error,
+    View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
+    props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
+    layout: () => harness.tree,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? state : null,
+    setShared: () => {}, notify: notice => harness.notices.push(notice), run: () => {},
+    spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }],
+    panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }],
+    focused: () => null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos" }),
+    exec: (_command, args) => {
+      harness.writes.push(args);
+      const next = harness.plan.shift();
+      if (next === "hang") return stranded();
+      if (next === "reject") return Promise.reject(new Error("exec timed out"));
+      if (next === "fail") return Promise.resolve({ code: 1, stdout: '{"ok":false,"error":"denied"}', stderr: "" });
+      harness.tree = JSON.parse(args[2]).layout;
+      return Promise.resolve({ code: 0, stdout: '{"ok":true}' });
+    },
+  };
+  const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", bindings);
+  harness.bar = () => Object.assign(new Grid(), { role: "bar", gone: {} });
+  harness.active = () => gridActive(harness.tree);
+  return harness;
+}
+
+test("a layout write stranded by a closed Grid copy is released by its close()", async () => {
+  const grid = gridHarness();
+  const first = grid.bar();
+  grid.plan.push("hang");
+  void first.command("enter", asyncCx(grid.clock));     // its exec never settles
+  await Promise.resolve();
+  assert.equal(grid.writes.length, 1);
+  await first.close();                                  // the layout slot goes
+  const second = grid.bar();
+  const cx = asyncCx(grid.clock);
+  await second.command("enter", cx);
+  assert.equal(cx.sleeps, 0, "the next copy must not wait for a closed copy's write");
+  assert.equal(grid.writes.length, 2);
+  assert.equal(grid.active(), true);
+  await second.command("leave", cx);
+  assert.equal(grid.active(), false);
+});
+
+test("a stranded layout write expires, so commands and sync never block for good", async () => {
+  const grid = gridHarness();
+  const bar = grid.bar();
+  grid.plan.push("hang");
+  void bar.command("enter", asyncCx(grid.clock));       // no close() call at all
+  await Promise.resolve();
+  const queued = [];
+  const renderCx = asyncCx(grid.clock, { timer: { after: (_ms, callback) => queued.push(callback) } });
+  bar.queueSync(renderCx);
+  assert.equal(queued.length, 0, "sync waits while the write may still be live");
+  const cx = asyncCx(grid.clock);
+  await bar.command("toggle", cx);                      // cmd-alt-g after the hang
+  assert.ok(cx.sleeps > 0 && cx.sleeps * 20 <= 7000 + 20, `bounded wait, slept ${cx.sleeps}×20ms`);
+  assert.equal(grid.writes.length, 2);
+  assert.equal(grid.active(), true);
+  // A key command arriving later is handled at once: the loop is not held.
+  const later = asyncCx(grid.clock);
+  await bar.command("leave", later);
+  assert.equal(later.sleeps, 0);
+  assert.equal(grid.active(), false);
+});
+
+test("a failed or timed-out layout write never keeps later writes waiting", async () => {
+  const grid = gridHarness();
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  grid.plan.push("reject", "fail");
+  await bar.command("enter", cx);                       // exec timeout → rejected
+  await bar.command("enter", cx);                       // app refused the layout
+  assert.equal(grid.active(), false);
+  assert.equal(grid.notices.length, 2);
+  await bar.command("enter", cx);
+  assert.equal(cx.sleeps, 0, "no latch is left behind by a failure");
+  assert.equal(grid.writes.length, 3);
+  assert.equal(grid.active(), true);
+});
+
+function usageHarness() {
+  const clock = { now: 2_000_000 };
+  const harness = { calls: [], hang: 0, clock };
+  const store = new Map();
+  const bindings = {
+    Date: Object.assign(function () { return new Date(clock.now); }, { now: () => clock.now }),
+    JSON, Number, Math, Array, Promise, Error, Boolean, Map,
+    View: class {}, div: () => null, h_flex: () => null, theme: () => ({}),
+    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }),
+    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+    exec: (_command, args) => {
+      harness.calls.push(args[1]);
+      if (harness.hang > 0) { harness.hang--; return stranded(); }
+      return Promise.resolve({ code: 0, stdout: '{"status":"unsupported"}' });
+    },
+  };
+  const Usage = loadMod("../features/koboolean-usage/mods/usage-bar/main.js", bindings);
+  harness.copy = () => {
+    const view = new Usage();
+    const tasks = [];
+    const cx = asyncCx(clock, {
+      spawn: callback => tasks.push(callback(cx)),
+      timer: { after: (_ms, callback) => once.push(() => callback(cx)), every: (_ms, callback) => every.push(() => callback(cx)) },
+    });
+    const once = [], every = [];
+    view.init({}, cx);
+    // One timer turn: pending one-shot timers, else one round of the repeating ones.
+    view.tick = async () => { for (const timer of once.length ? once.splice(0) : every) timer(); await Promise.resolve(); };
+    view.tasks = tasks;
+    return view;
+  };
+  return harness;
+}
+
+test("a usage collection stranded by a closed copy does not stop that service for good", async () => {
+  const usage = usageHarness();
+  usage.hang = 3;                                     // all three services hang in copy A
+  const a = usage.copy();
+  await a.tick();
+  assert.equal(usage.calls.length, 3);
+  await a.close();                                    // layout switch: copy A goes
+  const b = usage.copy();
+  await b.tick();
+  await Promise.all(b.tasks);
+  assert.equal(usage.calls.length, 6, "copy B collects again after A was closed");
+  await b.tick();                                     // finished runs wait for their interval
+  assert.equal(usage.calls.length, 6, "no duplicate collector while results are fresh");
+});
+
+test("a usage collection that never settles expires instead of blocking refresh", async () => {
+  const usage = usageHarness();
+  usage.hang = 3;
+  const a = usage.copy();
+  await a.tick();
+  assert.equal(usage.calls.length, 3);
+  await a.tick();
+  assert.equal(usage.calls.length, 3, "a live run is not duplicated");
+  usage.clock.now += 20_000;                          // past the 14 s exec timeout + margin
+  await a.tick();
+  assert.equal(usage.calls.length, 6);
+});
+
 function fixture(t, { usage = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-kit-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

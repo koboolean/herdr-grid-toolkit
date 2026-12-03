@@ -107,12 +107,32 @@ const standalone = () => shared("layout") === LAYOUT && layout()?.id === ROOT_ID
 const integrated = () => shared("layout") === GIT_LAYOUT && isIntegrated(layout());
 const onGrid = () => standalone() || (integrated() && gridActive(layout()));
 
+// The layout write in flight. Module scope is shared by every copy and outlives them, but
+// closing a copy cancels its pending calls, and a cancelled task's promise stays pending for
+// ever (gpui-kit `Task`). A write that only cleared itself in `finally` could then hold every
+// later write, mode switch and key command for good: in git-tools, cmd-w, cmd-shift-w,
+// cmd-alt-arrows and cmd-alt-g all run through this mod's command loop. So a write has an
+// owner, its owner's close() releases it, and it expires on its own after WRITE_STALE.
+const WRITE_TIMEOUT = 5000;
+const WRITE_STALE = WRITE_TIMEOUT + 2000;
 let layoutWrite = null;
+
+function writing() {
+  if (layoutWrite && Date.now() - layoutWrite.started >= WRITE_STALE) layoutWrite = null;
+  return layoutWrite;
+}
+
+/** Waits for the write in flight, never longer than that write can live. */
+async function writeSettled(cx) {
+  while (writing()) await cx.sleep(20);
+}
 
 // Herdr 0.1.18 limits nested JS host arguments to 16 levels. The CLI
 // accepts the same layout command as JSON and returns its actual result.
-function writeLayout(tree) {
-  layoutWrite = (async () => {
+function writeLayout(tree, owner) {
+  const write = { owner, started: Date.now() };
+  layoutWrite = write;
+  return (async () => {
     try {
       const payload = JSON.stringify({ layout: tree });
       // Windows process arguments are capped at 32,767 UTF-16 units, including
@@ -124,7 +144,7 @@ function writeLayout(tree) {
         await writeTextFile(path, JSON.stringify(tree, null, 2) + "\n", original);
         return true;
       }
-      const result = await exec("herdr-app", ["do", "layout.set", payload], { timeout: 5000 });
+      const result = await exec("herdr-app", ["do", "layout.set", payload], { timeout: WRITE_TIMEOUT });
       const response = JSON.parse(result.stdout);
       if (result.code !== 0 || !response.ok) throw new Error(response.error || result.stderr);
       return true;
@@ -132,14 +152,13 @@ function writeLayout(tree) {
       notify({ title: "그리드 구성을 적용하지 못했습니다", body: String(error), level: "error" });
       return false;
     } finally {
-      layoutWrite = null;
+      if (layoutWrite === write) layoutWrite = null;
     }
   })();
-  return layoutWrite;
 }
 
-async function toggleMode(active = !onGrid()) {
-  while (layoutWrite) await layoutWrite;
+async function toggleMode(cx, owner, active = !onGrid()) {
+  await writeSettled(cx);
   if (!integrated() || active === onGrid()) return;
   cancelDrag();
   const state = reconcile(load(), shells());
@@ -153,7 +172,7 @@ async function toggleMode(active = !onGrid()) {
     const slot = state.zoom ?? state.cells.findIndex((ref, index) => ref && index < count);
     if (slot >= 0) focusCell(state, slot);
   }
-  return writeLayout(tree);
+  return writeLayout(tree, owner);
 }
 
 function programIcon(program, size, color) {
@@ -243,7 +262,7 @@ export default class TerminalGrid extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        try { await this.command(command); } catch (error) { console.log(`terminal-grid: ${command}: ${error}`); }
+        try { await this.command(command, cx); } catch (error) { console.log(`terminal-grid: ${command}: ${error}`); }
         cx.notify();
       }
     });
@@ -266,14 +285,20 @@ export default class TerminalGrid extends View {
     });
   }
 
+  /** This copy is going (layout switch, window close): what it holds must not outlive it. */
+  async close() {
+    if (layoutWrite?.owner === this) layoutWrite = null;
+    if (drag?.owner === this) drag = null;
+  }
+
   // ---- bar: commands -------------------------------------------------------------------
 
-  command(command) {
-    if (command === "toggle") return toggleMode();
-    if (command === "enter") return toggleMode(true);
-    if (command === "leave") return toggleMode(false);
-    if (command === "even-cells") return this.evenCells();
-    if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7));
+  command(command, cx) {
+    if (command === "toggle") return toggleMode(cx, this);
+    if (command === "enter") return toggleMode(cx, this, true);
+    if (command === "leave") return toggleMode(cx, this, false);
+    if (command === "even-cells") return this.evenCells(cx);
+    if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7), cx);
     if (command === "sizes") { if (integrated() || onGrid()) this.openSizes(); return; }
     if (command === "safe-tab-close" || command === "safe-pane-close") {
       if (!onGrid()) {
@@ -346,7 +371,7 @@ export default class TerminalGrid extends View {
   // ---- bar: keep the layout equal to the state ----------------------------------------
 
   queueSync(cx) {
-    if (checking() || this.syncQueued || layoutWrite || !onGrid()) return;
+    if (checking() || this.syncQueued || writing() || !onGrid()) return;
     this.syncQueued = true;
     // Rendering can describe another frame while the IPC command is pending.
     // Start the command from a task with a live Mod context outside render.
@@ -358,7 +383,7 @@ export default class TerminalGrid extends View {
 
   async sync(cx) {
     if (drag && (!appWindow()?.active || !onGrid() || shapeKey(load()) !== drag.shape)) drag = null;
-    if (checking() || layoutWrite || !onGrid()) return;
+    if (checking() || writing() || !onGrid()) return;
     let state = load();
     const list = shells();
     const lost = missing(state, list, waiting);
@@ -398,7 +423,7 @@ export default class TerminalGrid extends View {
     if (this.applied === sig && this.tries >= 3) return;
     this.tries = this.applied === sig ? this.tries + 1 : 1;
     this.applied = sig;
-    await writeLayout(want);
+    await writeLayout(want, this);
     cx.notify();
   }
 
@@ -445,8 +470,8 @@ export default class TerminalGrid extends View {
     pendingViewport = { ...measured, [axis]: value, at: Date.now() };
   }
 
-  async evenCells() {
-    while (layoutWrite) await layoutWrite;
+  async evenCells(cx) {
+    await writeSettled(cx);
     if (!onGrid()) return;
     const state = load();
     const tree = layout();
@@ -459,15 +484,15 @@ export default class TerminalGrid extends View {
       for (const cell of row.children) cell.size = { weight: 1 };
     }
     save({ ...state, ratios: { ...state.ratios, [state.preset]: {} } });
-    await writeLayout(tree);
+    await writeLayout(tree, this);
   }
 
-  async goToSource(address) {
+  async goToSource(address, cx) {
     const shell = shells().find(item => item.address === address);
     if (!shell) return;
     if (shell.space) run("space.select", { id: shell.space });
     if (shell.tab) run("tab.select", { id: shell.tab });
-    if (integrated()) await toggleMode(false);
+    if (integrated()) await toggleMode(cx, this, false);
     else run("layout.switch", { name: backTarget() });
     run("pane.focus", { pane: shell.pane });
   }
@@ -648,7 +673,7 @@ export default class TerminalGrid extends View {
           .on_mouse_down("left", (e) => {
             const current = load();
             if (!onGrid() || current.zoom !== null || !same(current.cells[cell], ref)) return;
-            drag = { from: cell, ref, start: e.position, focus: this.dragFocus, shape: shapeKey(current), moved: false, target: null };
+            drag = { from: cell, ref, start: e.position, focus: this.dragFocus, owner: this, shape: shapeKey(current), moved: false, target: null };
           }))
         .on_click(() => { if (!drag?.moved) requestFocus(ref.address); }))
       .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)

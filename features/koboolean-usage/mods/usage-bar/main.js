@@ -25,13 +25,23 @@ function readCache(id) {
   } catch { return null; }
 }
 
-async function collect(service, state, cx) {
-  if (state.running || Date.now() < state.next) return;
-  state.running = true;
-  state.attempted = Date.now();
+// `states` is module scope: shared by every copy and kept after they close. Closing a copy
+// cancels its pending exec, and a cancelled task never reaches `finally`, so a bare
+// `running` flag would stop that service's refresh for good. A run has an owner, its
+// owner's close() releases it, and it expires after RUN_STALE (exec timeout plus margin).
+const EXEC_TIMEOUT = 14_000;
+const RUN_STALE = EXEC_TIMEOUT + 6_000;
+const busy = state => Boolean(state.running) && Date.now() - state.running.at < RUN_STALE;
+
+async function collect(service, state, cx, owner) {
+  if (busy(state) || Date.now() < state.next) return;
+  const run = { owner, at: Date.now() };
+  state.running = run;
+  state.attempted = run.at;
   cx.notify();
   try {
-    const command = await exec("node", [`${appHome()}/mods/usage-bar/collect.mjs`, service.id], { timeout: 14000 });
+    const command = await exec("node", [`${appHome()}/mods/usage-bar/collect.mjs`, service.id], { timeout: EXEC_TIMEOUT });
+    if (state.running !== run) return;
     if (command.code !== 0) throw new Error();
     const data = JSON.parse(command.stdout);
     state.status = data.status;
@@ -42,12 +52,15 @@ async function collect(service, state, cx) {
       state.success = null;
       localStorage.removeItem(cacheKey(service.id));
     }
-  } catch { state.status = "error"; }
+  } catch { if (state.running === run) state.status = "error"; }
   finally {
-    const failed = ["error", "timeout"].includes(state.status);
-    state.failures = failed ? state.failures + 1 : 0;
-    state.next = Date.now() + service.interval * Math.min(8, 2 ** state.failures);
-    state.running = false;
+    // A newer run took over after this one expired or its copy closed: leave its state alone.
+    if (state.running === run) {
+      const failed = ["error", "timeout"].includes(state.status);
+      state.failures = failed ? state.failures + 1 : 0;
+      state.next = Date.now() + service.interval * Math.min(8, 2 ** state.failures);
+      state.running = null;
+    }
     cx.notify();
   }
 }
@@ -57,15 +70,19 @@ export default class KobooleanUsage extends View {
     if (checking()) return;
     for (const service of services) {
       if (!states.has(service.id)) states.set(service.id, {
-        running: false, next: 0, failures: 0, status: "loading", success: readCache(service.id),
+        running: null, next: 0, failures: 0, status: "loading", success: readCache(service.id),
       });
     }
     const refresh = cx => {
       if (!appWindow()?.visible) return;
-      for (const service of services) cx.spawn(cx => collect(service, states.get(service.id), cx));
+      for (const service of services) cx.spawn(cx => collect(service, states.get(service.id), cx, this));
     };
     cx.timer.after(100, refresh);
     cx.timer.every(15000, refresh);
+  }
+
+  async close() {
+    for (const state of states.values()) if (state.running?.owner === this) state.running = null;
   }
 
   render() {
@@ -78,7 +95,7 @@ export default class KobooleanUsage extends View {
         const stale = windows.length && (state.status !== "ok" || now - state.success.at > service.interval * 2);
         const summary = windows.length
           ? windows.map(quota => `${duration(quota.minutes)} ${Math.round(quota.usedPercent)}%`).join(" · ")
-          : state?.running ? "조회 중" : "N/A";
+          : state && busy(state) ? "조회 중" : "N/A";
         const detail = [
           service.name, service.detail,
           ...(windows.length ? windows.map(quota => `${duration(quota.minutes)} 사용 ${quota.usedPercent}% · 초기화 ${quota.resetsAt ? localTime(quota.resetsAt * 1000) : "N/A"}`) : []),
