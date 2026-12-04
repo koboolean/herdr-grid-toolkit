@@ -3100,7 +3100,7 @@ test("Rebrand (D29, Windows): a manifest held open (EBUSY on read) and a rename 
   readFails(earlierManifest, "EBUSY");
   let error = attempt(update);
   assert.ok(error?.message?.startsWith("Unable to read the Toolkit manifest at "), error?.message);
-  for (const part of ["herdr-koboolean-toolkit\\manifest.json",". The file may be in use by another program. Close the program using it, then run the update again. (EBUSY: EBUSY: resource busy or locked, open "]) assert.ok(error.message.includes(part), part);
+  for (const part of [path.join("herdr-koboolean-toolkit", "manifest.json"),". The file may be in use by another program. Close the program using it, then run the update again. (EBUSY: EBUSY: resource busy or locked, open "]) assert.ok(error.message.includes(part), part);
   assert.equal(error.code, "EBUSY");
   assert.equal(error.cause?.code, "EBUSY");
   assert.equal(error.cause?.syscall, "open", "the system's own error is kept as the cause");
