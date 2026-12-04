@@ -2376,6 +2376,7 @@ test("D21: update adds only the branch widget to a Toolkit layout that has herdr
   const widget = findNode(tree, "git-vcs-widget");
   assert.deepEqual(widget.content, { mod: "git-tools", props: { view: "vcs-widget" } }, "herdr-git's own public view");
   assert.equal(widget.hidden, true, "authored hidden: shown by the Grid Mod while herdr-git's Mod is there");
+  assert.deepEqual([widget.padding, widget.background], [[4, 0], "chrome"], "D28: level with the row's other buttons under herdr-git's bottom-aligned widget");
   assert.deepEqual(ids(tree).slice(ids(tree).indexOf("tg-git-buttons"), ids(tree).indexOf("tg-git-buttons") + 3), ["tg-git-buttons", "git-vcs-widget", "tg-git-log-button"],
     "D26: Changes, the branch widget, Git");
   // A layout from before D21: its panels, no widget. The update adds the widget only.

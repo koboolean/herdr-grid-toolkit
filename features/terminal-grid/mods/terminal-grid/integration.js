@@ -220,7 +220,11 @@ export const GIT_BUTTONS = "tg-git-buttons";
 export const GIT_WIDGET = "git-vcs-widget";
 function gitWidget(source, top) {
   const content = source?.widget?.content?.mod === "git-tools" ? clone(source.widget.content) : { mod: "git-tools", props: { view: "vcs-widget" } };
-  return { id: GIT_WIDGET, type: "block", size: { px: TOP_SIZES.widget }, hidden: true, ...(top && { window_drag: true }), content };
+  // D28: herdr-git (since its sheet-layout support) draws the widget in the bottom 35 px of its block, as its
+  // own 46 px row wants. In the Toolkit's 42 px top row that sat about 4 px below the other buttons, so the
+  // block keeps 4 px above and below (in the row's own color): its 34 px then center the widget either way.
+  return { id: GIT_WIDGET, type: "block", size: { px: TOP_SIZES.widget }, hidden: true,
+    ...(top && { window_drag: true, padding: [4, 0], background: "chrome" }), content };
 }
 
 /** D26: the Git button (herdr-git's Log panel) in a block of its own, right of the branch widget, so the
