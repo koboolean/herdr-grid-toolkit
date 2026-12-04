@@ -89,7 +89,7 @@ Values arrive when Claude Code finishes a reply. With several sessions, the most
 ## Troubleshooting
 
 - If the toggle button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`.
-- If a Usage Bar service shows `Setup required`, `Waiting for data`, `Not supported` or similar, its tooltip and the details popup say why and what to do.
+- If a Usage Bar service shows `Setup required`, `Waiting for data`, `Not supported` or similar, its tooltip and the details popup say why and what to do. When a command fixes it, the popup shows the whole command (it works from any folder) with a Copy button.
 - If every Usage Bar service shows `Node.js not found` (or `Refresh failed` on 0.3.0 and earlier), Herdr could not start Node.js. Herdr opened from the Dock or Finder does not get the PATH your shell profile builds, so a Node.js installed through nvm, fnm, volta or asdf is invisible to it. The installer records the absolute path of the Node.js it ran with in the installed `mods/usage-bar/runtime.js`; run `./install.sh update usage-bar` after first installing, and again after removing that Node.js version.
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../usage-bar`). Their translations (`i18n/`) are copied from the repository's `shared/i18n` at install time.
 

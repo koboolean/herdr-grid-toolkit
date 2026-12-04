@@ -89,7 +89,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 ## 문제 해결
 
 - 전환 버튼이 보이지 않으면 `./install.sh status`로 설치 여부와 현재 레이아웃을 확인하고, `herdr-app status`의 `errors`를 확인하세요.
-- Usage Bar 서비스가 `연동 필요`, `데이터 수신 대기`, `조회 미지원` 등으로 표시되면 해당 칩의 Tooltip이나 상세 팝업에서 이유와 조치를 확인하세요.
+- Usage Bar 서비스가 `연동 필요`, `데이터 수신 대기`, `조회 미지원` 등으로 표시되면 해당 칩의 Tooltip이나 상세 팝업에서 이유와 조치를 확인하세요. 명령어로 해결되는 경우 팝업에 어느 폴더에서든 실행되는 전체 명령어와 복사 버튼이 표시됩니다.
 - Usage Bar의 모든 서비스가 `Node.js 없음`(0.3.0 이하에서는 `조회 실패`)으로 표시되면 Herdr가 Node.js를 실행하지 못한 것입니다. Dock이나 Finder에서 연 Herdr는 셸 설정이 만드는 PATH를 받지 못하므로 nvm, fnm, volta, asdf로 설치한 Node.js를 찾지 못합니다. 설치 프로그램은 자신을 실행한 Node.js의 절대 경로를 설치된 `mods/usage-bar/runtime.js`에 기록합니다. 처음 설치한 뒤, 그리고 해당 Node.js 버전을 삭제한 뒤에는 `./install.sh update usage-bar`를 다시 실행하세요.
 - `herdr-app check`는 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../usage-bar`)에서 실행하세요. 번역 파일(`i18n/`)은 설치 시 저장소의 `shared/i18n`에서 복사됩니다.
 
