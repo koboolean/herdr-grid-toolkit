@@ -195,7 +195,14 @@ git pull --ff-only
 ./install.sh uninstall all          # Windows: .\install.ps1 uninstall all
 ```
 
-Toolkit이 설치한 것을 제거합니다(herdr-git이나 다른 Mod는 제외). Grid Toolkit 레이아웃은 표시 중일 때 제거할 수 없고, 직접 수정한 레이아웃은 `--force`를 붙이지 않으면 유지됩니다(먼저 백업). `--force`는 `herdr-app` 없이 설치기를 실행할 때도 쓰이며, 다른 보호는 바뀌지 않습니다. 백업은 설정 폴더에 남습니다.
+Toolkit이 설치한 것(Mod, Grid Toolkit 레이아웃과 그 단축키)을 제거합니다. herdr-git, 다른 Mod의 파일과 그 자체 설정은 제거하지 않습니다. 변경하기 전에 두 가지를 확인하며, 하나라도 해당하면 아무것도 제거하지 않습니다.
+
+- **표시 중인 레이아웃.** Grid Toolkit 레이아웃이 표시 중이면 제거할 수 없습니다. 먼저 다른 레이아웃을 표시하세요(`herdr-app do layout.switch '{"name":"main"}'`, 또는 Cmd+Shift+L / Ctrl+Shift+L로 다음 레이아웃). `--force`로도 바뀌지 않습니다.
+- **레이아웃 변경.** Toolkit이 만든 뒤 구조가 바뀌었다면(직접 추가·이동·제거한 블록, 외부 Usage Bar처럼 다른 Mod의 안내에 따라 추가한 블록 포함) 실행을 멈추고 그 파일을 알려 주므로, 수정한 내용이 예기치 않게 사라지지 않습니다. 크기, 접기, 패널 표시 여부, Grid 셀은 변경으로 보지 않습니다.
+
+그래도 바뀐 레이아웃을 제거하려면 먼저 추가한 내용을 확인한 뒤 `./install.sh uninstall all --force`(`.\install.ps1 uninstall all --force`)를 실행합니다. 레이아웃 파일과 함께 그 안에 배치한 것(직접 추가한 블록, 다른 Mod의 블록)도 제거되며, 다른 Mod 자체는 설치된 채로 남습니다. `--force`는 바뀐 레이아웃의 제거만 허용하며(`herdr-app` 없이 설치기를 실행할 때도 쓰임), 표시 중인 레이아웃을 제거하거나 Toolkit이 설치하지 않은 파일을 제거하지는 않습니다. 외부 Usage Bar를 쓴다고 해서 반드시 `--force`가 필요한 것은 아니며, 먼저 그 블록을 레이아웃에서 빼도 됩니다.
+
+제거 전에 설정 폴더의 `herdr-grid-toolkit/backups/`에 백업을 만들며, 백업은 제거 후에도 남습니다. `restore`는 `keys.json`, `settings.json`, 아직 남아 있는 레이아웃만 되돌리므로 제거한 레이아웃은 되돌리지 않습니다. 그 파일은 해당 백업의 `layouts/` 폴더에 있으니 `layouts/`로 복사해 되돌릴 수 있습니다.
 
 ## Herdr Koboolean Toolkit에서 이전하기
 

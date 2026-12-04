@@ -195,7 +195,14 @@ git pull --ff-only
 ./install.sh uninstall all          # Windows: .\install.ps1 uninstall all
 ```
 
-This removes what the Toolkit installed (never herdr-git or another Mod). The Grid Toolkit layout can't be removed while it is shown, and one you changed by hand is kept unless you add `--force` (a backup is made first). `--force` also lets the installer run without `herdr-app`; no other protection changes. Your backups stay in the settings folder.
+This removes what the Toolkit installed: its Mods, the Grid Toolkit layout and its keys. herdr-git, another Mod's files and its own settings are never removed. Before anything changes it checks two things, and if either fails nothing is removed:
+
+- **The layout on screen.** The Grid Toolkit layout can't be removed while it is shown. Show another layout first (`herdr-app do layout.switch '{"name":"main"}'`, or Cmd+Shift+L / Ctrl+Shift+L for the next one). `--force` doesn't change this.
+- **Changes made to the layout.** If its structure was changed since the Toolkit made it (blocks you added, moved or removed, including a block another Mod's instructions had you add, such as an external Usage Bar), the run stops and names the file, so your changes aren't lost by surprise. Sizes, folds, shown panels and the Grid's own cells don't count as changes.
+
+If you do want that changed layout gone, check what you added to it first, then run `./install.sh uninstall all --force` (`.\install.ps1 uninstall all --force`). The layout file is removed together with everything placed in it (your blocks and other Mods' blocks; the other Mods themselves stay installed). `--force` only lets a changed layout go (and lets the installer run without `herdr-app`); it doesn't remove the layout on screen and doesn't remove files the Toolkit didn't install. Using an external Usage Bar doesn't by itself mean you need `--force`: you can instead take its block out of the layout first.
+
+A backup is made before anything is removed, under `herdr-grid-toolkit/backups/` in the settings folder, and backups stay after uninstalling. `restore` puts back `keys.json`, `settings.json` and layouts that still exist, so it doesn't bring back a removed layout: its file is in that backup's `layouts/` folder, from where you can copy it back to `layouts/`.
 
 ## Migrating from Herdr Koboolean Toolkit
 
