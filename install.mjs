@@ -13,6 +13,7 @@ import {
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
+import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
 // Installer messages: English unless `--lang` says otherwise. This never changes the Toolkit's UI
@@ -50,7 +51,10 @@ export const FEATURES = {
   "usage-bar": { mod: "usage-bar", source: "koboolean-usage" },
   "terminal-grid": { mod: "terminal-grid" },
   "git-tools": { mod: "terminal-grid" },
+  "machine-login": { mod: "machine-login" },
 };
+/** The features that are a Mod folder of their own. */
+const MODS = ["usage-bar", "terminal-grid", "machine-login"];
 
 // ---- small pure helpers --------------------------------------------------------------------
 
@@ -390,7 +394,7 @@ export class Toolkit {
     for (const name of fs.readdirSync(path.join(this.home, "layouts"))) {
       if (name.endsWith(".json")) fs.copyFileSync(path.join(this.home, "layouts", name), path.join(dir, "layouts", name));
     }
-    for (const mod of ["usage-bar", "terminal-grid"]) {
+    for (const mod of MODS) {
       const source = path.join(this.home, "mods", mod);
       if (exists(source)) {
         fs.cpSync(source, path.join(dir, "installed-mods", mod), { recursive: true, verbatimSymlinks: true });
@@ -421,7 +425,7 @@ export class Toolkit {
       if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
       for (const name of dockedLayouts(manifest)) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
-      for (const name of ["usage-bar", "terminal-grid"]) {
+      for (const name of MODS) {
         const mod = FEATURES[name].mod;
         const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
         for (const file of [...listFiles(source), ...Object.keys(manifest.features[name]?.files ?? {})]) {
@@ -565,7 +569,7 @@ export class Toolkit {
       const manifest = this.manifest();
       const configured = new Set(names);
       if (configured.has(GIT_LAYOUT)) configured.add("terminal-grid");
-      for (const name of ["usage-bar", "terminal-grid"]) {
+      for (const name of MODS) {
         if (!configured.has(name)) continue;
         const entry = (manifest.features[name] ??= {});
         entry.originals ??= {};
@@ -587,6 +591,18 @@ export class Toolkit {
             writeJson(file, tree);
             manifest.features["usage-bar"].gitSlot = true;
           }
+        }
+      }
+      if (configured.has("machine-login")) {
+        const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+        const tree = exists(file) ? readJson(file) : null;
+        const next = tree && addBlock(tree);
+        if (next) {
+          this.backup();
+          writeJson(file, next);
+          manifest.features["machine-login"].gitSlot = true;
+        } else if (!tree || !modReferences({ git: tree }, "machine-login").length) {
+          this.log(`  ${t("installer.machineLogin.noSpaces")}`);
         }
       }
       if (dock) this.dock(dock, manifest);
@@ -632,7 +648,7 @@ export class Toolkit {
         }
         delete manifest.features[GIT_LAYOUT];
       }
-      for (const name of ["terminal-grid", "usage-bar"]) {
+      for (const name of ["terminal-grid", "usage-bar", "machine-login"]) {
         const feature = manifest.features[name];
         if (!selected.has(name) || !feature) continue;
         if (name === "terminal-grid") {
@@ -645,7 +661,11 @@ export class Toolkit {
           }
           if (keys) keys = removeKeys(keys, feature.keys).keys;
         }
-        if (feature.gitSlot) {
+        if (feature.gitSlot && name === "machine-login") {
+          const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+          const next = exists(file) ? removeBlock(readJson(file)) : null;
+          if (next) writeJson(file, next);
+        } else if (feature.gitSlot) {
           const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
           if (exists(file)) {
             const tree = readJson(file);
@@ -711,6 +731,7 @@ export class Toolkit {
       const tree = JSON.parse(raw);
       if (isIntegrated(tree) && !exists(path.join(this.home, "mods", "terminal-grid", "integration.js"))) continue;
       if (modReferences({ restored: tree }, "usage-bar").length && !this.hasUsageBar()) continue;
+      if (modReferences({ restored: tree }, "machine-login").length && !exists(path.join(this.home, "mods", "machine-login", "main.js"))) continue;
       writeWhole(target, raw);
     }
     this.log(t("installer.restored", { from }));

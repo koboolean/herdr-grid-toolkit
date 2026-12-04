@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import * as i18nModule from "../shared/i18n/index.js";
+import * as loginModule from "../features/machine-login/mods/machine-login/login.js";
 
 const original = {
   id: "root", type: "row", children: [
@@ -653,7 +654,8 @@ const { CATALOGS, translate, resolveLanguage, createI18n, format: i18nFormat, LA
 const placeholders = (value) => new Set([...(typeof value === "string" ? [value] : Object.values(value))
   .flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))]);
 const sourceOf = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/koboolean-usage/mods/usage-bar/main.js", "../install.mjs"];
+const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/koboolean-usage/mods/usage-bar/main.js",
+  "../features/machine-login/mods/machine-login/main.js", "../features/machine-login/mods/machine-login/login.js", "../install.mjs"];
 
 test("i18n: Korean has exactly the English keys with the same placeholders", () => {
   const en = Object.keys(CATALOGS.en).sort(), ko = Object.keys(CATALOGS.ko).sort();
@@ -671,8 +673,8 @@ test("i18n: every key the code uses exists, and feature code has no hard-coded K
   const used = new Set();
   for (const rel of MOD_SOURCES) {
     const source = sourceOf(rel);
-    for (const m of source.matchAll(/\b(?:tx|t|fail|translate\([^,]+,)\(?\s*"((?:common|settings|time|grid|usage|installer)\.[\w.]+)"/g)) used.add(m[1]);
-    for (const m of source.matchAll(/"((?:grid|usage|installer|common|settings)\.[\w.]+)"/g)) used.add(m[1]);
+    for (const m of source.matchAll(/\b(?:tx|t|fail|translate\([^,]+,)\(?\s*"((?:common|settings|time|grid|usage|installer|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
+    for (const m of source.matchAll(/"((?:grid|usage|installer|common|settings|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
     const code = source.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
     assert.equal(/[가-힣]/.test(code.replace(/"[^"\n]*한국어[^"\n]*"/g, "")), false, `${rel} has Korean text outside the catalog`);
   }
@@ -681,6 +683,7 @@ test("i18n: every key the code uses exists, and feature code has no hard-coded K
   for (const id of ["claude", "codex", "gemini"]) used.add(`usage.detail.${id}`);
   for (const r of ["claude.link", "claude.waiting", "claude.unsupported", "gemini.unsupported"]) used.add(`usage.reason.${r}`);
   for (const code of ["gitToolsArea", "gitToolsId", "gitToolsChanged"]) used.add(`installer.error.${code}`);
+  for (const state of ["required", "running", "unknown"]) used.add(`machineLogin.status.${state}`);
   const missing = [...used].filter((key) => !Object.hasOwn(CATALOGS.en, key) && !/\.(json|js|mjs)$/.test(key));
   assert.deepEqual(missing, []);
 });
@@ -1225,4 +1228,343 @@ test("collector output: only status, windows and at; a CLI that isn't installed 
   const ok = JSON.parse(c.run(["claude"]).stdout);
   assert.deepEqual(Object.keys(ok).sort(), ["at", "status", "windows"]);
   assert.deepEqual(Object.keys(ok.windows[0]).sort(), ["minutes", "resetsAt", "usedPercent"]);
+});
+
+// ---- Machine Login ---------------------------------------------------------------------------------
+
+const ML = loginModule;
+const sidebarTree = () => ({ id: "root", type: "row", children: [
+  { id: "sidebar", type: "column", children: [
+    { id: "brand", type: "block", content: { mod: "workspace-chrome" } },
+    { id: "sidebar-lists", type: "column", children: [
+      { id: "spaces", type: "block", size: { weight: 1 }, content: { mod: "spaces" } },
+      { id: "agents", type: "block", size: { weight: 1 }, content: { mod: "agents" } }] }] },
+  { id: "work", type: "column", children: [] }] });
+
+test("machine login: names are checked, argv keeps the name out of the script", () => {
+  const argv = ML.loginArgv("m3-max", "failed", "macos");
+  assert.deepEqual(argv, ["/bin/sh", "-c", ML.SCRIPT, ML.MARKER, "m3-max", "failed"]);
+  assert.equal(ML.SCRIPT.includes("m3-max"), false);
+  assert.deepEqual(ML.loginArgv("m3.max_1", "x", "linux").slice(3, 5), [ML.MARKER, "m3.max_1"]);
+  assert.deepEqual(ML.loginArgv("box", "x", "windows"), ["hc", "machine", "login", "box"]);
+  for (const bad of ["", "M3", "-x", "a b", "a;rm -rf ~", "$(id)", "`id`", "a\nb", "../x", "a/b", "x".repeat(33), null, 3]) {
+    assert.equal(ML.loginArgv(bad, "x", "macos"), null, String(bad));
+  }
+  assert.equal(ML.loginMachine({ argv: argv, state: "live" }), "m3-max");
+  assert.equal(ML.loginMachine({ argv: argv, state: "finished" }), null);
+  assert.equal(ML.loginMachine({ argv: ["hc", "machine", "login", "box"] }), "box");
+  assert.equal(ML.loginMachine({ argv: ["zsh"] }), null);
+  assert.equal(ML.loginMachine({ argv: ["/bin/sh", "-c", "other", ML.MARKER, "x"] }), null, "only the Toolkit's own script");
+});
+
+test("machine login: rows for needs_login and running logins only; a failed check is unknown, never judged", () => {
+  assert.deepEqual(ML.parseMachines('{"machines":[{"name":"b","state":"connected"},{"name":"t","state":"needs_login","temporary":true},{"name":"a","state":"needs_login"}]}'),
+    [{ name: "b", state: "connected" }, { name: "a", state: "needs_login" }]);
+  assert.equal(ML.parseMachines("not json"), null);
+  assert.equal(ML.parseMachines('{"other":1}'), null);
+  const machines = [{ name: "zeta", state: "needs_login" }, { name: "ok", state: "connected" },
+    { name: "away", state: "unreachable" }, { name: "alpha", state: "needs_login" }];
+  const live = { address: "t4", argv: ML.loginArgv("zeta", "x", "macos"), state: "live" };
+  assert.deepEqual(ML.loginRows(machines, [live]), [
+    { name: "alpha", state: "required" }, { name: "zeta", state: "running", terminal: "t4" }]);
+  assert.deepEqual(ML.loginRows(machines, [], true).map((row) => row.state), ["unknown", "unknown"]);
+  assert.deepEqual(ML.loginRows(null, []), []);
+  assert.deepEqual(ML.loginRows([{ name: "renamed", state: "needs_login" }], []).map((row) => row.name), ["renamed"], "names come from the latest list");
+  assert.equal(ML.blockHeight(0), 0);
+  assert.equal(ML.blockHeight(2), 2 * ML.ROW_HEIGHT + 8);
+});
+
+test("machine login: the block goes under Spaces once and comes out again", () => {
+  const tree = sidebarTree();
+  const added = ML.addBlock(tree);
+  assert.deepEqual(findNode(added, "sidebar-lists").children.map((n) => n.id), ["spaces", ML.BLOCK_ID, "agents"]);
+  assert.deepEqual(findNode(added, ML.BLOCK_ID).size, { px: 0 });
+  assert.equal(ML.addBlock(added), null, "never twice");
+  assert.deepEqual(ML.removeBlock(added), tree);
+  assert.equal(ML.removeBlock(tree), null);
+  assert.equal(ML.addBlock(original), null, "Spaces in a row: nothing to put it under");
+});
+
+test("machine login: the wrapper keeps hc's exit code, waits on failure and survives Ctrl+C", { skip: process.platform === "win32" }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-ml-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, "args");
+  fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${log}"\n[ -n "$HC_SLEEP" ] && sleep "$HC_SLEEP"\nexit "\${HC_CODE:-0}"\n`, { mode: 0o755 });
+  const env = (extra) => ({ ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, ...extra });
+  const argv = (name) => ML.loginArgv(name, "Login failed", "macos");
+  const run = (name, extra, input = "") => spawnSync(argv(name)[0], argv(name).slice(1), { env: env(extra), input, encoding: "utf8" });
+  let r = run("m3-max", { HC_CODE: "0" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "", "success: nothing to read, the terminal closes");
+  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), ["machine", "login", "m3-max"]);
+  r = run("m3-max", { HC_CODE: "3" }, "\n");
+  assert.equal(r.status, 3, "hc's own code");
+  assert.match(r.stdout, /Login failed \(3\)/);
+  // The script itself never evaluates its arguments, whatever they hold.
+  const odd = spawnSync("/bin/sh", ["-c", ML.SCRIPT, ML.MARKER, "x; touch pwned $(id)", "m"], { env: env({ HC_CODE: "0" }), cwd: dir, encoding: "utf8" });
+  assert.equal(odd.status, 0);
+  assert.equal(fs.existsSync(path.join(dir, "pwned")), false);
+  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), ["machine", "login", "x; touch pwned $(id)"]);
+  // Ctrl+C reaches the whole foreground group: hc ends, the message stays until Enter.
+  const { spawn } = await import("node:child_process");
+  const child = spawn(argv("m3-max")[0], argv("m3-max").slice(1), { env: env({ HC_SLEEP: "5" }), detached: true, stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  process.kill(-child.pid, "SIGINT");
+  for (let i = 0; i < 50 && !out.includes("Login failed"); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.match(out, /Login failed \(130\)/);
+  assert.equal(child.exitCode, null, "still waiting for Enter");
+  child.stdin.end("\n");
+  const code = await new Promise((resolve) => child.on("exit", (c) => resolve(c)));
+  assert.equal(code, 130);
+});
+
+function loginHarness({ machines = [{ name: "m3-max", state: "needs_login" }], tree = ML.addBlock(sidebarTree()) } = {}) {
+  const clock = { now: 5_000_000 };
+  const h = { machines, tree, clock, runs: [], hc: 0, plan: [], tasks: [], texts: [], platform: "macos",
+    spaces: [{ id: "m3-max/sp1", machine: "m3-max" }, { id: "sp0", machine: null }], terms: [] };
+  // A started login shows up as a local terminal.
+  h.onRun = (name, args) => {
+    if (name === "tab.new" || name === "space.new") h.terms.push({ address: h.address ?? `t${h.terms.length + 1}`, argv: args.argv, state: "live" });
+  };
+  const element = new Proxy({}, { get: (_t, name) => (...args) => {
+    if (name === "child" && typeof args[0] === "string") h.texts.push(args[0]);
+    return element;
+  } });
+  const bindings = { ...ML, Date: { now: () => clock.now }, JSON, Map, Set, Object, Array, String, Number, Boolean, Promise, Error, Math,
+    View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+    checking: () => false, theme: () => ({}), shared: () => null, setShared() {},
+    hc: () => {
+      h.hc++;
+      const next = h.plan.shift();
+      if (next === "hang") return new Promise(() => {});
+      if (next === "fail") return Promise.resolve({ code: 1, stdout: "", stderr: "no core" });
+      return Promise.resolve({ code: 0, stdout: JSON.stringify({ machines: h.machines }) });
+    },
+    // Plain copies: the Mod's objects come from another realm.
+    layout: () => h.tree, run: (name, args) => { h.runs.push([name, args && JSON.parse(JSON.stringify(args))]); h.onRun(name, args); },
+    spaces: () => h.spaces, terminals: () => h.terms, appWindow: () => ({ platform: h.platform, visible: true }) };
+  const View = loadMod("../features/machine-login/mods/machine-login/main.js", bindings);
+  const cx = { notify() {}, stop_propagation() {},
+    sleep: async (ms) => { clock.now += ms; await h.onSleep?.(); },
+    timer: { after: (_ms, fn) => fn(cx), every: (_ms, fn) => { h.tick = () => fn(cx); } },
+    spawn: (fn) => { const task = fn(cx); h.tasks.push(task); return task; } };
+  h.cx = cx;
+  h.view = () => { const view = new View(); view.init({}, cx); return view; };
+  h.settle = async () => { while (h.tasks.length) await h.tasks.shift(); };
+  h.render = (view) => { h.texts = []; view.render(cx); return h.texts; };
+  h.row = (view, name = "m3-max") => ML.loginRows(view.machines, h.terms, view.failed).find((row) => row.name === name);
+  h.named = (name) => h.runs.filter(([n]) => n === name);
+  return h;
+}
+
+test("machine login Mod: shows only machines that need a login, sizes its block, hides with none", async () => {
+  const h = loginHarness({ machines: [{ name: "m3-max", state: "needs_login" }, { name: "ok", state: "connected" }, { name: "away", state: "unreachable" }] });
+  const view = h.view();
+  await h.settle();
+  const texts = h.render(view);
+  assert.ok(texts.includes("m3-max") && texts.includes("Login required") && texts.includes("Login"));
+  assert.equal(texts.includes("ok") || texts.includes("away"), false);
+  assert.deepEqual(h.named("layout.resize").at(-1)[1], { id: ML.BLOCK_ID, px: ML.blockHeight(1) });
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 1, "resized once, not on every render");
+  h.machines = [{ name: "m3-max", state: "connected" }];
+  view.check(h.cx); await h.settle();
+  assert.deepEqual(h.render(view), []);
+  assert.deepEqual(h.named("layout.resize").at(-1)[1], { id: ML.BLOCK_ID, px: 0 });
+  // Not in this layout (another layout shows it): no resize command.
+  const other = loginHarness({ tree: sidebarTree() });
+  const elsewhere = other.view(); await other.settle(); other.render(elsewhere);
+  assert.equal(other.named("layout.resize").length, 0);
+});
+
+test("machine login Mod: Korean texts follow the Toolkit language", async () => {
+  const h = loginHarness();
+  const view = h.view(); await h.settle();
+  const shared = new Map([[LANGUAGE_KEY, "ko"]]);
+  const ko = loginHarness();
+  ko.view = undefined;
+  // Reload with the language set.
+  const element = new Proxy({}, { get: (_t, name) => (...args) => { if (name === "child" && typeof args[0] === "string") ko.texts.push(args[0]); return element; } });
+  const View = loadMod("../features/machine-login/mods/machine-login/main.js", { ...ML, Date, JSON, Map, Set, Object, Array, String, Number, Boolean, Promise, Error, Math,
+    View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+    checking: () => true, theme: () => ({}), shared: (key) => shared.get(key), setShared() {}, hc: () => Promise.resolve({ code: 1 }),
+    layout: () => null, run() {}, spaces: () => [], terminals: () => [], appWindow: () => ({ platform: "macos" }) });
+  const korean = new View(); korean.init({}, ko.cx);
+  korean.machines = [{ name: "m3-max", state: "needs_login" }];
+  ko.texts = []; korean.render(ko.cx);
+  assert.ok(ko.texts.includes("로그인 필요") && ko.texts.includes("로그인") && ko.texts.includes("m3-max"), ko.texts.join("|"));
+  assert.ok(h.render(view).includes("Login required"));
+});
+
+test("machine login Mod: Login runs hc on this computer even from a remote space, then focuses it", async () => {
+  const h = loginHarness();
+  const view = h.view(); await h.settle();
+  view.login(h.row(view), h.cx); await h.settle();
+  const [[, args]] = h.named("tab.new");
+  assert.equal(args.space, "sp0", "the local space, not the remote one");
+  assert.deepEqual(args.argv, ML.loginArgv("m3-max", "Login didn't finish. Press Enter to close this terminal.", "macos"));
+  assert.equal(args.name, "Login · m3-max");
+  assert.deepEqual(h.named("pane.focus").at(-1)[1], { terminal: "t1" });
+  assert.ok(h.render(view).includes("Logging in…"));
+  assert.ok(h.render(view).includes("Open"));
+  // Open again: the same terminal, no second one.
+  view.login(h.row(view), h.cx); await h.settle();
+  assert.equal(h.named("tab.new").length, 1);
+  assert.equal(h.named("pane.focus").length, 2);
+  // Windows: hc directly.
+  const w = loginHarness(); w.platform = "windows";
+  const wv = w.view(); await w.settle();
+  wv.login(w.row(wv), w.cx); await w.settle();
+  assert.deepEqual(w.named("tab.new")[0][1].argv, ["hc", "machine", "login", "m3-max"]);
+});
+
+test("machine login Mod: no local space starts one; a remote result or no terminal stops safely", async () => {
+  const h = loginHarness();
+  h.spaces = [{ id: "m3-max/sp1", machine: "m3-max" }];
+  const view = h.view(); await h.settle();
+  view.login(h.row(view), h.cx); await h.settle();
+  assert.equal(h.named("tab.new").length, 0);
+  assert.deepEqual(h.named("space.new")[0][1].machine, "");
+  // The terminal turned out to be another machine's: killed, never left running there.
+  const remote = loginHarness(); remote.address = "m3-max/t9";
+  const rv = remote.view(); await remote.settle();
+  rv.login(remote.row(rv), remote.cx); await remote.settle();
+  assert.deepEqual(remote.named("terminal.kill")[0][1], { terminal: "m3-max/t9" });
+  assert.equal(remote.named("pane.focus").length, 0);
+  assert.ok(remote.render(rv).includes("Didn't start"));
+  // Nothing showed up: an error, the claim is gone, and a new click may try again.
+  const none = loginHarness(); none.onRun = () => {};
+  const nv = none.view(); await none.settle();
+  nv.login(none.row(nv), none.cx); await none.settle();
+  assert.ok(none.render(nv).includes("Didn't start"));
+  nv.login(none.row(nv), none.cx); await none.settle();
+  assert.equal(none.named("tab.new").length, 2);
+});
+
+test("machine login Mod: repeated and concurrent clicks start one login; close() releases a claim", async () => {
+  const h = loginHarness();
+  let release;
+  h.onRun = (name, args) => {               // the terminal appears only later
+    if (name === "tab.new") release = () => h.terms.push({ address: "t1", argv: args.argv, state: "live" });
+  };
+  h.onSleep = async () => { if (h.clock.now > 5_000_000 + 500) release?.(); };
+  const a = h.view(), b = h.view(); await h.settle();
+  const row = h.row(a);
+  a.login(row, h.cx); a.login(row, h.cx); b.login(row, h.cx);
+  await h.settle();
+  assert.equal(h.named("tab.new").length, 1, "one terminal for one machine");
+  // Another machine logs in on its own.
+  h.machines = [{ name: "m3-max", state: "needs_login" }, { name: "box", state: "needs_login" }];
+  a.check(h.cx); await h.settle();
+  h.onRun = (name, args) => { if (name === "tab.new") h.terms.push({ address: "t2", argv: args.argv, state: "live" }); };
+  b.login(h.row(a, "box"), h.cx); await h.settle();
+  assert.equal(h.named("tab.new").length, 2);
+  // A copy that closes mid-start (its task never settles) doesn't block the machine for good.
+  const c = loginHarness(); c.onRun = () => {}; c.onSleep = () => new Promise(() => {});
+  const stuck = c.view(); await c.settle();
+  stuck.login(c.row(stuck), c.cx);
+  const fresh = c.view();                   // another copy, same machine row
+  fresh.login(c.row(stuck), c.cx);
+  assert.equal(c.named("tab.new").length, 1, "claimed while the first is starting");
+  await stuck.close();
+  fresh.login(c.row(stuck), c.cx);
+  assert.equal(c.named("tab.new").length, 2, "released by close()");
+});
+
+test("machine login Mod: in Grid mode it leaves the Grid first and waits for it", async () => {
+  const tree = ML.addBlock(sidebarTree());
+  tree.children[1].children.push({ id: "tg-git-terminal-mode", type: "stack", active: "tg-grid", children: [] });
+  const h = loginHarness({ tree });
+  h.onRun = (name, args) => {
+    if (name === "terminal-grid.leave") h.leaveAt = h.clock.now + 300;
+    if (name === "tab.new") {
+      assert.equal(findNode(h.tree, "tg-git-terminal-mode").active, "main", "the tab opens after the Grid is gone");
+      h.terms.push({ address: "t1", argv: args.argv, state: "live" });
+    }
+  };
+  h.onSleep = () => { if (h.leaveAt && h.clock.now >= h.leaveAt) findNode(h.tree, "tg-git-terminal-mode").active = "main"; };
+  const view = h.view(); await h.settle();
+  view.login(h.row(view), h.cx); await h.settle();
+  assert.deepEqual(h.runs.map(([n]) => n).filter((n) => n !== "layout.resize"), ["terminal-grid.leave", "tab.new", "pane.focus"]);
+  // The Grid never leaves: no tab, an error instead.
+  const stuck = loginHarness({ tree: structuredClone(tree) });
+  findNode(stuck.tree, "tg-git-terminal-mode").active = "tg-grid";
+  const sv = stuck.view(); await stuck.settle();
+  sv.login(stuck.row(sv), stuck.cx); await stuck.settle();
+  assert.equal(stuck.named("tab.new").length, 0);
+  assert.ok(stuck.render(sv).includes("Grid didn't close"));
+});
+
+test("machine login Mod: checks every 15 s, every 3 s while logging in, one hc at a time; failures are unknown", async () => {
+  const h = loginHarness();
+  const view = h.view(); await h.settle();
+  assert.equal(h.hc, 1);
+  h.clock.now += 3_000; h.tick(); await h.settle();
+  assert.equal(h.hc, 1, "idle: not before 15 s");
+  h.clock.now += 12_000; h.tick(); await h.settle();
+  assert.equal(h.hc, 2, "expiry while idle is caught by the 15 s check");
+  view.login(h.row(view), h.cx); await h.settle();
+  h.render(view);
+  h.clock.now += 3_000; h.tick(); await h.settle();
+  assert.equal(h.hc, 3, "fast while a login runs");
+  // A check that never answers doesn't stack more, and stops blocking after 30 s.
+  h.plan.push("hang");
+  h.clock.now += 3_000; h.tick();
+  h.clock.now += 3_000; h.tick();
+  assert.equal(h.hc, 4);
+  h.tasks.length = 0;                       // the hung check never settles: don't wait for it
+  h.clock.now += 30_000; h.tick(); await h.settle();
+  assert.equal(h.hc, 5);
+  // The login terminal closes: checked at once. hc can't answer: unknown, not "connected".
+  h.terms = [];
+  h.plan.push("fail");
+  h.render(view); await h.settle();
+  assert.equal(h.hc, 6);
+  assert.ok(h.render(view).includes("Status unknown"));
+  // The fast window ends after two minutes without a login.
+  h.plan.length = 0;
+  h.clock.now += 200_000; h.tick(); await h.settle();
+  const before = h.hc;
+  h.clock.now += 3_000; h.tick(); await h.settle();
+  assert.equal(h.hc, before, "back to 15 s");
+});
+
+test("machine-login installs with all, adds its block once, survives update, and uninstalls cleanly", (t) => {
+  const { kit, write, read, exists } = fixture(t);
+  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  const layout = read(gitFile);
+  layout.children[0] = { id: "sidebar", type: "column", children: [{ id: "sidebar-lists", type: "column", children: [
+    { id: "spaces", type: "block", content: { mod: "spaces" } }, { id: "agents", type: "block", content: { mod: "agents" } }] }] };
+  write(gitFile, layout);
+  write("keys.json", { global: { "cmd-k": "app.help" } });
+  // An existing install of the other features first (the update path), then machine-login with update all.
+  kit.install(["usage-bar", "terminal-grid", "git-tools"]);
+  const before = { keys: read("keys.json"), backups: kit.manifest().backups.length };
+  kit.install(["usage-bar", "terminal-grid", "git-tools", "machine-login"]);
+  const blocks = () => JSON.stringify(read(gitFile)).split(`"${ML.BLOCK_ID}"`).length - 1;
+  assert.equal(blocks(), 1);
+  assert.ok(exists("mods/machine-login/main.js") && exists("mods/machine-login/login.js") && exists("mods/machine-login/mod.json"));
+  assert.deepEqual(read("keys.json"), before.keys);
+  assert.ok(kit.manifest().features["usage-bar"] && kit.manifest().features["terminal-grid"] && kit.manifest().features["git-tools"]);
+  const backups = kit.manifest().backups.length;
+  kit.backedUp = null;
+  kit.install(["usage-bar", "terminal-grid", "git-tools", "machine-login"]);
+  assert.equal(blocks(), 1, "a repeat update adds nothing");
+  assert.equal(kit.manifest().backups.length, backups, "and makes no backup");
+  assert.ok(backups > before.backups);
+  kit.backedUp = null;
+  kit.uninstall(["machine-login"]);
+  assert.equal(blocks(), 0);
+  assert.equal(exists("mods/machine-login/main.js"), false);
+  assert.ok(findNode(read(gitFile), "tg-git-terminal-mode"), "the Grid integration stays");
+  assert.ok(exists("mods/terminal-grid/main.js") && exists("mods/usage-bar/main.js"));
+  // A layout without a Spaces column: told, nothing added.
+  const plain = fixture(t);
+  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(plain.kit.source, "features", "machine-login"), { recursive: true });
+  const logs = []; plain.kit.log = (line) => logs.push(line);
+  plain.kit.install(["machine-login"]);
+  assert.deepEqual(plain.read(gitFile), original);
+  assert.ok(logs.some((line) => /machine-login/.test(line)), logs.join("\n"));
 });

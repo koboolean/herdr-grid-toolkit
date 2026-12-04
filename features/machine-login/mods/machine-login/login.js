@@ -1,0 +1,104 @@
+// Machine Login: the pure part (no Herdr imports), shared by the Mod, the installer and tests.
+//
+// Herdr 0.1.20 shows "needs a login: run hc machine login <name>" with Copy (sidebar, Settings >
+// Machines, toast) but nothing that runs it. This Mod runs it in a new terminal on this computer,
+// where the person types the password into hc itself: the Toolkit never sees, stores or passes it.
+
+/** The block the installer puts under Spaces in the git-tools sidebar. */
+export const BLOCK_ID = "toolkit-machine-login";
+export const MOD = "machine-login";
+/** hc's machine-name rule (as Herdr's own toast parses it). Anything else is never run. */
+export const MACHINE_NAME = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
+/** argv[3] of the wrapper ($0 of the script): how a login terminal is recognised in terminals(). */
+export const MARKER = "herdr-machine-login";
+export const ROW_HEIGHT = 28;
+
+// A fixed script: the machine name and the message arrive as $1 and $2, never inside the script, so
+// no name can become shell code. `trap : INT` (a handler, not ignore: hc still gets Ctrl+C) lets the
+// script outlive a cancelled hc. Success closes the terminal (and its pane); anything else keeps the
+// error on screen until Enter, then exits with hc's own code.
+export const SCRIPT = 'trap : INT; hc machine login "$1"; c=$?; [ "$c" -eq 0 ] && exit 0; '
+  + 'printf \'\\n%s (%s)\\n\' "$2" "$c"; read -r _; exit "$c"';
+
+/** The argv that logs in to `machine`, or null for a name hc would not have given. Windows has no
+ *  /bin/sh: hc runs directly, so its pane closes with it, failure message included. */
+export function loginArgv(machine, message, platform) {
+  if (typeof machine !== "string" || !MACHINE_NAME.test(machine)) return null;
+  return platform === "windows" ? ["hc", "machine", "login", machine]
+    : ["/bin/sh", "-c", SCRIPT, MARKER, machine, String(message)];
+}
+
+/** The machine a live terminal is logging in to, else null. */
+export function loginMachine(terminal) {
+  const argv = terminal?.argv;
+  if (!Array.isArray(argv) || terminal.state === "finished") return null;
+  if (argv[0] === "/bin/sh" && argv[2] === SCRIPT && argv[3] === MARKER) return argv[4] ?? null;
+  if (argv[0] === "hc" && argv[1] === "machine" && argv[2] === "login" && argv.length === 4) return argv[3];
+  return null;
+}
+
+/** `hc machine ls --json` output -> [{ name, state }] of the machines added here (temporary ones,
+ *  an agent's sandboxes, are left out as Herdr does). Null when it can't be read. */
+export function parseMachines(stdout) {
+  try {
+    const list = JSON.parse(stdout)?.machines;
+    if (!Array.isArray(list)) return null;
+    return list.filter((m) => typeof m?.name === "string" && !m.temporary).map((m) => ({ name: m.name, state: m.state ?? null }));
+  } catch { return null; }
+}
+
+/** The rows to show: a machine that needs a login ("required"), or one with a live login terminal
+ *  ("running"). `machines` is the last list read; while the latest check `failed`, its machines
+ *  that needed a login stay as "unknown" rather than being judged either way. */
+export function loginRows(machines, terminals, failed = false) {
+  const rows = new Map();
+  for (const m of machines ?? []) {
+    if (m.state === "needs_login") rows.set(m.name, { name: m.name, state: failed ? "unknown" : "required" });
+  }
+  for (const terminal of terminals ?? []) {
+    const name = loginMachine(terminal);
+    if (name && rows.get(name)?.state !== "running") rows.set(name, { name, state: "running", terminal: terminal.address });
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The address of the live terminal logging in to `machine`, else null. */
+export const loginTerminal = (terminals, machine) =>
+  (terminals ?? []).find((terminal) => loginMachine(terminal) === machine)?.address ?? null;
+
+/** Height of the block for `count` rows: 0 hides it (it stays a shown block, so its copy runs). */
+export const blockHeight = (count) => (count ? count * ROW_HEIGHT + 8 : 0);
+
+/** git-tools layout `tree` with the block under the Spaces list, or null when it has one already or
+ *  there is no Spaces list to put it under. */
+export function addBlock(tree) {
+  if (findParent(tree, (node) => node.content?.mod === MOD)) return null;
+  // Only a vertical list: a block beside Spaces in a row would take its width, not sit under it.
+  const parent = findParent(tree, (node) => node.content?.mod === "spaces");
+  if (parent?.type !== "column") return null;
+  const next = structuredClone(tree);
+  const list = findParent(next, (node) => node.content?.mod === "spaces");
+  const at = list.children.findIndex((node) => node.content?.mod === "spaces");
+  list.children.splice(at + 1, 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
+  return next;
+}
+
+/** `tree` without the installer's block, or null when it has none. */
+export function removeBlock(tree) {
+  if (!findParent(tree, isOurs)) return null;
+  const next = structuredClone(tree);
+  const list = findParent(next, isOurs);
+  list.children = list.children.filter((node) => !isOurs(node));
+  return next;
+}
+
+const isOurs = (node) => node.id === BLOCK_ID && node.content?.mod === MOD;
+
+function findParent(node, test) {
+  for (const child of node?.children ?? []) {
+    if (test(child)) return node;
+    const hit = findParent(child, test);
+    if (hit) return hit;
+  }
+  return null;
+}
