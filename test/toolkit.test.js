@@ -2114,6 +2114,50 @@ test("Grid (D23): entering keeps the Grid when the space changed before it with 
   assert.ok(findNode(grid.tree, "tg-grid-content"), "the Grid and its cells stay for next time");
 });
 
+test("Grid (D23): the Grid button and its toggle bring a saved Grid straight back, ask its size only the first time, and go back", async () => {
+  const two = assign(assign(setPreset(normalize(), "2x3"), 0, ref(1)), 4, ref(2));
+  const grid = gridHarness(two);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  const cells = () => JSON.stringify(findNode(grid.tree, "tg-grid"));
+  // Nothing saved yet: the rows-and-columns picker, nothing else.
+  grid.saved = false;
+  await bar.command("toggle", cx);
+  assert.equal(grid.active(), false);
+  assert.deepEqual(grid.overlays.map((o) => o.props.role), ["presets"], "the first time: choose the size");
+  // Saved: straight back, no picker; again: normal mode; and again, as often as pressed.
+  grid.saved = true;
+  await bar.command("toggle", cx);
+  assert.equal(grid.active(), true);
+  const shown = cells();
+  assert.ok(shown.includes('"terminal":"t1"') && shown.includes('"terminal":"t2"'), "its cells as they were");
+  for (const want of [false, true, false, true]) {
+    await bar.command("toggle", cx);
+    assert.equal(grid.active(), want);
+  }
+  assert.equal(cells(), shown, "rows, columns, cells and sizes the same each time");
+  assert.equal(grid.overlays.length, 1, "no picker once a Grid is saved");
+  // Left by picking another space (D9): the Grid stays saved and comes back as it was.
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
+  assert.equal(grid.active(), false);
+  await bar.command("toggle", cx);
+  assert.equal(grid.active(), true);
+  assert.equal(cells(), shown);
+  // The size stays reachable from inside the Grid: the toolbar's picker.
+  bar.command("sizes", cx);
+  assert.equal(grid.overlays.at(-1).props.role, "presets");
+  // The mode block's Grid button is that same toggle (no popup of its own); the toolbar's size button opens the picker.
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const normal = renderTexts(GRID, "bar", new Map());
+  normal.clicks["tg-grid-mode"](null, normal.cx);
+  assert.deepEqual(normal.runs, [["terminal-grid.toggle"]]);
+  const tools = renderTexts(GRID, "controls", new Map(), { integrated: false });
+  tools.clicks["tg-presets"](null, tools.cx);
+  assert.deepEqual(tools.runs, [["openOverlay", "presets"]]);
+});
+
 test("--force only lets a hand-edited Toolkit layout go: every other protection stays", (t) => {
   const { kit, write, read, exists } = fixture(t);
   fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });

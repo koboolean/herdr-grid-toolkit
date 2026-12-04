@@ -5,6 +5,7 @@ export default {
 
   "grid.title": "터미널 그리드",
   "grid.mode.normal": "일반 터미널",
+  "grid.mode.switch": "터미널 그리드: 저장된 Grid를 바로 표시합니다(처음에는 크기 선택). 다시 누르면 돌아갑니다",
   "grid.mode.grid": "터미널 그리드 · 행과 열 선택",
   "grid.size.choose": "그리드 크기",
   "grid.size.label": "{rows} × {cols}",

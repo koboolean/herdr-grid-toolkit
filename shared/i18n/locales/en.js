@@ -6,6 +6,7 @@ export default {
 
   "grid.title": "Terminal Grid",
   "grid.mode.normal": "Terminal",
+  "grid.mode.switch": "Terminal Grid: shows the saved Grid (its size is chosen the first time); again to go back",
   "grid.mode.grid": "Terminal Grid · choose rows and columns",
   "grid.size.choose": "Grid size",
   "grid.size.label": "{rows} × {cols}",

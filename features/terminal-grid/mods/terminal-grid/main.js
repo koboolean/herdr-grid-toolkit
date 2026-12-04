@@ -326,7 +326,7 @@ export default class TerminalGrid extends View {
   // ---- bar: commands -------------------------------------------------------------------
 
   command(command, cx) {
-    if (command === "toggle") return toggleMode(cx, this);
+    if (command === "toggle") return this.switchMode(cx);
     if (command === "enter") return toggleMode(cx, this, true);
     if (command === "leave") return toggleMode(cx, this, false);
     if (command === "even-cells") return this.evenCells(cx);
@@ -494,6 +494,15 @@ export default class TerminalGrid extends View {
     openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
   }
 
+  /** The Grid button, its shortcut and `terminal-grid.toggle` (D23): in Grid mode back to normal; a Grid
+   *  saved before (rows and columns, cells, sizes: Herdr shared state) comes back at once; with none
+   *  yet, the rows-and-columns picker opens. Sizes change later from the Grid toolbar's picker. */
+  async switchMode(cx) {
+    await writeSettled(cx);   // judged on the layout as it will be, not on one a write is still changing
+    if (onGrid()) return toggleMode(cx, this, false);
+    if (!integrated() || shared(STATE_KEY) != null) return toggleMode(cx, this, true);
+    this.openSizes();
+  }
 
   /** D19: the top row's width (window px) decides what the Toolkit's blocks there show (`topRoom`), so
    *  Herdr's tab bar or the Grid toolbar keeps the window buttons whole. Acts only when that changes:
@@ -615,7 +624,7 @@ export default class TerminalGrid extends View {
         .child(iconButton(t, "tg-normal-mode", "mods/workspace-chrome/terminal.svg",
           tx("grid.mode.normal"), () => { if (onGrid()) run("terminal-grid.leave"); }, !grid, 26))
         .child(iconButton(t, "tg-grid-mode", "grid",
-          tx("grid.mode.grid"), () => this.openSizes(), grid, 26));
+          tx("grid.mode.switch"), () => run("terminal-grid.toggle"), grid, 26));
     }
     const standalone = this.role === "bar";
     const state = load();
