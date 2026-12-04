@@ -2407,6 +2407,48 @@ test("machine login Mod: in a sidebar folded to a rail each machine is its butto
   assert.equal(h.named("tab.new").length, 1);
 });
 
+test("Usage Bar: a popup in its own module scope shows what the bar checked, and the bar what the popup checked (D13)", async () => {
+  // Seen on Windows: the details popup ran with neither the bar's module state nor its localStorage, so it
+  // said "Not checked yet" for services the bar had checked and showed a value the bar had long replaced.
+  // Here the popup is a second load of the Mod (its own `states`, its own storage); only shared state is common.
+  const a = await claudeAcross();
+  a.reply.codex = () => ({ status: "missing" });
+  a.clock.now += 6 * 60_000; await a.bar.tick(); await settled(); await settled();   // codex checked by the bar
+  const b = usageHarness();
+  b.sharedState = a.sharedState;
+  b.clock.now = a.clock.now;
+  b.store.set("koboolean-usage:v1:claude", JSON.stringify({ at: a.clock.now - 3 * 3600_000, windows: [{ usedPercent: 74, minutes: 10080, resetsAt: null }] }));
+  b.reply.claude = a.reply.claude; b.reply.codex = () => ({ status: "timeout" }); b.reply.gemini = a.reply.gemini;
+  const popup = b.copy({ role: "details" });
+  const shown = () => b.shown(popup);
+  const percents = () => shown().filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
+  assert.deepEqual(percents(), a.claude(), "the bar's values, not the popup's own old cache");
+  assert.deepEqual(a.claude(), ["40%", "60%"]);
+  assert.ok(shown().includes("Not installed"), "codex as the bar checked it");
+  assert.ok(!shown().includes("Not checked yet"), "nothing the bar checked is shown as unchecked");
+  assert.ok(!shown().some((text) => text.startsWith("74%")));
+
+  // The popup's refresh: newer values and a failed check reach the bar the same way.
+  a.local = { at: a.clock.now, five: 13, week: 61 };
+  b.clock.now += 5_000;
+  b.click(popup, "kb-usage-details-refresh"); await settled(); await settled();
+  assert.deepEqual(percents(), ["13%", "61%"]);
+  assert.deepEqual(a.claude(), ["13%", "61%"], "the bar shows what the popup's refresh brought in");
+  const barTexts = a.shown(a.bar);
+  assert.ok(barTexts.includes("Request timed out") && !barTexts.includes("Not installed"), "a failed check stays a failure in the bar, never Not installed");
+
+  // An older answer never replaces a newer published one.
+  const before = JSON.stringify(a.sharedState.get("koboolean-usage.states"));
+  const stale = usageHarness();
+  stale.sharedState = a.sharedState;
+  stale.clock.now = b.clock.now - 120_000;   // a copy whose answer is two minutes older
+  stale.reply.claude = () => ({ status: "ok", at: stale.clock.now - 60_000, account: "acct-a", windows: [{ usedPercent: 99, minutes: 300, resetsAt: null }] });
+  const old = stale.copy();
+  await old.tick(); await settled(); await settled();
+  assert.equal(JSON.stringify(a.sharedState.get("koboolean-usage.states")), before);
+  assert.deepEqual(percents(), ["13%", "61%"]);
+});
+
 test("Usage Bar: what the popup's refresh brings in redraws the bar too, so both show the same values (D12)", async () => {
   const u = await claudeAcross();
   const details = u.copy({ role: "details" });

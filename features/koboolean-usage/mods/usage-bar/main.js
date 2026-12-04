@@ -141,13 +141,43 @@ async function readMachine(name, account) {
 /** Reads the connected machines' caches: every REMOTE_EVERY, or at once when asked (refresh), but
  *  never more than one read per machine at a time and not more often than MANUAL_GAP. */
 function readRemote(cx, manual = false, owner = null) {
-  const account = states.get("claude")?.account;
+  const account = shownState({ id: "claude" })?.account;
   if (!account || (manual ? Date.now() - remoteAsked < MANUAL_GAP : Date.now() < remoteNext)) return;
   remoteAsked = Date.now();
   remoteNext = Date.now() + REMOTE_EVERY;
   const connected = machines().filter(m => m.name && m.layout === "ready").map(m => m.name);
   for (const name of remote.keys()) if (!connected.includes(name)) remote.delete(name);
-  for (const name of connected) cx.spawn(async cx => { await readMachine(name, account); redraw(cx, owner); });
+  for (const name of connected) cx.spawn(async cx => { await readMachine(name, account); publishRemote(); redraw(cx, owner); });
+}
+
+// D13: a copy can have its own module scope and localStorage. On Windows a details popup opened with
+// neither the bar's `states` nor its cache, so it said "Not checked yet" for services the bar had
+// checked, or showed a value the bar had long replaced. What a run or a remote read settles is
+// therefore also published in shared state, the one store every copy sees, and each copy shows the
+// later of its own and the published answer. Nothing runs more often for it, and an answer that
+// changes nothing shown is not written (a shared write redraws every Mod).
+const PUBLISHED = "koboolean-usage.states";
+const published = () => shared(PUBLISHED) ?? {};
+function publish(id, entry) {
+  const all = published();
+  if ((all[id]?.stamp ?? 0) > entry.stamp) return;   // an older answer never replaces a newer one
+  const { stamp: _new, attempted: _a, ...shown } = entry;
+  const { stamp: _old, attempted: _b, ...before } = all[id] ?? {};
+  if (all[id] && JSON.stringify(shown) === JSON.stringify(before)) return;
+  setShared(PUBLISHED, { ...all, [id]: entry });
+}
+let remoteStamp = 0;   // when this copy last published its own remote reads
+function publishRemote() {
+  remoteStamp = Date.now();
+  publish("remote", { stamp: remoteStamp, machines: Object.fromEntries([...remote].filter(([, entry]) => entry.usage).map(([name, entry]) => [name, entry.usage])) });
+}
+/** This copy's state of `service`, or the published one when that was answered later. */
+function shownState(service) {
+  const own = states.get(service.id);
+  const pub = published()[service.id];
+  if (!pub || (own?.checked ?? 0) >= pub.stamp) return own;
+  return { ...own, status: pub.status, success: pub.success, checked: pub.stamp, account: pub.account,
+    attempted: Math.max(own?.attempted ?? 0, pub.attempted ?? 0) };
 }
 
 // `cx.notify()` redraws only the copy that ran the work. The bar's own runs need nothing more (an open
@@ -163,10 +193,14 @@ function redraw(cx, owner) {
 function best(service, state) {
   const own = state?.success ? { ...state.success, machine: null } : null;
   if (service.id !== "claude") return own;
+  // This copy's reads, or the published ones when another copy read later (D13).
+  const pub = published().remote;
+  const reads = pub && pub.stamp > remoteStamp ? Object.entries(pub.machines ?? {})
+    : [...remote.entries()].map(([machine, entry]) => [machine, entry.usage]);
   // Only caches read for the account this computer is signed in to now.
-  return [...remote.entries()].reduce((pick, [machine, entry]) =>
-    entry.usage && state.account && entry.usage.account === state.account && entry.usage.at > (pick?.at ?? -Infinity)
-      ? { ...entry.usage, machine } : pick, own);
+  return reads.reduce((pick, [machine, usage]) =>
+    usage && state.account && usage.account === state.account && usage.at > (pick?.at ?? -Infinity)
+      ? { ...usage, machine } : pick, own);
 }
 
 async function collect(service, state, cx, owner, manual = false) {
@@ -204,6 +238,8 @@ async function collect(service, state, cx, owner, manual = false) {
       state.failures = failed ? state.failures + 1 : 0;
       state.next = Date.now() + service.interval * Math.min(8, 2 ** state.failures);
       state.running = null;
+      publish(service.id, { stamp: state.checked ?? Date.now(), status: state.status, success: state.success ?? null,
+        attempted: state.attempted, account: state.account ?? null });
     }
     redraw(cx, owner);
   }
@@ -220,7 +256,7 @@ function usageColor(t, used) {
 }
 
 function view(service) {
-  const state = states.get(service.id);
+  const state = shownState(service);
   const now = Date.now();
   const usage = best(service, state);
   const windows = usage?.windows.filter(quota => !quota.resetsAt || quota.resetsAt * 1000 > now) ?? [];
