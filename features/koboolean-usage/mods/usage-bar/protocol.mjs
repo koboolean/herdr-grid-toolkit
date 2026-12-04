@@ -1,3 +1,13 @@
+import { createHash } from "node:crypto";
+
+/** A one-way key for the Claude account `claude auth status` reports (orgId and email): another
+ *  computer can tell the same account apart without either value leaving this one. Null when the
+ *  status doesn't name both. */
+export function accountKey(auth) {
+  if (typeof auth?.orgId !== "string" || !auth.orgId || typeof auth?.email !== "string" || !auth.email) return null;
+  return createHash("sha256").update(`${auth.orgId}\n${auth.email.toLowerCase()}`).digest("hex").slice(0, 32);
+}
+
 export function quota(usedPercent, minutes, resetsAt) {
   if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100 ||
       !Number.isSafeInteger(minutes) || minutes <= 0) return null;

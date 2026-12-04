@@ -225,19 +225,25 @@ test("applyIntegratedGrid returns null instead of throwing when the grid node is
 
 function usageHarness({ installer = "cd '/repo' && ./install.sh" } = {}) {
   const clock = { now: 2_000_000 };
-  const harness = { calls: [], commands: [], missing: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [] };
+  const harness = { calls: [], commands: [], missing: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [],
+    machines: [], files: {}, reads: [], reply: {} };
   const store = new Map();
   harness.texts = [];
   const element = new Proxy({}, { get: (_t, name) => (...args) => {
     if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]);
     return element;
   } });
+  harness.tips = [];
   // What a render of this copy shows as plain text.
-  harness.shown = (view) => { harness.texts = []; view.render(view.cx); return harness.texts; };
+  harness.shown = (view) => { harness.texts = []; harness.tips = []; view.render(view.cx); return harness.texts; };
   harness.handlers = {};
   const button = id => {
     const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; }
-      : (...args) => { if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]); return el; } });
+      : (...args) => {
+        if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]);
+        if (name === "tooltip") harness.tips.push(args[0]);
+        return el;
+      } });
     return el;
   };
   // A real click path: render the copy, then call the handler its button registered.
@@ -251,12 +257,21 @@ function usageHarness({ installer = "cd '/repo' && ./install.sh" } = {}) {
     shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
     openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
     checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node", INSTALLER: installer,
+    machines: () => harness.machines,
+    // A connected machine's file, as Herdr's remote read gives it: text, null when absent, or a rejection.
+    readTextFile: (file, { on }) => {
+      harness.reads.push(`${on}:${file}`);
+      const value = harness.files[on]?.[file];
+      if (typeof value === "function") return value();
+      return value instanceof Error ? Promise.reject(value) : Promise.resolve(value ?? null);
+    },
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     exec: (command, args) => {
       harness.commands.push(command);
       if (harness.missing.includes(command)) return Promise.reject(new Error("No such file or directory"));
       harness.calls.push(args[1]);
       if (harness.hang > 0) { harness.hang--; return stranded(); }
+      if (harness.reply[args[1]]) return Promise.resolve({ code: 0, stdout: JSON.stringify(harness.reply[args[1]]()) });
       const step = harness.plan.shift();
       if (typeof step === "function") return step(args[1]);
       return Promise.resolve({ code: 0, stdout: '{"status":"unsupported"}' });
@@ -1797,4 +1812,142 @@ test("machine login Mod: a late answer never overrides a newer check; unanswered
   g.answer([{ name: "box", state: "needs_login" }]); await flush();
   await flush();
   assert.deepEqual(h.render(fresh).filter((text) => ["m3-max", "box"].includes(text)), ["m3-max"]);
+});
+
+// ---- Claude Code usage from other computers (D8) -------------------------------------------------
+
+const DIR = ".config/herdr-app/mods/usage-bar";
+async function claudeAcross({ account = "acct-a" } = {}) {
+  const usage = usageHarness();
+  const minute = 60_000;
+  usage.local = { at: usage.clock.now - minute, five: 40, week: 60 };
+  usage.reply.claude = () => usage.local === null ? { status: "waiting", ...(account && { account }) }
+    : { status: "ok", at: usage.local.at, ...(account && { account }),
+      windows: [{ usedPercent: usage.local.five, minutes: 300, resetsAt: null }, { usedPercent: usage.local.week, minutes: 10080, resetsAt: null }] };
+  usage.reply.codex = usage.reply.gemini = () => ({ status: "unsupported" });
+  usage.machines = [{ name: null, layout: "ready" }, { name: "m3-max", layout: "ready" }];
+  usage.remote = (machine, { at, five, week = 70, who = account, dir = DIR }) => {
+    usage.files[machine] = {
+      [`${dir}/.claude-account.json`]: JSON.stringify({ account: who }),
+      [`${dir}/.claude-quota.json`]: JSON.stringify({ at, windows: [{ usedPercent: five, minutes: 300, resetsAt: null }, { usedPercent: week, minutes: 10080, resetsAt: null }] }),
+    };
+  };
+  usage.bar = usage.copy();
+  // One automatic round a minute later: the collector and the remote reads, all settled.
+  usage.round = async () => { usage.clock.now += minute; await usage.bar.tick(); await settled(); await settled(); };
+  usage.claude = () => usage.shown(usage.bar).filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
+  usage.tip = () => { usage.shown(usage.bar); return usage.tips.find((tip) => tip?.startsWith("Claude Code")) ?? ""; };
+  // The account comes with the first local answer; remote reads start from the next round.
+  await usage.round();
+  return usage;
+}
+
+test("Claude usage: the newest cache of the same account wins, from this computer or a connected one", async () => {
+  const u = await claudeAcross();
+  await u.round();
+  assert.deepEqual(u.claude(), ["40%", "60%"], "this computer only");
+  assert.doesNotMatch(u.tip(), / from /);
+  u.remote("m3-max", { at: u.clock.now - 1_000, five: 55 });          // Claude Code runs over there
+  await u.round();
+  assert.deepEqual(u.claude(), ["55%", "70%"], "the newer remote cache, whole");
+  assert.match(u.tip(), /Received .* from m3-max/);
+  u.remote("m3-max", { at: u.clock.now, five: 75 });
+  await u.round();
+  assert.deepEqual(u.claude(), ["75%", "70%"], "follows it without a reload");
+  u.remote("m3-max", { at: u.clock.now, five: 3, week: 1 });           // the window reset: lower is newer
+  await u.round();
+  assert.deepEqual(u.claude(), ["3%", "1%"], "newest, never the highest");
+  u.local = { at: u.clock.now + 30_000 - 60_000, five: 12, week: 2 };   // this computer is newer again
+  await u.round();
+  assert.deepEqual(u.claude(), ["12%", "2%"]);
+  assert.doesNotMatch(u.tip(), / from /);
+});
+
+test("Claude usage: other accounts, bad files, unreachable or disconnected machines are never used", async () => {
+  const u = await claudeAcross();
+  u.machines.push({ name: "other", layout: "ready" }, { name: "away", layout: "unavailable" }, { name: "broken", layout: "ready" },
+    { name: "future", layout: "ready" }, { name: "gone", layout: "ready" }, { name: "win", layout: "ready" });
+  u.remote("other", { at: u.clock.now + 50_000, five: 99, who: "acct-b" });
+  u.remote("away", { at: u.clock.now + 50_000, five: 98 });
+  u.files.broken = { [`${DIR}/.claude-account.json`]: JSON.stringify({ account: "acct-a" }), [`${DIR}/.claude-quota.json`]: "{ not json" };
+  u.remote("future", { at: u.clock.now + 3_600_000, five: 97 });       // a clock far ahead
+  u.files.gone = { [`${DIR}/.claude-account.json`]: new Error("machine unreachable") };
+  await u.round();
+  assert.deepEqual(u.claude(), ["40%", "60%"], "only this computer's own");
+  assert.equal(u.reads.some((r) => r.startsWith("away:")), false, "a machine that isn't connected is not read");
+  // A Windows machine keeps the Toolkit under AppData\Roaming: found there.
+  u.remote("win", { at: u.clock.now + 30_000, five: 44, dir: "AppData/Roaming/herdr-app/mods/usage-bar" });
+  await u.round();
+  assert.deepEqual(u.claude(), ["44%", "70%"]);
+  assert.match(u.tip(), /from win/);
+  // Without an account from this computer's own `claude auth status`, nothing remote is read at all.
+  const blind = await claudeAcross({ account: null });
+  blind.remote("m3-max", { at: blind.clock.now + 30_000, five: 90 });
+  await blind.round(); await blind.round();
+  assert.equal(blind.reads.length, 0);
+  assert.deepEqual(blind.claude(), ["40%", "60%"]);
+});
+
+test("Claude usage: one read per machine, late answers never win, a hung machine never blocks the bar", async () => {
+  const u = await claudeAcross();
+  let first;
+  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { first = resolve; }) };
+  const reads = () => u.reads.filter((r) => r.startsWith("m3-max:")).length;
+  await u.round();                                                      // read 1 hangs
+  u.local = { at: u.clock.now, five: 41, week: 60 };
+  await u.round();
+  assert.equal(reads(), 1, "still waiting (60 s): no second read");
+  assert.deepEqual(u.claude(), ["41%", "60%"], "this computer keeps updating meanwhile");
+  u.remote("m3-max", { at: u.clock.now + 60_000, five: 80 });
+  await u.round();                                                      // read 1 is 120 s old: read 2
+  assert.equal(reads(), 3, "a second read (its two files)");
+  assert.deepEqual(u.claude(), ["80%", "70%"], "the newer read decides");
+  u.files["m3-max"][`${DIR}/.claude-quota.json`] = JSON.stringify({ at: u.clock.now - 600_000,
+    windows: [{ usedPercent: 20, minutes: 300, resetsAt: null }] });
+  first(JSON.stringify({ account: "acct-a" }));                         // read 1 answers late
+  await settled(); await settled();
+  assert.deepEqual(u.claude(), ["80%", "70%"], "and its late answer is dropped");
+  // Never more than two unanswered reads to one machine.
+  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise(() => {}) };
+  const before = reads();
+  for (let i = 0; i < 8; i++) await u.round();
+  assert.equal(reads() - before, 2, "two hung reads, then none until one answers");
+});
+
+test("Claude usage: old values say so plainly, in the bar and the tooltip, with their source", async () => {
+  const u = await claudeAcross();
+  u.remote("m3-max", { at: u.clock.now, five: 66 });
+  await u.round();
+  assert.deepEqual(u.claude(), ["66%", "70%"]);
+  u.clock.now += 20 * 60_000;                                           // nothing new for 20 minutes
+  u.local = { at: u.clock.now - 3_600_000, five: 40, week: 60 };
+  await u.round();
+  assert.deepEqual(u.claude(), ["66%*", "70%*"]);
+  assert.match(u.tip(), /Received .* from m3-max\nStale data \(received 2\d minutes ago\)/);
+});
+
+test("collector: the account is kept only as a one-way key, next to the cache, rewritten only when it changes", async (t) => {
+  const { accountKey } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-123", email: "Person@Example.com" };
+  const bin = c.env.PATH.split(path.delimiter)[0];
+  if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
+  else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
+  c.run(["claude-statusline"], payload(40, 60));
+  const out = JSON.parse(c.run(["claude"]).stdout);
+  const key = accountKey(auth);
+  assert.match(key, /^[0-9a-f]{32}$/);
+  assert.equal(key, accountKey({ ...auth, email: "person@example.com" }), "the same account however the email is cased");
+  assert.notEqual(key, accountKey({ ...auth, orgId: "org-456" }));
+  assert.equal(accountKey({ loggedIn: true }), null);
+  assert.deepEqual(Object.keys(out).sort(), ["account", "at", "status", "windows"]);
+  assert.equal(out.account, key);
+  const file = path.join(c.home, "mods", "usage-bar", ".claude-account.json");
+  const text = fs.readFileSync(file, "utf8");
+  assert.deepEqual(JSON.parse(text), { account: key });
+  assert.equal(/example|org-123/i.test(text), false, "neither the email nor the org id is written");
+  const mtime = fs.statSync(file).mtimeMs;
+  c.run(["claude"]);
+  assert.equal(fs.statSync(file).mtimeMs, mtime, "unchanged: not rewritten");
 });

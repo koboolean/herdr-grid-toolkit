@@ -5,14 +5,17 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { claudeWindows, codexWindows, onWindowsPath, quota, statusLineKind, windowsShell } from "./protocol.mjs";
+import { accountKey, claudeWindows, codexWindows, onWindowsPath, quota, statusLineKind, windowsShell } from "./protocol.mjs";
 
 const claudeCache = join(dirname(process.argv[1]), ".claude-quota.json");
+// Which Claude account this computer's cache belongs to, as `accountKey` (a hash, never the values):
+// the Usage Bar on another computer reads both files and uses the cache only for its own account.
+const claudeAccount = join(dirname(process.argv[1]), ".claude-account.json");
 // <HERDR_HOME>/mods/usage-bar/collect.mjs -> <HERDR_HOME>/herdr-koboolean-toolkit/claude-statusline.json:
 // the person's own statusLine the Toolkit wraps (written by the installer, never by this script).
 const wrapFile = join(dirname(process.argv[1]), "..", "..", "herdr-koboolean-toolkit", "claude-statusline.json");
 const claudeSettings = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json");
-// The wire format main.js reads: { status, windows?, at? }. Child output never goes on it.
+// The wire format main.js reads: { status, windows?, at?, account? }. Child output never goes on it.
 const result = (status, extra = {}) => ({ status, ...extra });
 
 function launch(command, args) {
@@ -65,6 +68,10 @@ async function claude() {
   if (auth.loggedIn === false) return result("auth");
   if (auth.loggedIn !== true) return result("error");
   if (auth.authMethod !== "claude.ai") return result("unsupported");
+  const account = accountKey(auth);
+  if (account) await saveAccount(account).catch(() => {});
+  // From here every answer names the account, so the Usage Bar knows which remote caches are its own.
+  const result = (status, extra = {}) => ({ status, ...extra, ...(account && { account }) });
   let settings = {};
   try { settings = JSON.parse(await readFile(claudeSettings(), "utf8")); } catch (error) { if (error.code !== "ENOENT") return result("error"); }
   // Without the Toolkit statusLine nothing ever reports the limits: say so instead of "no data".
@@ -77,6 +84,16 @@ async function claude() {
     // `at` is when Claude Code last handed the limits over, not when this read ran.
     return windows.length ? result("ok", { windows, at: cache.at }) : result("waiting");
   } catch { return result("waiting"); }
+}
+
+/** Records the account key next to the cache, written only when it changes. */
+async function saveAccount(account) {
+  try { if (JSON.parse(await readFile(claudeAccount, "utf8"))?.account === account) return; } catch { /* first time */ }
+  const temporary = claudeAccount + "." + randomUUID();
+  try {
+    await writeFile(temporary, JSON.stringify({ account }), { mode: 0o600, flag: "wx" });
+    await rename(temporary, claudeAccount);
+  } finally { await rm(temporary, { force: true }); }
 }
 
 function codex() {

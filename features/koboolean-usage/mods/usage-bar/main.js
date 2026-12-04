@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, openOverlay, props, setShared, shared, theme, window as appWindow } from "herdr";
+import { appHome, checking, closeOverlay, exec, machines, openOverlay, props, readTextFile, setShared, shared, theme, window as appWindow } from "herdr";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 import { INSTALLER, NODE } from "./runtime.js";
 
@@ -85,6 +85,73 @@ async function runCollector(id) {
   return { failed: "runtime" };
 }
 
+// ---- Claude Code on other computers ------------------------------------------------------------
+// Claude Code hands its limits only to the statusLine of a session on the same computer, while the
+// limits belong to the account: a computer where Claude Code isn't running would keep its last
+// value. So the bar also reads the cache of each connected Herdr machine (its home-relative Toolkit
+// folder, read with Herdr's own remote file read) and shows the newest one of the same account.
+// Whole caches only: windows from different computers are never mixed.
+const REMOTE_DIRS = [".config/herdr-app/mods/usage-bar", "AppData/Roaming/herdr-app/mods/usage-bar"];
+const REMOTE_EVERY = 60_000;   // with Claude Code's own 60 s
+const REMOTE_STALE = 90_000;   // a read unanswered past the next round no longer blocks a new one
+const REMOTE_PENDING = 2;      // readTextFile can't be cancelled: never more unanswered reads per machine
+const remote = new Map();      // machine -> { usage, generation, reading, pending }
+let remoteNext = 0;
+
+/** A remote cache the bar may show: the same account, a time not in the future, valid windows still
+ *  running. Null otherwise (missing, another account, unreadable). */
+function remoteUsage(accountText, cacheText, account, now) {
+  try {
+    if (!account || JSON.parse(accountText)?.account !== account) return null;
+    const cache = JSON.parse(cacheText);
+    if (!Number.isSafeInteger(cache?.at) || cache.at > now + 60_000 || !Array.isArray(cache.windows)) return null;
+    const windows = cache.windows.filter(w => Number.isFinite(w?.usedPercent) && w.usedPercent >= 0 && w.usedPercent <= 100
+      && Number.isSafeInteger(w?.minutes) && w.minutes > 0 && (!w.resetsAt || w.resetsAt * 1000 > now))
+      .map(w => ({ usedPercent: w.usedPercent, minutes: w.minutes, resetsAt: Number.isSafeInteger(w.resetsAt) ? w.resetsAt : null }));
+    return windows.length ? { at: cache.at, windows } : null;
+  } catch { return null; }
+}
+
+async function readMachine(name, account) {
+  const entry = remote.get(name) ?? { pending: 0, generation: 0 };
+  remote.set(name, entry);
+  if (entry.reading && Date.now() - entry.reading < REMOTE_STALE) return;   // one read per machine
+  if (entry.pending >= REMOTE_PENDING) return;
+  const generation = ++entry.generation;
+  entry.reading = Date.now();
+  entry.pending++;
+  let usage = null;
+  try {
+    for (const dir of REMOTE_DIRS) {
+      const who = await readTextFile(`${dir}/.claude-account.json`, { on: name });
+      if (who === null) continue;
+      usage = remoteUsage(who, await readTextFile(`${dir}/.claude-quota.json`, { on: name }), account, Date.now());
+      break;
+    }
+  } catch { usage = null; }   // gone or unreachable: nothing from it
+  entry.pending--;
+  if (generation !== entry.generation) return;   // a newer read decides
+  entry.reading = 0;
+  entry.usage = usage;
+}
+
+function readRemote(cx) {
+  const account = states.get("claude")?.account;
+  if (!account || Date.now() < remoteNext) return;
+  remoteNext = Date.now() + REMOTE_EVERY;
+  const connected = machines().filter(m => m.name && m.layout === "ready").map(m => m.name);
+  for (const name of remote.keys()) if (!connected.includes(name)) remote.delete(name);
+  for (const name of connected) cx.spawn(async cx => { await readMachine(name, account); cx.notify(); });
+}
+
+/** The values to show: this computer's, or a connected machine's when its cache is newer. */
+function best(service, state) {
+  const own = state?.success ? { ...state.success, machine: null } : null;
+  if (service.id !== "claude") return own;
+  return [...remote.entries()].reduce((pick, [machine, entry]) =>
+    entry.usage && entry.usage.at > (pick?.at ?? -Infinity) ? { ...entry.usage, machine } : pick, own);
+}
+
 async function collect(service, state, cx, owner, manual = false) {
   if (busy(state)) return;
   if (manual ? Date.now() - (state.attempted ?? 0) < MANUAL_GAP : Date.now() < state.next) return;
@@ -100,6 +167,7 @@ async function collect(service, state, cx, owner, manual = false) {
     const data = JSON.parse(command.stdout);
     state.status = data.status;
     state.checked = Date.now();
+    if (data.account) state.account = data.account;
     if (data.status === "ok" && data.windows?.length) {
       state.success = { at: data.at, windows: data.windows };
       writeJson(service.id, state.success);
@@ -123,6 +191,7 @@ async function collect(service, state, cx, owner, manual = false) {
 function refresh(cx, owner, manual) {
   if (!manual && (!appWindow()?.visible || collapsed())) return;
   for (const service of shown()) cx.spawn(cx => collect(service, states.get(service.id), cx, owner, manual));
+  if (shown().some(service => service.id === "claude")) readRemote(cx);
 }
 
 function usageColor(t, used) {
@@ -132,13 +201,25 @@ function usageColor(t, used) {
 function view(service) {
   const state = states.get(service.id);
   const now = Date.now();
-  const windows = state?.success?.windows.filter(quota => !quota.resetsAt || quota.resetsAt * 1000 > now) ?? [];
-  const stale = windows.length > 0 && (state.status !== "ok" || now - state.success.at > (service.staleAfter ?? service.interval * 2));
-  return { state, windows, stale, running: Boolean(state && busy(state)) };
+  const usage = best(service, state);
+  const windows = usage?.windows.filter(quota => !quota.resetsAt || quota.resetsAt * 1000 > now) ?? [];
+  const stale = windows.length > 0 && ((!usage.machine && state.status !== "ok") || now - usage.at > (service.staleAfter ?? service.interval * 2));
+  return { state, usage, windows, stale, running: Boolean(state && busy(state)) };
+}
+
+/** "Last received …" (and from which machine), "Stale: received … ago" when it is old. */
+function received(service, usage, stale) {
+  if (!usage) return null;
+  const time = fmt.dateTime(usage.at);
+  return [
+    usage.machine ? tx("usage.receivedFrom", { time, machine: usage.machine })
+      : tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time }),
+    stale && tx("usage.status.staleSince", { age: fmt.relative(usage.at, Date.now()) }),
+  ].filter(Boolean).join("\n");
 }
 
 function tooltip(service) {
-  const { state, windows, stale, running } = view(service);
+  const { state, usage, windows, stale, running } = view(service);
   return [
     service.name, detail(service),
     ...windows.map(quota => quota.resetsAt
@@ -146,8 +227,7 @@ function tooltip(service) {
       : tx("usage.window.lineNoReset", { window: fmt.window(quota.minutes), percent: fmt.percent(quota.usedPercent) })),
     running ? tx("usage.refresh.running") : tx("usage.status.line", { status: statusText(state?.status) }),
     reason(service, state?.status),
-    stale && tx("usage.status.stale"),
-    state?.success && tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time: fmt.dateTime(state.success.at) }),
+    received(service, usage, stale),
     state?.attempted && tx(service.cacheOnly ? "usage.lastCheckedReread" : "usage.lastChecked", { time: fmt.time(state.attempted, { seconds: true }) }),
     tx("usage.openDetails"),
   ].filter(Boolean).join("\n");
@@ -226,7 +306,7 @@ export default class KobooleanUsage extends View {
       if (index) chip.child(div().flex_none().text_color(t.dim).child("·"));
       chip.when(density < 3, el => el.child(div().flex_none().text_color(t.dim).child(fmt.window(quota.minutes))))
         .when(density < 2, el => el.child(meter(t, quota.usedPercent)))
-        .child(div().flex_none().text_color(stale ? t.muted : t.foreground).child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`));
+        .child(div().flex_none().text_color(stale ? t.blocked ?? t.muted : t.foreground).child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`));
       if (countdowns() && density < 1 && quota.resetsAt) chip.child(div().flex_none().text_color(t.dim).child(`(${remaining(quota.resetsAt)})`));
     });
     return chip;
@@ -236,7 +316,7 @@ export default class KobooleanUsage extends View {
     const t = theme();
     const folded = collapsed();
     const running = shown().some(service => view(service).running);
-    const lastSuccess = Math.max(0, ...shown().map(service => view(service).state?.success?.at ?? 0));
+    const lastSuccess = Math.max(0, ...shown().map(service => view(service).usage?.at ?? 0));
     const toggle = icon(t, "kb-usage-toggle", `mods/workspace-chrome/${folded ? "chevron-right" : "chevron-left"}.svg`,
       tx(folded ? "usage.expand" : "usage.collapse"),
       cx => { setSetting("collapsed", !folded); if (folded) refresh(cx, this, false); cx.notify(); });
@@ -270,7 +350,7 @@ export default class KobooleanUsage extends View {
             tx("usage.refresh.shown"), cx => refresh(cx, this, true), { spin: shown().some(s => view(s).running) }))
           .child(icon(t, "kb-usage-details-close", "mods/workspace-chrome/x.svg", tx("common.close"), () => closeOverlay(props().overlay)))));
     for (const service of services) {
-      const { state, windows, stale, running } = view(service);
+      const { state, usage, windows, stale, running } = view(service);
       const on = !hidden.includes(service.id);
       const block = v_flex().gap(5).pb(8).border_b(1).border_color(t.border)
         .child(h_flex().items_center().gap(8)
@@ -292,7 +372,7 @@ export default class KobooleanUsage extends View {
         block.child(h_flex().items_center().gap(8)
           .child(div().w(36).flex_none().text_color(t.muted).child(fmt.window(quota.minutes)))
           .child(meter(t, quota.usedPercent, 150))
-          .child(div().w(40).flex_none().child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`))
+          .child(div().w(40).flex_none().text_color(stale ? t.blocked ?? t.foreground : t.foreground).child(`${fmt.percent(quota.usedPercent)}${stale ? "*" : ""}`))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
             .child(quota.resetsAt ? tx("usage.resetsIn", { remaining: remaining(quota.resetsAt) }) : tx("usage.noReset"))));
       }
@@ -317,10 +397,9 @@ export default class KobooleanUsage extends View {
             .child(tx(copied ? "usage.copied" : "usage.copy"))));
       }
       block.child(div().text_size(10.5).text_color(t.dim).child([
-        state?.success ? tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time: fmt.dateTime(state.success.at) })
+        usage ? received(service, usage, stale).replace("\n", " · ")
           : tx(service.cacheOnly ? "usage.nothingReceived" : "usage.noSuccess"),
         state?.attempted && tx(service.cacheOnly ? "usage.lastCheckedReread" : "usage.lastChecked", { time: fmt.time(state.attempted, { seconds: true }) }),
-        stale && tx("usage.status.stale"),
       ].filter(Boolean).join(" · ")));
       body.child(block);
     }
