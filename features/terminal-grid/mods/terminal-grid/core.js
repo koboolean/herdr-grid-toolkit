@@ -167,6 +167,17 @@ export function closeCell(state, slot) {
   return next;
 }
 
+/** D24: every cell's terminal unassigned (shown or not: a slot the Grid grows back into comes back
+ *  empty too). Rows and columns, removed cells, sizes and fonts stay; terminals keep running. */
+export function clearCells(state) {
+  const next = normalize(state);
+  next.cells = next.cells.map(() => null);
+  next.zoom = null;
+  return next;
+}
+
+export const hasAssigned = (state) => normalize(state).cells.some(Boolean);
+
 export function toggleZoom(state, slot) {
   const next = normalize(state);
   const { count } = dims(next.preset);

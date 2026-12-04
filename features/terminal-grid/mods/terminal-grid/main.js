@@ -8,6 +8,7 @@
 //   picker       a popup listing every shell of every space and tab, grouped by space.
 //   presets      the rows-and-columns popup (and the language choice).
 //   cell-actions a narrow header's menu.  measure  reports the grid's size for the font.
+//   clear-cells  the Grid toolbar eraser's question before Clear All Cells (D24).
 //
 // The grid only *views* shells: a cell is Herdr's own terminal block ({ "terminal": address })
 // attached to a terminal that stays in its space, tab and pane. Nothing here starts, moves,
@@ -22,7 +23,7 @@ import {
 } from "herdr";
 import {
   BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
+  closeCell, clearCells, hasAssigned, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
@@ -330,6 +331,7 @@ export default class TerminalGrid extends View {
     if (command === "enter") return toggleMode(cx, this, true);
     if (command === "leave") return toggleMode(cx, this, false);
     if (command === "even-cells") return this.evenCells(cx);
+    if (command === "clear-cells") { save(clearCells(load())); return; }   // scripting; the popup asks first
     if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7), cx);
     if (command === "sizes") { if (integrated() || onGrid()) this.openSizes(); return; }
     if (command === "safe-tab-close" || command === "safe-pane-close") {
@@ -490,6 +492,34 @@ export default class TerminalGrid extends View {
       .child(languageRow(t));
   }
 
+  /** D24: Clear All Cells, from the Grid toolbar's eraser: asks once more before anything changes.
+   *  Clear unassigns every cell (`clearCells`); the Grid's shape stays, terminals keep running. */
+  clearConfirm() {
+    const t = theme();
+    const button = (id, label, onClick, strong = false) => Button.new(id).h(22).px(8).rounded(4).flex_none()
+      .flex().items_center().text_size(11.5).cursor_pointer()
+      .bg(strong ? t.selected : "#00000000").text_color(strong ? t.foreground : t.muted)
+      .hover((s) => s.bg(t.hover)).accessibility_label(label)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(label);
+    // Question and note wrap (Korean takes two lines at this width); the buttons keep their own row.
+    return v_flex().w_full().h_full().p(9).gap(4).justify_center().bg(t.popover ?? t.chrome)
+      .child(div().w_full().text_size(12).text_color(t.foreground).child(tx("grid.clear.ask")))
+      .child(div().w_full().text_size(11).text_color(t.dim).child(tx("grid.clear.keeps")))
+      .child(h_flex().gap(5).pt(2).items_center().justify_end()
+        .child(button("tg-clear-cancel", tx("grid.clear.cancel"), () => closeOverlay(props().overlay)))
+        .child(button("tg-clear-confirm", tx("grid.clear.confirm"), () => {
+          save(clearCells(load()));
+          closeOverlay(props().overlay);
+        }, true)));
+  }
+
+  openClear() {
+    if (!hasAssigned(load())) return;
+    openOverlay({ mod: MOD, kind: "popup", width: 250, height: 104, props: { role: "clear-cells" } });
+  }
+
   openSizes() {
     openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
   }
@@ -610,7 +640,10 @@ export default class TerminalGrid extends View {
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
     if (!onGrid() || before === undefined || !seenOnGrid || !now.pane) return;
-    if (before === selection && !(cell && shells().some((shell) => shell.address === cell))) return;
+    // D24: a cell the Grid itself emptied (Clear, ×) loses its block, and Herdr moves the keyboard to a
+    // pane: that is no pick. D9-1 counts only while the cell still shows that terminal.
+    const shown = cell && load().cells.some((ref) => ref?.address === cell);
+    if (before === selection && !(shown && shells().some((shell) => shell.address === cell))) return;
     cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
   }
 
@@ -663,6 +696,9 @@ export default class TerminalGrid extends View {
       .when(state.removed.length > 0, el => el.child(iconButton(t, "tg-restore-cell", "plus",
         tx("grid.cell.add"), () => save(restoreCell(load())))))
       .child(iconButton(t, "tg-even-cells", "grid", tx("grid.cell.even"), () => run("terminal-grid.even-cells")))
+      // D24: next to the other cell tools; nothing to clear, nothing to press.
+      .child(iconButton(t, "tg-clear-cells", "eraser", tx(hasAssigned(state) ? "grid.clear.all" : "grid.clear.none"), () => this.openClear())
+        .disabled(!hasAssigned(state)).when(!hasAssigned(state), (el) => el.opacity(0.4)))
       )
       .child(h_flex().id("tg-bar-fixed").flex_none().items_center().gap(3)
         .when(!standalone, el => el.children(this.panelButtons(t)))
@@ -942,6 +978,7 @@ export default class TerminalGrid extends View {
       // The width meter sits right under the grid content: its top is the grid's lower edge.
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
     if (this.role === "presets") return this.presets();
+    if (this.role === "clear-cells") return this.clearConfirm();
     if (this.role === "cell-actions") return this.cellMenu();
     if (this.role === "header") return this.header();
     if (this.role === "empty") return this.empty();

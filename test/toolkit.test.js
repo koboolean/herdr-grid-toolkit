@@ -119,7 +119,7 @@ function gridHarness(initial) {
     View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
-    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? state : null) : null,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
     setShared: (key, value) => { if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address); },
     notify: notice => harness.notices.push(notice), run: () => {},
@@ -417,7 +417,7 @@ function renderTexts(file, role, sharedState, extra = {}) {
     View: class {}, Button: { new: make }, div: () => element, svg: () => element, image: () => element, h_flex: () => element, v_flex: () => element,
     Input: { new: () => element }, InputState: { new: () => ({ on() {}, focus() {}, value: () => "" }) },
     props: () => ({ role, cell: 0, integrated: true, ...extra }), theme: () => ({}), checking: () => true,
-    shared: (key) => key === gridCore.STATE_KEY ? state : key === "layout" ? gridIntegration.GIT_LAYOUT : sharedState.get(key),
+    shared: (key) => key === gridCore.STATE_KEY ? (sharedState.get(key) ?? state) : key === "layout" ? gridIntegration.GIT_LAYOUT : sharedState.get(key),
     setShared: (key, value) => { writes.push(key); sharedState.set(key, value); },
     layout: () => setIntegratedMode(installGrid(original), state, true), spaces: () => [{ id: a.space, name: "S", tabs: [{ id: a.tab, name: "1" }] }],
     panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab }], machines: () => [], focused: () => null,
@@ -432,7 +432,7 @@ function renderTexts(file, role, sharedState, extra = {}) {
   view.init?.({}, cx);
   view.role = role;
   view.render(cx);
-  return { texts, clicks, writes, runs, cx };
+  return { texts, clicks, writes, runs, cx, view, store: sharedState };
 }
 
 test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
@@ -2156,6 +2156,82 @@ test("Grid (D23): the Grid button and its toggle bring a saved Grid straight bac
   const tools = renderTexts(GRID, "controls", new Map(), { integrated: false });
   tools.clicks["tg-presets"](null, tools.cx);
   assert.deepEqual(tools.runs, [["openOverlay", "presets"]]);
+});
+
+test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the Grid's shape, and an empty saved Grid still comes straight back", async () => {
+  // Core: every slot (hidden ones too) empty; rows and columns, removed cells, sizes and fonts stay.
+  let state = setPreset(normalize(), "3x3");
+  state = assign(assign(assign(state, 0, ref(1)), 4, ref(2)), 8, ref(3));
+  state = gridCore.removeEmpty(state, 1);
+  state.ratios["3x3"] = { "row-0": { weight: 2 } };
+  state.fonts["3x3"] = 11;
+  state = setPreset(state, "2x2");                                // slot 8 is now hidden, still assigned
+  const cleared = gridCore.clearCells(state);
+  assert.deepEqual(cleared.cells.filter(Boolean), [], "shown and hidden cells alike");
+  assert.deepEqual([cleared.preset, cleared.removed, cleared.ratios, cleared.fonts], [state.preset, state.removed, state.ratios, state.fonts]);
+  assert.deepEqual(setPreset(cleared, "3x3").cells.filter(Boolean), [], "growing back brings no earlier terminal");
+  assert.equal(gridCore.hasAssigned(cleared), false);
+  assert.equal(gridCore.hasAssigned(state), true);
+  assert.deepEqual(gridCore.clearCells(cleared), cleared, "clearing an empty Grid changes nothing");
+
+  // The Grid toolbar's eraser, next to the cell tools: it asks first (its own popup), Cancel changes
+  // nothing, Clear empties the cells. The rows-and-columns popup only sizes.
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const store = new Map([[gridCore.STATE_KEY, state]]);
+  const tools = renderTexts(GRID, "controls", store, { integrated: false });
+  assert.ok(tools.texts.includes("Clear All Cells"), "its tooltip");
+  tools.clicks["tg-clear-cells"](null, tools.cx);
+  assert.deepEqual(tools.runs, [["openOverlay", "clear-cells"]]);
+  assert.deepEqual(tools.writes, [], "asking changes nothing");
+  const sizes = renderTexts(GRID, "presets", store);
+  assert.equal(sizes.texts.some((text) => /clear/i.test(text)), false, "no Clear in the size popup");
+  const ask = renderTexts(GRID, "clear-cells", store);
+  assert.ok(ask.texts.includes("Clear all cell assignments?") && ask.texts.includes("Running terminals will not be closed."));
+  ask.writes.length = 0;
+  ask.clicks["tg-clear-cancel"](null, ask.cx);
+  assert.deepEqual(ask.writes, [], "cancel changes nothing");
+  assert.equal(store.get(gridCore.STATE_KEY), state);
+  ask.clicks["tg-clear-confirm"](null, ask.cx);
+  assert.deepEqual(ask.writes, [gridCore.STATE_KEY], "only the Grid's saved state");
+  assert.deepEqual(store.get(gridCore.STATE_KEY).cells.filter(Boolean), []);
+  assert.equal(store.get(gridCore.STATE_KEY).preset, "2x2");
+  // Nothing assigned: the eraser says so and opens nothing.
+  const empty = renderTexts(GRID, "controls", new Map([[gridCore.STATE_KEY, cleared]]), { integrated: false });
+  assert.ok(empty.texts.includes("No cell has a terminal"));
+  empty.clicks["tg-clear-cells"](null, empty.cx);
+  assert.deepEqual(empty.runs, [], "nothing to clear, no popup");
+  // Korean.
+  const ko = renderTexts(GRID, "clear-cells", new Map([[LANGUAGE_KEY, "ko"], [gridCore.STATE_KEY, state]]));
+  assert.ok(ko.texts.includes("모든 셀의 터미널 할당을 초기화하시겠습니까?") && ko.texts.includes("초기화") && ko.texts.includes("취소"));
+  assert.ok(renderTexts(GRID, "controls", new Map([[LANGUAGE_KEY, "ko"], [gridCore.STATE_KEY, state]]), { integrated: false }).texts.includes("모든 셀 초기화"));
+
+  // D23 stays: an empty saved Grid is still a saved Grid, back at once and empty.
+  const grid = gridHarness(cleared);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  await bar.command("toggle", cx);
+  assert.equal(grid.active(), true);
+  assert.deepEqual(grid.overlays, [], "no picker for an empty saved Grid");
+  assert.equal(JSON.stringify(findNode(grid.tree, "tg-grid")).includes('"terminal":'), false, "no earlier terminal comes back");
+  await bar.command("toggle", cx);
+  await bar.command("toggle", cx);
+  assert.equal(JSON.stringify(findNode(grid.tree, "tg-grid")).includes('"terminal":'), false);
+  // Clearing the cell that has the keyboard: Herdr moves it to the tab's pane (seen on macOS). The Grid
+  // emptied that cell itself, so this is no re-pick of the shown agent (D9-1): the Grid stays.
+  const live = gridHarness(state);
+  const lb = live.bar();
+  const lcx = { ...asyncCx(live.clock), timer: { after: (_ms, fn) => fn(lcx), every() {} }, spawn: (fn) => fn(lcx) };
+  const show = async (focus) => { live.focus = focus; lb.render(lcx); await settled(); await settled(); };
+  await lb.command("enter", lcx);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });       // the keyboard in cell 1
+  live.state = cleared;                                                      // Clear All (or its ×)
+  await show({ space: "s1", tab: "tab1", pane: "p-agent", terminal: "a1" }); // the fallback
+  assert.equal(live.active(), true, "clearing never leaves the Grid");
+  // While a cell still shows its terminal, the same move is a re-pick and leaves (D9-1 unchanged).
+  live.state = state;
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  await show({ space: "s1", tab: "tab1", pane: "p-agent", terminal: "a1" });
+  assert.equal(live.active(), false);
 });
 
 test("--force only lets a hand-edited Toolkit layout go: every other protection stays", (t) => {
