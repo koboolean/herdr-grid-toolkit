@@ -77,5 +77,13 @@
   - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, `422ae65`): 그 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하므로, 그 README의 수동 절차를 썼습니다(Mod 폴더 복사, Toolkit 레이아웃 하단 행의 Herdr 상태 왼쪽에 블록 하나). 두 모드에서 Codex 값과 함께 표시됐고 `update all`은 그 파일과 블록을 그대로 뒀습니다. `update all` 두 번: 두 번째는 변경도 백업도 없음(레이아웃을 직접 고친 뒤 첫 실행은 매니페스트만 다시 기록).
   - 창 재시작 두 번(`app.quit` 후 Herdr 다시 열기): herdr-core 프로세스가 그대로였고 터미널 12개와 Machine 2대가 유지됐으며, 레이아웃·Grid·Git 컨트롤·Usage Bar가 그대로 돌아왔습니다.
   - 미검증: 클릭과 드래그(크기 선택, 셀 선택 창, 셀 드래그, 경계), 좁은 창 순서(D19), 로그인이 필요한 Machine의 Machine Login, Usage Bar의 Claude 표시(Keychain 접근은 사용자가 승인할 사항), `bac5e44` 이전 herdr-git에서의 D28 여백, Light 테마.
+- macOS 27.2, Herdr 0.1.20, M3 Max, Herdr Grid Toolkit 리브랜딩(`19019e6`, 버전 0.1.0 유지), 사용 중인 환경:
+  - `npm test` 91건 모두 통과. 실제 설정 폴더의 복사본으로 먼저 이전한 뒤 실제 환경을 이전했습니다.
+  - `update all`이 `herdr-koboolean-toolkit/`을 `herdr-grid-toolkit/`으로 통째로 옮겼고(백업 58개 내용 그대로, 매니페스트 참조 57개 갱신), `koboolean-toolkit`을 제목만 바꿔 `grid-toolkit`으로 복사했으며(Grid, 크기, herdr-git 뷰, 외부 Usage Bar 블록 포함) 단축키 7개도 복사했습니다. 표시 중이던 이전 레이아웃은 그대로 뒀습니다. 언어는 `grid-toolkit.language`(`en`)로 옮겨졌고 이전 키는 유지됐습니다.
+  - 복사본에서 이전 전에 만든 백업으로 이름을 지정해 복원하면 `keys.json`이 바이트 단위로 돌아왔고, 이름 없이 복원하면 가장 오래된 백업을 썼으며, `uninstall all`은 두 레이아웃과 Toolkit 단축키를 제거했습니다.
+  - 사용자가 Grid Toolkit으로 전환한 뒤(Herdr 자체 전환) 처음 표시된 화면은 이전 레이아웃의 사이드바(268px), 사이드 패널(368px, 열림), 닫힌 Git Log, 일반 모드, 창 위치를 유지했습니다(Herdr 클릭 상태에는 Changes 블록 너비만 있었고 두 레이아웃이 같았음).
+  - 일반·Grid 모드: 오른쪽에 Files, Changes, 브랜치 선택기, Git, 터미널, Grid. 모든 셀 초기화 지우개 표시. Grid 버튼과 Cmd+Option+G 진입·종료, 저장된 Grid 즉시 복귀. 방향키 셀 이동, 좁은 창, 창 드래그, Machine Login 행, 외부 Usage Bar.
+  - Grid Toolkit 표시 중이고 이전 레이아웃이 복사 후 그대로인 상태에서 `update all`이 `koboolean-toolkit.json`과 그 섹션의 Toolkit 단축키 7개(모두 `layout:grid-toolkit`에도 있음)를 제거하고 매니페스트 기록을 지웠으며, Herdr의 `layouts/.state/`는 건드리지 않았습니다. 두 번째 실행부터는 레이아웃, 단축키, 매니페스트, 백업 수, Grid 상태, 언어, 외부 Mod 모두 변경이 없었습니다.
+  - 2×3 Grid(셀 4개, 비율, 글자 크기 9), 터미널과 Agent 9개, Machine(`needs_login`, 건드리지 않음), 설정과 Claude Code 설정이 유지됐습니다. 여기서 확인하지 않음: Windows와 M1(각자 진행).
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
