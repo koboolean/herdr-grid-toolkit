@@ -54,3 +54,11 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 ## Tests
 
 `test/toolkit.test.js` loads Mod `main.js` files in a `vm` context with imports stripped and Herdr host functions stubbed (`loadMod`, `gridHarness`, `usageHarness`, `dragHarness`, `renderTexts`); the i18n module is injected automatically. When a Mod starts importing a new host function, add it to the relevant harness bindings. Installer tests use temporary homes via `fixture()`; Claude link tests use a fake `claude` on PATH and `CLAUDE_CONFIG_DIR`.
+
+## Git policy (this repository)
+
+- `git add`, `commit` and `push` are allowed once the work is done and verified (`npm test` passes, and for Mod changes the installed copies pass `herdr-app check`); no separate approval is needed per commit.
+- Commit only files that belong to the current task; never sweep in someone's unrelated local changes. One commit per logical unit (e.g. docs separate from code fixes). Commit messages in English.
+- Never rewrite history: no force push, `reset` of published commits, `rebase` or amending pushed commits.
+- Creating tags or publishing releases needs the user's explicit approval.
+- If verification fails or a serious defect is unresolved, do not commit or push; report instead.
