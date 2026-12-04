@@ -3003,3 +3003,36 @@ test("Rebrand: the language moves to grid-toolkit.language once; a language set 
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
   assert.ok(renderTexts(GRID, "bar", new Map([["koboolean-toolkit.language", "ko"]])).texts.includes("일반 터미널"), "Korean from the earlier key");
 });
+
+test("Rebrand (D29): a data folder held open by another program stops the move in the person's language, keeps the system's own error, changes nothing, and a re-run completes", async (t) => {
+  const { setInstallerLanguage } = await import("../install.mjs");
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);
+  const earlier = path.join(s.home, "herdr-koboolean-toolkit");
+  const before = snapshot(s.home);
+  const rename = fs.renameSync;
+  const failWith = (code) => { fs.renameSync = (from, to) => { if (from === earlier) throw Object.assign(new Error(`${code}: resource busy or locked, rename '${from}' -> '${to}'`), { code }); return rename(from, to); }; };
+  t.after(() => { fs.renameSync = rename; setInstallerLanguage("en"); });
+  failWith("EBUSY");
+  let error = null;
+  try { toolkitOf(s, null).install([]); } catch (e) { error = e; }
+  assert.match(error?.message ?? "", /Toolkit data files in .*herdr-koboolean-toolkit are in use by another program, so nothing was moved\. Close the program using them/);
+  assert.match(error.message, /\(EBUSY: EBUSY: resource busy or locked, rename/, "the system's own code and text are kept");
+  assert.equal(error.code, "EBUSY");
+  assert.equal(error.cause?.code, "EBUSY");
+  assert.deepEqual(snapshot(s.home), before, "nothing changed, nothing half moved");
+  setInstallerLanguage("ko");
+  try { toolkitOf(s, null).install([]); } catch (e) { error = e; }
+  assert.match(error.message, /Toolkit 데이터 파일을 다른 프로그램이 사용 중이어서 아무것도 옮기지 않았습니다\. .*업데이트를 다시 실행하세요\. \(EBUSY: /);
+  setInstallerLanguage("en");
+  // Another error is not a lock: it stays as the system gave it.
+  failWith("EACCES");
+  try { toolkitOf(s, null).install([]); } catch (e) { error = e; }
+  assert.match(error.message, /^EACCES: resource busy or locked/);
+  assert.deepEqual(snapshot(s.home), before);
+  // Freed: the next run moves it.
+  fs.renameSync = rename;
+  toolkitOf(s, "koboolean-toolkit").install(["terminal-grid", "toolkit-layout", "machine-login"]);
+  assert.ok(s.has("herdr-grid-toolkit/manifest.json") && !s.has("herdr-koboolean-toolkit") && s.has("layouts/grid-toolkit.json"));
+});

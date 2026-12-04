@@ -470,7 +470,14 @@ export class Toolkit {
       fs.rmdirSync(this.own);
     }
     if (exists(path.join(this.earlier, "install.lock"))) throw fail("installer.error.dataDirBusy", { path: this.earlier });
-    fs.renameSync(this.earlier, this.own);
+    try {
+      fs.renameSync(this.earlier, this.own);
+    } catch (error) {
+      // A file in it held open by another program (Windows: EBUSY): nothing moved. Only that is said in
+      // the person's language, with the system's own code and text kept; any other error stays as it is.
+      if (error?.code !== "EBUSY") throw error;
+      throw Object.assign(fail("installer.error.dataDirInUse", { path: this.earlier, code: error.code, detail: error.message }), { code: error.code, cause: error });
+    }
     try {
       if (exists(this.manifestFile)) {
         const manifest = readJson(this.manifestFile);
