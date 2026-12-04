@@ -102,7 +102,7 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
   4. 수집기가 만든 캐시를 제거합니다.
   - 모든 변경 전에 백업하고, 실패하면 전부 되돌립니다. 반복 실행해도 바뀌는 것이 없습니다. 레이아웃, Grid, 단축키, 설정, 터미널, Machine 연결은 그대로입니다.
 - **그대로 두는 것:** 사용자가 직접 바꾼 statusLine, 다른 Usage Mod의 블록과 파일(이름이 `usage-bar`여도 같음), Toolkit이 쓴 뒤 변경된 파일. Usage Bar가 Herdr 공유 상태에 남긴 값(`koboolean-usage.*`)도 그대로 두며, 더 이상 읽는 곳은 없습니다.
-- **끝까지 정리하지 못할 때:** Claude Code의 `settings.json`이 올바른 JSON이 아니거나 쓸 수 없을 때, 또는 직접 작성한 명령이 이전 수집기를 계속 호출할 때는 그 명령이 실행하는 파일(`collect.mjs`, `protocol.mjs`)과 캐시를 남겨 Claude Code가 계속 동작하게 하고, 설치기가 고칠 내용을 알려 줍니다. 다음 `update all`에서 마저 정리합니다. 그 순간 기록 중인 캐시(잠금이 5초보다 최근)도 다음 실행으로 미룹니다.
+- **끝까지 정리하지 못할 때:** Claude Code의 `settings.json`이 올바른 JSON이 아니거나 쓸 수 없을 때, 또는 직접 작성한 명령이 이전 수집기를 계속 호출할 때는 그 명령이 실행하는 파일(`collect.mjs`, `protocol.mjs`)과 캐시를 남겨 Claude Code가 계속 동작하게 하고, 설치기가 고칠 내용을 알려 줍니다. 다음 `update all`에서 마저 정리합니다. 그 순간 기록 중인 캐시(잠금이 5초보다 최근)도 다음 실행으로 미룹니다. 업데이트 중에 이미 실행되던 수집기가 업데이트 이후 캐시를 다시 쓰는 경우(이전 Usage Mod가 폴더를 유지할 때 발생 가능)에는 다음 설치나 업데이트가 정리하며, 이를 위해 매니페스트에 `usageRetired`가 남습니다.
 - `install usage-bar`, `install claude-statusline`, `--dock`은 이제 Usage 지원이 제거되었다는 안내만 출력합니다. `uninstall usage-bar`와 `uninstall claude-statusline`은 이전 설치를 정리하는 이름으로만 남아 있으며 다른 일은 하지 않습니다.
 - Usage Mod는 별개입니다. Koboolean Toolkit 레이아웃에 배치하는 방법은 다른 레이아웃과 같으며(그 Mod의 `mod.json` `place` 또는 자체 설치기), Toolkit의 `update`와 `uninstall`은 그 Mod를 건드리지 않습니다.
 
