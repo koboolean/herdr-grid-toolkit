@@ -569,7 +569,7 @@ test("the statusLine uses node as found on PATH, not a versioned install path", 
   assert.equal(stableNode({ PATH: `${dir}${path.delimiter}/nonexistent` }, "darwin", "/fallback"), path.join(dir, "node"));
   assert.equal(stableNode({ PATH: "/nonexistent" }, "darwin", "/fallback"), "/fallback");
   // Windows looks for node.exe (or an npm-style node.cmd) on PATH.
-  fs.writeFileSync(path.join(dir, "node.exe"), "");
+  fs.writeFileSync(path.join(dir, "node.exe"), "", { mode: 0o755 });   // executable on POSIX too (X_OK)
   assert.equal(stableNode({ Path: dir }, "win32", "C:\\fallback"), path.join(dir, "node.exe"));
 });
 
