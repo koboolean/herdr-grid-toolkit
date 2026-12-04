@@ -2973,3 +2973,118 @@ test("Usage Bar: what the popup's refresh brings in redraws the bar too, so both
   await u.round();
   assert.deepEqual(writes.filter((key) => key !== "koboolean-usage.view"), []);
 });
+
+// ---- D20: several Claude Code sessions on one computer --------------------------------------------
+// Every session's statusLine writes the one cache, and Claude Code also runs it when a session only
+// redraws (a resize), handing over that session's last rate_limits, possibly hours old.
+
+const RESET = { five: Math.floor(Date.now() / 1000) + 7_200, week: Math.floor(Date.now() / 1000) + 3 * 86_400 };
+const sessionPayload = (session, five, week, { fiveReset = RESET.five, weekReset = RESET.week } = {}) => JSON.stringify({
+  session_id: session, rate_limits: {
+    ...(five !== null && { five_hour: { used_percentage: five, resets_at: fiveReset } }),
+    ...(week !== null && { seven_day: { used_percentage: week, resets_at: weekReset } }) } });
+const cacheOf = (c) => JSON.parse(fs.readFileSync(path.join(c.home, "mods", "usage-bar", ".claude-quota.json"), "utf8"));
+const percents = (c) => Object.fromEntries(cacheOf(c).windows.map((w) => [w.minutes, w.usedPercent]));
+const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+
+test("D20: an idle session's redraw with its old values never overwrites newer usage", async (t) => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  c.run(["claude-statusline"], sessionPayload("active", 45, 82)); await tick();  // the session in use
+  c.run(["claude-statusline"], sessionPayload("active", 46, 82)); await tick();  // its next reply
+  c.run(["claude-statusline"], sessionPayload("idle", 7, 75)); await tick();     // first seen: when it came is unknown
+  assert.deepEqual(percents(c), { 300: 46, 10080: 82 }, "a session seen for the first time doesn't replace what is shown");
+  for (let i = 0; i < 3; i++) { c.run(["claude-statusline"], sessionPayload("idle", 7, 75)); await tick(); }  // redraws
+  assert.deepEqual(percents(c), { 300: 46, 10080: 82 }, "the same old values again are no news");
+  c.run(["claude-statusline"], sessionPayload("active", 47, 82)); await tick();
+  assert.deepEqual(percents(c), { 300: 47, 10080: 82 }, "real increases apply");
+  c.run(["claude-statusline"], sessionPayload("idle", 9, 76)); await tick();     // the idle session replied: new values
+  assert.deepEqual(percents(c), { 300: 9, 10080: 76 }, "a session's new values apply at once, lower or not (no max, no monotonic rule)");
+  c.run(["claude-statusline"], sessionPayload("active", 2, 76, { fiveReset: RESET.five + 18_000 })); await tick();  // a new 5-hour window
+  assert.deepEqual(percents(c), { 300: 2, 10080: 76 }, "a reset shows");
+});
+
+test("D20: windows are fresh on their own; a missing window is kept, not refreshed", async (t) => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
+  c.run(["claude-statusline"], sessionPayload("b", 40, 60)); await tick();       // b first seen
+  c.run(["claude-statusline"], sessionPayload("b", 41, 60)); await tick();       // only 5h moved in b
+  c.run(["claude-statusline"], sessionPayload("a", 40, 61)); await tick();       // a: 5h repeated (old), 7d new
+  assert.deepEqual(percents(c), { 300: 41, 10080: 61 }, "a's repeated 5h doesn't come back over b's newer 5h");
+  c.run(["claude-statusline"], sessionPayload("c", null, 61)); await tick();     // 7d only, first seen
+  c.run(["claude-statusline"], sessionPayload("c", null, 62)); await tick();     // then it moves
+  assert.deepEqual(percents(c), { 300: 41, 10080: 62 });
+});
+
+test("D20: several statusLines at once keep every session's record and the newest values", async (t) => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const collect = path.join(c.home, "mods", "usage-bar", "collect.mjs");
+  const { spawn } = await import("node:child_process");
+  const one = (input) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [collect, "claude-statusline"], { env: c.env, stdio: ["pipe", "ignore", "ignore"] });
+    child.on("close", resolve); child.stdin.end(input);
+  });
+  await Promise.all(Array.from({ length: 8 }, (_, i) => one(sessionPayload(`s${i}`, 10 + i, 50))));   // a redraw of every session
+  const cache = cacheOf(c);
+  assert.equal(Object.keys(cache.sessions ?? {}).length, 8, "no session's record is lost to another's write");
+  // Every one of them repeating its values now changes nothing.
+  const before = JSON.stringify(cache.windows);
+  await Promise.all(Array.from({ length: 8 }, (_, i) => one(sessionPayload(`s${i}`, 10 + i, 50))));
+  assert.equal(JSON.stringify(cacheOf(c).windows), before);
+});
+
+test("D20: observeClaude — old caches, missing ids, pruning, no needless writes", async () => {
+  const { observeClaude } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
+  const now = 2_000_000_000_000, r5 = now / 1000 + 3600, r7 = now / 1000 + 86_400;
+  const w = (five, week) => [{ usedPercent: five, minutes: 300, resetsAt: r5 }, { usedPercent: week, minutes: 10080, resetsAt: r7 }];
+  // A cache from before D20 keeps its values, each window at the cache's time; nothing is reset.
+  const old = { at: now - 60_000, windows: w(46, 82) };
+  const first = observeClaude(old, w(46, 82), "s1", now);
+  assert.deepEqual(first.windows.map((x) => [x.usedPercent, x.at]), [[46, now - 60_000], [82, now - 60_000]], "kept as they were, with their time");
+  const idle = observeClaude(old, w(7, 75), "idle", now);
+  assert.deepEqual(idle.windows.map((x) => x.usedPercent), [46, 82], "a session's first payload has no known time: it never replaces");
+  assert.deepEqual(observeClaude({ windows: [] }, w(7, 75), "idle", now).windows.map((x) => [x.usedPercent, x.at]), [[7, 0], [75, 0]], "it only fills what nothing else has");
+  const moved = observeClaude(idle, w(8, 75), "idle", now + 1_000);
+  assert.deepEqual(moved.windows.map((x) => x.usedPercent), [8, 82], "its next change counts from then (5h); its unchanged 7d still doesn't");
+  // Repeats change nothing a reader sees and write nothing (within the hour).
+  assert.equal(observeClaude(first, w(46, 82), "s1", now + 5_000), null);
+  // No session id: like before D20, every payload is new.
+  assert.deepEqual(observeClaude(first, w(7, 75), undefined, now + 1).windows.map((x) => x.usedPercent), [7, 75]);
+  assert.equal(Object.keys(observeClaude(first, w(7, 75), "../../x", now + 1).sessions).includes("../../x"), false, "an odd id isn't stored");
+  // Bounded: a week's silence or beyond 32 sessions goes.
+  let cache = first;
+  for (let i = 0; i < 40; i++) cache = observeClaude(cache, w(46, 82), `t${i}`, now + i) ?? cache;
+  assert.equal(Object.keys(cache.sessions).length, 32);
+  const later = observeClaude(cache, w(47, 82), "new", now + 8 * 86_400_000);
+  assert.deepEqual(Object.keys(later.sessions), ["new"], "everyone silent for a week is dropped");
+  // Expired windows go; a reset window comes in fresh.
+  const afterReset = observeClaude(first, [{ usedPercent: 1, minutes: 300, resetsAt: r5 + 18_000 }], "s1", r5 * 1000 + 1);
+  assert.deepEqual(afterReset.windows.map((x) => [x.minutes, x.usedPercent]), [[300, 1], [10080, 82]]);
+});
+
+test("D20: the collector reports windows by their own time, and an account change still hides older ones", async (t) => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const bin = c.env.PATH.split(path.delimiter)[0];
+  const signIn = (email) => {
+    const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-1", email };
+    if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
+    else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
+  };
+  signIn("a@example.com");
+  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
+  assert.deepEqual(JSON.parse(c.run(["claude"]).stdout).windows.map((x) => x.usedPercent), [40, 60]);
+  signIn("b@example.com");
+  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "waiting", "the other account's windows aren't shown");
+  await tick();
+  c.run(["claude-statusline"], sessionPayload("b1", 4, null)); await tick();     // the new account's session, first seen
+  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "waiting", "no time known for it yet");
+  c.run(["claude-statusline"], sessionPayload("b1", 5, null)); await tick();     // its next reply moves it
+  const ok = JSON.parse(c.run(["claude"]).stdout);
+  assert.deepEqual(ok.windows.map((x) => [x.minutes, x.usedPercent]), [[300, 5]], "its own window, not the earlier account's 7d");
+  // Repeats of a's old session don't come back for b either.
+  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
+  assert.deepEqual(JSON.parse(c.run(["claude"]).stdout).windows.map((x) => [x.minutes, x.usedPercent]), [[300, 5]]);
+});

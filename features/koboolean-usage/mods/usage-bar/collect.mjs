@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile, rename, rm } from "node:fs/promises";
+import { open, readFile, writeFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { accountKey, claudeWindows, codexWindows, onWindowsPath, quota, statusLineKind, windowsShell } from "./protocol.mjs";
+import { accountKey, claudeWindows, codexWindows, observeClaude, onWindowsPath, quota, statusLineKind, windowsShell } from "./protocol.mjs";
 
 const claudeCache = join(dirname(process.argv[1]), ".claude-quota.json");
 // Which Claude account this computer's cache belongs to, as `accountKey` (a hash, never the values):
@@ -79,9 +79,10 @@ async function claude() {
   try {
     const cache = JSON.parse(await readFile(claudeCache, "utf8"));
     if (!Number.isSafeInteger(cache.at) || cache.at > Date.now() + 60_000 || !Array.isArray(cache.windows)) return result("waiting");
-    // Received before this account signed in here: the earlier account's limits, not these.
-    if (Number.isSafeInteger(since) && cache.at < since) return result("waiting");
-    const windows = cache.windows.map(x => quota(x.usedPercent, x.minutes, x.resetsAt))
+    // Received before this account signed in here: the earlier account's limits, not these (per
+    // window: a window carries its own time since D20, older caches the cache's).
+    const at = (x) => Number.isSafeInteger(x?.at) ? x.at : cache.at;
+    const windows = cache.windows.filter(x => !Number.isSafeInteger(since) || at(x) >= since).map(x => quota(x.usedPercent, x.minutes, x.resetsAt))
       .filter(x => x && (!x.resetsAt || x.resetsAt * 1000 > Date.now()));
     // `at` is when Claude Code last handed the limits over, not when this read ran.
     return windows.length ? result("ok", { windows, at: cache.at }) : result("waiting");
@@ -148,30 +149,41 @@ async function readStdin() {
   return input;
 }
 
-/** Saves the limits from one statusLine payload. Several Claude Code sessions run this at once:
- *  a payload never replaces a cache written after it was received. */
+/** Saves the limits from one statusLine payload (`observeClaude`: per session and window, the same
+ *  values again are no news). A window left out of a payload is kept while it runs. Several sessions
+ *  run this at once (a resize redraws them all), and the cache is read, changed and written: a short
+ *  lock keeps one write from dropping another's sessions. Without the lock in time this payload is
+ *  skipped: the next one comes soon, and the person's own line must never wait on it. */
 async function saveClaudeLimits(input, receivedAt) {
-  let windows = [];
-  try { windows = claudeWindows(JSON.parse(input)); } catch { return; }
+  let payload, windows = [];
+  try { payload = JSON.parse(input); windows = claudeWindows(payload); } catch { return; }
   if (!windows.length) return;
-  let current = null;
-  try { current = JSON.parse(await readFile(claudeCache, "utf8")); } catch { /* first payload */ }
-  if (Number.isSafeInteger(current?.at) && current.at > receivedAt) return;
-  // Claude Code may leave a window out of a payload ("each window may be independently absent"),
-  // and several sessions report at once: one without five_hour must not erase a five_hour window
-  // another session reported that is still running. A window past its reset time is not kept.
-  const merged = [...windows];
-  for (const kept of Array.isArray(current?.windows) ? current.windows : []) {
-    const window = quota(kept?.usedPercent, kept?.minutes, kept?.resetsAt);
-    if (!window || merged.some(w => w.minutes === window.minutes)) continue;
-    if (window.resetsAt && window.resetsAt * 1000 > receivedAt) merged.push(window);
+  await withCacheLock(async () => {
+    let current = null;
+    try { current = JSON.parse(await readFile(claudeCache, "utf8")); } catch { /* first payload */ }
+    const next = observeClaude(current, windows, payload?.session_id, receivedAt);
+    if (!next) return;
+    const temporary = claudeCache + "." + randomUUID();
+    try {
+      await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flag: "wx" });
+      await rename(temporary, claudeCache);
+    } finally { await rm(temporary, { force: true }); }
+  });
+}
+
+const CACHE_LOCK = claudeCache + ".lock";
+async function withCacheLock(work) {
+  for (let waited = 0; waited < 1_000; waited += 20) {
+    let handle = null;
+    try { handle = await open(CACHE_LOCK, "wx", 0o600); } catch (error) {
+      if (error.code !== "EEXIST") return;
+      // Left by a process that died while holding it (a write takes milliseconds).
+      try { if (Date.now() - (await stat(CACHE_LOCK)).mtimeMs > 5_000) await rm(CACHE_LOCK, { force: true }); } catch { /* gone */ }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      continue;
+    }
+    try { return await work(); } finally { await handle.close(); await rm(CACHE_LOCK, { force: true }); }
   }
-  merged.sort((a, b) => a.minutes - b.minutes);
-  const temporary = claudeCache + "." + randomUUID();
-  try {
-    await writeFile(temporary, JSON.stringify({ at: receivedAt, windows: merged }), { mode: 0o600, flag: "wx" });
-    await rename(temporary, claudeCache);
-  } finally { await rm(temporary, { force: true }); }
 }
 
 /** The person's own statusLine, run exactly as before with the same input: its output is the line. */
