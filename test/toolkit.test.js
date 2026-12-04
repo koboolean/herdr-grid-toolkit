@@ -2445,7 +2445,7 @@ test("D18: the Toolkit's own design: Herdr's shipped Mods placed as macOS git-to
   // herdr-git: its buttons join the same row, left of the mode buttons; nothing else differs.
   const source = gitSourceOf(WINDOWS("git-tools.pre-dock.json"));
   const added = gridIntegration.addGitPanels(tree, source);
-  assert.deepEqual(ids(added.tree, "toolkit-top"), ["tg-git-buttons", "tg-bar", "tg-tab-mode"]);
+  assert.deepEqual(ids(added.tree, "toolkit-top"), ["git-vcs-widget", "tg-git-buttons", "tg-bar", "tg-tab-mode"], "D21: the branch widget before the Git buttons");
   assert.equal(findNode(added.tree, "tg-git-buttons").window_drag, true);
   assert.deepEqual(ids(added.tree, "status-row"), ids(tree, "status-row"), "the bottom row is the same with or without herdr-git");
   assert.deepEqual(ids(added.tree, "sidebar"), ids(tree, "sidebar"));
@@ -2457,7 +2457,7 @@ test("D18: the Toolkit's own design: Herdr's shipped Mods placed as macOS git-to
   const mac = installGrid(base, "x", { side: "right" });
   assert.deepEqual(ids(mac, "toolkit-top"), ["tg-tab-mode", "tg-bar"]);
   const macGit = gridIntegration.addGitPanels(mac, source);
-  assert.deepEqual(ids(macGit.tree, "toolkit-top"), ["tg-tab-mode", "tg-git-buttons", "tg-bar"], "same order: Changes, Git, Terminal, Grid");
+  assert.deepEqual(ids(macGit.tree, "toolkit-top"), ["tg-tab-mode", "git-vcs-widget", "tg-git-buttons", "tg-bar"], "same order: Branch, Changes, Git, Terminal, Grid");
   assert.deepEqual(ids(setIntegratedMode(macGit.tree, normalize(), true, 13), "toolkit-top"), ids(macGit.tree, "toolkit-top"), "and the same place in Grid mode");
   assert.deepEqual(removeGrid(mac, "x"), base);
 });
@@ -2531,7 +2531,7 @@ test("D18: update all moves a pre-D18 Toolkit layout to the new design once, kee
   for (const name of ["main.js", "mod.json"]) fs.writeFileSync(path.join(s.home, "mods", "git-tools", name), "{}");
   assert.equal(s.run("install", "all").status, 0);
   const old = await preD18(s, { git: gitSourceOf(WINDOWS("git-tools.pre-dock.json")) });
-  assert.deepEqual(ids(old, "toolkit-status"), ["tg-toolkit-usage", "tg-git-buttons", "tg-bar"], "the D17 bottom-row buttons");
+  assert.deepEqual(ids(old, "toolkit-status"), ["tg-toolkit-usage", "git-vcs-widget", "tg-git-buttons", "tg-bar"], "the D17 bottom-row buttons");
   // What the person did: a wider sidebar, the side panel open on Changes, the Git panel open and taller,
   // the Grid shown with its own cells and sizes, a Grid font kept by the toolbar.
   findNode(old, "sidebar").size = { px: 301 };
@@ -2551,7 +2551,7 @@ test("D18: update all moves a pre-D18 Toolkit layout to the new design once, kee
   assert.match(r.stdout, /new design/);
   const tree = s.read("layouts/koboolean-toolkit.json");
   assert.ok(gridIntegration.toolkitDesign(tree));
-  assert.deepEqual(ids(tree, "toolkit-top"), sided(["tg-git-buttons", "tg-bar"]), "Git and mode buttons moved to the top");
+  assert.deepEqual(ids(tree, "toolkit-top"), sided(["git-vcs-widget", "tg-git-buttons", "tg-bar"]), "Git and mode buttons moved to the top");
   assert.equal(findNode(tree, "toolkit-status"), null, "and not left at the bottom");
   assert.equal(modReferencesCount(tree, "usage-bar"), 1);
   assert.equal(JSON.stringify(tree).split('"role":"git"').length - 1, 1, "one set of Git buttons");
@@ -2638,7 +2638,7 @@ test("D17: herdr-git's own panels go into the Toolkit layout hidden, the Git but
   assert.equal(findNode(tree, "git-log").hidden, true, "closed until opened");
   assert.deepEqual([findNode(tree, "changes").content, findNode(tree, "files").content], [source.changes, source.files]);
   assert.deepEqual(added.original, { changes: findNode(base, "changes").content, files: findNode(base, "files").content });
-  assert.deepEqual(findNode(tree, "toolkit-status").children.map((c) => c.id), ["tg-git-buttons", "tg-bar"], "bottom row, left of the mode buttons");
+  assert.deepEqual(findNode(tree, "toolkit-status").children.map((c) => c.id), ["git-vcs-widget", "tg-git-buttons", "tg-bar"], "bottom row, left of the mode buttons");
   assert.deepEqual(findNode(tree, "tg-tab-mode"), findNode(installGrid(base, "x"), "tg-tab-mode"), "the top row is not touched");
   assert.equal(gridIntegration.addGitPanels(tree, source), null, "once");
   // Both modes keep the Git buttons; the tab bar and the Grid toolbar still take turns (D9-2).
@@ -2647,7 +2647,7 @@ test("D17: herdr-git's own panels go into the Toolkit layout hidden, the Git but
   assert.ok(findNode(grid, "tg-git-buttons"));
   const normal = setIntegratedMode(grid, normalize(), false);
   assert.equal(findNode(normal, "tg-tab-mode").active, "tabs");
-  assert.deepEqual(findNode(usageSlot(normal), "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-git-buttons", "tg-bar"]);
+  assert.deepEqual(findNode(usageSlot(normal), "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "git-vcs-widget", "tg-git-buttons", "tg-bar"]);
   // Out again, in either order: the layout as it was.
   assert.deepEqual(removeGrid(gridIntegration.removeGitPanels(normal, added.original), "x"), base);
   assert.deepEqual(gridIntegration.removeGitPanels(removeGrid(normal, "x"), added.original), base);
@@ -2741,9 +2741,14 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
     view.init({}, { notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => tasks.push(fn({ notify() {} })) });
     await Promise.all(tasks);
     view.render({});
-    return { texts, clicks, runs, size };
+    // The branch widget's show/hide (D21) is checked on its own below; here only the buttons' steps.
+    const widgetRuns = runs.splice(0, runs.length);
+    runs.push(...widgetRuns.filter(([, args]) => args?.id !== "git-vcs-widget"));
+    return { texts, clicks, runs, size, widgetRuns: widgetRuns.filter(([, args]) => args?.id === "git-vcs-widget") };
   };
   const on = await render();
+  assert.deepEqual(JSON.parse(JSON.stringify(on.widgetRuns)), [["layout.show", { id: "git-vcs-widget" }]], "D21: herdr-git there, its branch widget shown");
+  assert.deepEqual((await render({ mod: false })).widgetRuns, [], "authored hidden: nothing to do without herdr-git");
   assert.deepEqual(on.texts, ["Changes", "Git"], "Herdr's Files and Changes are off here (workspace.panels: [])");
   on.clicks["tg-git-changes"]();
   on.clicks["tg-git-log"]();
@@ -3087,4 +3092,102 @@ test("D20: the collector reports windows by their own time, and an account chang
   // Repeats of a's old session don't come back for b either.
   c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
   assert.deepEqual(JSON.parse(c.run(["claude"]).stdout).windows.map((x) => [x.minutes, x.usedPercent]), [[300, 5]]);
+});
+
+// ---- D21: herdr-git's branch widget in the Toolkit layout ------------------------------------------
+
+test("D21: what gives way as the top row narrows: Git labels, the widget's width, the widget, the Git buttons, the mode buttons", () => {
+  const { topRoom, TOP_SIZES } = gridIntegration;
+  const at = (row) => topRoom(row, { buttons: false, panels: 2, git: 1, widget: true });
+  // macOS (no window buttons), Files and Changes shown: 45 + 2 × 80 px kept for Herdr's tab bar.
+  const seq = [1200, 720, 650, 610, 500, 310, 280, 240].map((row) => { const r = at(row); return [r.git, r.widget, r.bar]; });
+  assert.deepEqual(seq, [
+    ["labels", TOP_SIZES.widget, 60], ["icons", TOP_SIZES.widget, 60], ["icons", TOP_SIZES.widgetSmall, 60],
+    ["icons", TOP_SIZES.widgetSmall, 60], ["icons", 0, 60], ["icons", 0, 60], ["hidden", 0, 60], ["hidden", 0, 0]]);
+  let last = Infinity;
+  for (let row = 1400; row >= 200; row -= 5) {
+    const r = at(row), left = row - 205 - r.bar;
+    if (r.widget) assert.ok(left - r.gitPx - r.widget >= 160, `row ${row}: the tabs keep 160 px beside the widget`);
+    const rank = r.bar + r.gitPx + r.widget;
+    assert.ok(rank <= last, `row ${row}: narrowing never gives anything back`);
+    last = rank;
+  }
+  assert.equal(topRoom(1200, { buttons: false, panels: 2, git: 1 }).widget, undefined, "no widget: as before (D19)");
+});
+
+test("D21: the row meter sizes the shown branch widget, only when that changes; a hidden one is left alone", () => {
+  const added = gridIntegration.addGitPanels(installGrid(gridIntegration.toolkitBase(), "x"), gitSourceOf(WINDOWS("git-tools.pre-dock.json"))).tree;
+  const shown = structuredClone(added);
+  delete findNode(shown, "git-vcs-widget").hidden;
+  const meter = (tree) => {
+    const runs = [], store = {};
+    const element = new Proxy({}, { get: () => () => element });
+    const View = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+      ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
+      View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+      props: () => ({ role: "measure", axis: "row" }), theme: () => ({}), checking: () => false, layout: () => tree,
+      shared: (key) => key === "workspace.panels" ? ["files", "changes"] : store[key] ?? null, setShared: (key, value) => { store[key] = value; },
+      settings: () => ({ zoom: 1 }), appWindow: () => ({ platform: "macos", buttons: false }), appHome: () => "/h",
+      readTextFile: () => Promise.resolve(null), run: (name, args) => runs.push([name, args]),
+    });
+    const view = new View();
+    view.init({}, { notify() {}, timer: { every() {}, after() {} }, spawn() {} });
+    return { view, runs };
+  };
+  const wide = meter(shown); wide.view.measureRow(1400);
+  assert.deepEqual(wide.runs, [], "240 px already: nothing written");
+  const mid = meter(shown); mid.view.measureRow(650);
+  assert.deepEqual(JSON.parse(JSON.stringify(mid.runs)), [["layout.resize", { id: "git-vcs-widget", px: 140 }]]);
+  const small = meter(shown); small.view.measureRow(450);
+  assert.deepEqual(JSON.parse(JSON.stringify(small.runs)), [["layout.resize", { id: "git-vcs-widget", px: 0 }]]);
+  const hidden = meter(added); hidden.view.measureRow(450);
+  assert.equal(hidden.runs.some(([, args]) => args.id === "git-vcs-widget"), false, "without herdr-git it stays as it is");
+});
+
+test("D21: update adds only the branch widget to a Toolkit layout that has herdr-git's panels, once; it goes and comes with herdr-git", (t) => {
+  const gitTools = structuredClone(WINDOWS("git-tools.pre-dock.json"));
+  const s = standalone(t, { git: gitTools });
+  fs.mkdirSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "mod.json"), "{}");
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "main.js"), "// herdr-git\n");
+  assert.equal(s.run("install", "all").status, 0);
+  const file = path.join(s.home, "layouts", "koboolean-toolkit.json");
+  const ids = (tree) => findNode(tree, "toolkit-top").children.map((c) => c.id);
+  let tree = s.read("layouts/koboolean-toolkit.json");
+  const widget = findNode(tree, "git-vcs-widget");
+  assert.deepEqual(widget.content, { mod: "git-tools", props: { view: "vcs-widget" } }, "herdr-git's own public view");
+  assert.equal(widget.hidden, true, "authored hidden: shown by the Grid Mod while herdr-git's Mod is there");
+  assert.ok(ids(tree).indexOf("git-vcs-widget") === ids(tree).indexOf("tg-git-buttons") - 1, "just before the Git buttons");
+  // A layout from before D21: its panels, no widget. The update adds the widget only.
+  findNode(tree, "toolkit-top").children = findNode(tree, "toolkit-top").children.filter((c) => c.id !== "git-vcs-widget");
+  findNode(tree, "sidebar").size = { px: 300 };          // something the person set: kept
+  fs.writeFileSync(file, JSON.stringify(tree));
+  const keys = s.read("keys.json"), gitFile = s.snapshot()["git-tools.json"];
+  const dirs = () => fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups")).length;
+  const backupsBefore = dirs();
+  let r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /branch widget/);
+  tree = s.read("layouts/koboolean-toolkit.json");
+  assert.ok(findNode(tree, "git-vcs-widget"));
+  assert.deepEqual(findNode(tree, "sidebar").size, { px: 300 });
+  assert.ok(dirs() > backupsBefore, "backed up first");
+  assert.deepEqual(s.read("keys.json"), keys);
+  assert.equal(s.snapshot()["git-tools.json"], gitFile, "herdr-git's layout untouched");
+  const once = s.snapshot();
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(s.snapshot(), once, "a repeat changes nothing");
+  // herdr-git gone: the widget goes with its panels, no gap; back: it comes back.
+  fs.rmSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+  assert.equal(s.run("update", "all").status, 0);
+  assert.equal(findNode(s.read("layouts/koboolean-toolkit.json"), "git-vcs-widget"), null);
+  fs.mkdirSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "mod.json"), "{}");
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "main.js"), "// herdr-git\n");
+  assert.equal(s.run("update", "all").status, 0);
+  tree = s.read("layouts/koboolean-toolkit.json");
+  assert.equal(JSON.stringify(tree).split('"git-vcs-widget"').length - 1, 1, "back, once");
+  // Still the Toolkit's own layout: removable without --force.
+  r = s.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
 });

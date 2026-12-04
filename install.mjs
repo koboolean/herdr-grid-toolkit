@@ -11,7 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addGitWidget, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
@@ -846,7 +846,9 @@ export class Toolkit {
     const changes = view("changes"), files = view("files");
     if (log?.type !== "stack" || !log.children?.some((child) => child.content?.mod === "git-tools") || !changes || !files) return null;
     if (this.app && this.herdr(["check", mod]).code !== 0) return null;
-    return { log, changes, files };
+    // Its branch widget (D21), as its git-tools layout has it on macOS; built the same where it hasn't.
+    const widget = findNode(tree, "git-vcs-widget");
+    return { log, changes, files, ...(widget?.content?.mod === "git-tools" && { widget }) };
   }
 
   /** Puts herdr-git's panels and the Git buttons into the Toolkit layout when herdr-git is usable, and
@@ -864,6 +866,13 @@ export class Toolkit {
       writeJson(file, added.tree);
       entry.git = added.original;
       this.log(`  ${t("installer.git.added", { layout: TOOLKIT_LAYOUT })}`);
+    } else if (source && hasGitPanels(tree)) {
+      // D21: a layout that got herdr-git's panels before the branch widget existed gets the widget only.
+      const next = addGitWidget(tree, source);
+      if (!next) return;
+      this.backup();
+      writeJson(file, next);
+      this.log(`  ${t("installer.git.widgetAdded", { layout: TOOLKIT_LAYOUT })}`);
     } else if (!source && entry.git && hasGitPanels(tree)) {
       this.backup();
       writeJson(file, removeGitPanels(tree, entry.git));

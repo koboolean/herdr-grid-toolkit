@@ -25,7 +25,7 @@ import {
   closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { GIT_BUTTONS, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { GIT_BUTTONS, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
@@ -280,6 +280,9 @@ export default class TerminalGrid extends View {
           if (this.gitMod && !findNode(layout(), GIT_BUTTONS)?.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: 150 });
           cx.notify();
         }
+        // herdr-git's branch widget (D21) shows only while its Mod is there (authored hidden).
+        const widget = findNode(layout(), GIT_WIDGET);
+        if (widget && Boolean(widget.hidden) === this.gitMod) run(this.gitMod ? "layout.show" : "layout.hide", { id: GIT_WIDGET });
       });
       this.gitMod = null;   // not known yet: nothing is fitted before the first look
       look(cx);
@@ -502,9 +505,11 @@ export default class TerminalGrid extends View {
     const gitBlock = findNode(tree, GIT_BUTTONS);
     // Herdr's tab bar shows Changes itself when it is on: then only the Git button is the Toolkit's.
     const git = gitBlock ? (enabled.includes("changes") ? 1 : 2) : 0;
-    const room = topRoom(width / zoom, { buttons: Boolean(appWindow()?.buttons), panels: enabled.length, git });
+    const widget = findNode(tree, GIT_WIDGET);
+    const room = topRoom(width / zoom, { buttons: Boolean(appWindow()?.buttons), panels: enabled.length, git, widget: Boolean(widget && !widget.hidden) });
     const bar = findNode(tree, BAR_ID);
     if (bar && (bar.size?.px ?? TOP_SIZES.bar) !== room.bar) run("layout.resize", { id: BAR_ID, px: room.bar });
+    if (room.widget !== undefined && (widget.size?.px ?? TOP_SIZES.widget) !== room.widget) run("layout.resize", { id: GIT_WIDGET, px: room.widget });
     if (gitBlock && room.git !== "hidden" && !gitBlock.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: room.gitPx });
     if (shared(ROOM_KEY) !== room.git) setShared(ROOM_KEY, room.git);
   }

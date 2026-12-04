@@ -21,21 +21,28 @@ export const TOP_ROW_ID = "toolkit-top";
 export const buttonSide = (platform) => platform === "darwin" ? "right" : "left";
 /** A 0 px tall block under the top row, as wide as it: tells the Grid Mod the row's width (D19). */
 export const ROW_METER = "tg-top-meter";
-/** Widths in the top row (px): the mode buttons' block, a Git button with and without its label. */
-export const TOP_SIZES = { bar: 60, label: 78, icon: 32, pad: 6 };
+/** Widths in the top row (px): the mode buttons' block, a Git button with and without its label, and
+ *  herdr-git's branch widget (D21) full and narrowed (it cuts the branch name short itself). */
+export const TOP_SIZES = { bar: 60, label: 78, icon: 32, pad: 6, widget: 240, widgetSmall: 140 };
 
 /** D19: what the Toolkit's top-row blocks may show in a row `row` px wide, so that Herdr's tab bar (or
  *  the Grid toolbar in its place) keeps `+`, Files/Changes (`panels` shown) and, when the system draws
  *  none (`buttons`), the window's minimize/maximize/close whole: the Toolkit gives way first, Git labels,
  *  then the Git buttons, then the mode buttons. `git`: how many Git buttons there are. */
-export function topRoom(row, { buttons = true, panels = 0, git = 0 } = {}) {
+export function topRoom(row, { buttons = true, panels = 0, git = 0, widget = false } = {}) {
   const keep = (buttons ? 135 : 45) + panels * 80;
   const avail = row - keep;
   const bar = avail >= TOP_SIZES.bar ? TOP_SIZES.bar : 0;
   const left = avail - bar;
   const labels = git * TOP_SIZES.label + TOP_SIZES.pad, icons = git * TOP_SIZES.icon + TOP_SIZES.pad;
-  const shown = !git ? "hidden" : left - labels >= 160 ? "labels" : left >= icons ? "icons" : "hidden";
-  return { bar, git: shown, gitPx: shown === "labels" ? labels : shown === "icons" ? icons : 0 };
+  // D21, what gives way as the row narrows: Git labels, the branch widget's width, the branch widget,
+  // the Git buttons (then the mode buttons, above). Each step leaves 160 px for the tabs.
+  const steps = !git ? [["hidden", 0]] : widget
+    ? [["labels", TOP_SIZES.widget], ["icons", TOP_SIZES.widget], ["icons", TOP_SIZES.widgetSmall], ["icons", 0]]
+    : [["labels", 0], ["icons", 0]];
+  const fits = ([face, px]) => face === "hidden" || (face === "icons" && !px ? left >= icons : left - (face === "labels" ? labels : icons) - px >= 160);
+  const [shown, widgetPx] = steps.find(fits) ?? ["hidden", 0];
+  return { bar, git: shown, gitPx: shown === "labels" ? labels : shown === "icons" ? icons : 0, ...(widget && { widget: widgetPx }) };
 }
 
 /** The row meter under the Toolkit's top row; false when there is no top row or it has one. Changes `tree`. */
@@ -204,6 +211,25 @@ function statusHome(tree) {
 // Mod is missing hidden, so the layout survives herdr-git being removed. The buttons are the Toolkit's
 // block in its bottom row, left of the Grid's mode buttons: the same place in both modes.
 export const GIT_BUTTONS = "tg-git-buttons";
+/** herdr-git's branch widget (D21): its own public view in a block of its own, as git-tools has it.
+ *  Authored hidden, so the layout survives herdr-git being removed; the Git buttons' copy shows it
+ *  while herdr-git's Mod is there. */
+export const GIT_WIDGET = "git-vcs-widget";
+function gitWidget(source, top) {
+  const content = source?.widget?.content?.mod === "git-tools" ? clone(source.widget.content) : { mod: "git-tools", props: { view: "vcs-widget" } };
+  return { id: GIT_WIDGET, type: "block", size: { px: TOP_SIZES.widget }, hidden: true, ...(top && { window_drag: true }), content };
+}
+
+/** `tree` with the branch widget just before the Git buttons, or null when it has it or no Git buttons
+ *  (D21: Toolkit layouts that got herdr-git's panels before the widget existed). Changes `tree`'s copy. */
+export function addGitWidget(tree, source) {
+  if (findNode(tree, GIT_WIDGET) || !findNode(tree, GIT_BUTTONS)) return null;
+  const next = clone(tree);
+  const row = only(next, (node) => node.id === GIT_BUTTONS)?.parent;
+  if (!row?.children) return null;
+  row.children.splice(row.children.findIndex((child) => child.id === GIT_BUTTONS), 0, gitWidget(source, row.id === TOP_ROW_ID));
+  return next;
+}
 const GIT_WRAP = "git-work";
 const GIT_LOG = "git-log";
 
@@ -225,7 +251,7 @@ export function addGitPanels(tree, source) {
   changes.content = clone(source.changes);
   files.content = clone(source.files);
   const at = row.children.findIndex((child) => child.id === BAR_ID);
-  row.children.splice(at < 0 ? row.children.length : at, 0,
+  row.children.splice(at < 0 ? row.children.length : at, 0, gitWidget(source, row.id === TOP_ROW_ID),
     { id: GIT_BUTTONS, type: "block", size: { px: 150 }, ...(row.id === TOP_ROW_ID && { window_drag: true }),
       content: { mod: MOD, props: { role: "git" } } });
   return { tree: next, original };
@@ -244,8 +270,8 @@ export function removeGitPanels(tree, original) {
     if (["changes", "files"].includes(child.id) && child.content?.mod === "git-tools" && original?.[child.id]) child.content = original[child.id];
   }
   const top = findNode(next, TOP_ROW_ID);
-  if (top?.children?.some((child) => child.id === GIT_BUTTONS)) top.children = top.children.filter((child) => child.id !== GIT_BUTTONS);
-  else if (buttons) removeFromStatusRow(next, GIT_BUTTONS);
+  if (top?.children?.some((child) => child.id === GIT_BUTTONS)) top.children = top.children.filter((child) => child.id !== GIT_BUTTONS && child.id !== GIT_WIDGET);
+  else if (buttons) { removeFromStatusRow(next, GIT_WIDGET); removeFromStatusRow(next, GIT_BUTTONS); }
   return next;
 }
 
