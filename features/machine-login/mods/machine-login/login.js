@@ -24,7 +24,9 @@ export const SCRIPT = 'trap : INT; hc machine login "$1"; c=$?; '
   + '[ -n "$HC_TERMINAL_ID" ] && hc kill "$HC_TERMINAL_ID" >/dev/null 2>&1; exit "$c"';
 
 /** The argv that logs in to `machine`, or null for a name hc would not have given. Windows has no
- *  /bin/sh: hc runs directly, so its pane closes with it, failure message included. */
+ *  /bin/sh: hc runs directly. Herdr 0.1.20 on Windows runs a tab's argv as
+ *  `powershell.exe -NoExit -Command "& 'hc' 'machine' 'login' '<name>'"`, so when hc ends, its
+ *  messages stay above a PowerShell prompt and the tab stays open until it is closed. */
 export function loginArgv(machine, message, platform) {
   if (typeof machine !== "string" || !MACHINE_NAME.test(machine)) return null;
   return platform === "windows" ? ["hc", "machine", "login", machine]
@@ -40,7 +42,9 @@ export function loginMachine(terminal) {
   if (!Array.isArray(argv) || terminal.state === "finished") return null;
   const wrapped = argv.findIndex((x, i) => x === "/bin/sh" && argv[i + 1] === "-c" && argv[i + 2] === SCRIPT && argv[i + 3] === MARKER);
   const direct = argv.findIndex((x, i) => x === "hc" && argv[i + 1] === "machine" && argv[i + 2] === "login" && i + 4 === argv.length);
-  const machine = wrapped >= 0 ? argv[wrapped + 4] : direct >= 0 ? argv[direct + 3] : null;
+  // Windows: the same argv as PowerShell's one `-Command` string (see loginArgv).
+  const powershell = argv.map((x) => /^& 'hc' 'machine' 'login' '([^']*)'$/.exec(x)?.[1]).find((name) => MACHINE_NAME.test(name ?? ""));
+  const machine = wrapped >= 0 ? argv[wrapped + 4] : direct >= 0 ? argv[direct + 3] : powershell ?? null;
   const front = terminal.foreground?.argv;
   if (!machine || (Array.isArray(front) && !front.includes(MARKER) && !(front.includes("machine") && front.includes("login")))) return null;
   return machine;

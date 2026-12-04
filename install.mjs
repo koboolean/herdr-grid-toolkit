@@ -186,9 +186,15 @@ export function removeUsageSlot(tree) {
 }
 
 /** The structure of a layout, without what clicks change (sizes, shown/hidden, the stack child,
- *  looks): what the Toolkit layout was built as, to tell a hand edit apart before deleting it. */
-export function shapeKey(tree) {
-  const walk = (node) => [node.id ?? null, node.type ?? null, node.content ?? null, (node.children ?? []).map(walk)];
+ *  looks): what the Toolkit layout was built as, to tell a hand edit apart before deleting it.
+ *  Herdr writes a layout back after `layout.set` (the Grid bar does that) with its own key order and
+ *  f32 numbers (`0.15` -> `0.15000000596046448`), so contents are compared in that form. `raw`: the
+ *  form manifests recorded before that (0.3.0 as first released). */
+export function shapeKey(tree, { raw = false } = {}) {
+  const canon = (value) => raw ? value : Array.isArray(value) ? value.map(canon)
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canon(value[key])]))
+    : typeof value === "number" ? Math.fround(value) : value;
+  const walk = (node) => [node.id ?? null, node.type ?? null, canon(node.content ?? null), (node.children ?? []).map(walk)];
   return crypto.createHash("sha256").update(JSON.stringify(walk(tree))).digest("hex").slice(0, 16);
 }
 
@@ -736,7 +742,14 @@ export class Toolkit {
         const state = this.appState();
         if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
         let same = false;
-        try { same = shapeKey(bareToolkit(readJson(ownFile))) === own.shape; } catch { /* changed beyond reading */ }
+        try {
+          const bare = bareToolkit(readJson(ownFile));
+          const main = path.join(this.home, "layouts", "main.json");
+          same = shapeKey(bare) === own.shape || shapeKey(bare, { raw: true }) === own.shape
+            // A manifest with a raw shape whose file Herdr has written back: judged against the `main`
+            // it was built from, while that main is unchanged.
+            || (exists(main) && shapeKey(readJson(main), { raw: true }) === own.shape && shapeKey(bare) === shapeKey(readJson(main)));
+        } catch { /* changed beyond reading */ }
         if (!same && !this.force) throw fail("installer.error.layoutChanged", { path: ownFile });
       }
       this.backup();
