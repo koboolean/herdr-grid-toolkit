@@ -37,7 +37,7 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 
 ## Toolkit 레이아웃과 herdr-git
 
-`install all`(또는 `install toolkit-layout`)은 Toolkit 자체 디자인(D18)으로 `layouts/koboolean-toolkit.json`(**Koboolean Toolkit**)을 만듭니다. macOS `git-tools`와 같은 모습을 Herdr 기본 Mod만으로 구성하며(검색·사이드바 접기가 있는 상단 브랜드 행, Spaces, Agents, 사이드바 하단의 Settings와 Add machine, Herdr 탭 바, Pane 헤더, Files와 Changes, Herdr 상태 정보), macOS와 Windows에서 같습니다. Herdr `main`의 복사본이 아니며 herdr-git도 필요 없습니다. 새 레이아웃으로 자동 전환하지 않으니 Ctrl+Shift+L(또는 `herdr-app do layout.switch '{"name":"koboolean-toolkit"}'`)로 선택하세요.
+`install all`(또는 `install toolkit-layout`)은 Toolkit 자체 디자인(D18)으로 `layouts/koboolean-toolkit.json`(**Koboolean Toolkit**)을 만듭니다. macOS `git-tools`와 같은 모습을 Herdr 기본 Mod만으로 구성하며(검색·사이드바 접기가 있는 상단 브랜드 행, Spaces, Agents, 사이드바 하단의 Settings와 Add machine, Herdr 탭 바, Pane 헤더, Files와 Changes, Herdr 상태 정보), macOS와 Windows에서 같습니다. Herdr `main`의 복사본이 아니며 herdr-git도 필요 없습니다. 새 레이아웃으로 자동 전환하지 않으니 macOS Cmd+Shift+L, Windows Ctrl+Shift+L(또는 `herdr-app do layout.switch '{"name":"koboolean-toolkit"}'`)로 선택하세요.
 
 - **상단 행:** Herdr 탭 바와 그 옆의 Toolkit 버튼입니다. Changes, herdr-git 브랜치 선택기, Git(herdr-git 설치 시, 그 사이에 다른 버튼 없음, D26), 그다음 터미널·Grid 모드 버튼 순서입니다. macOS에서는 `git-tools`처럼 탭 오른쪽에, Windows(와 Linux)에서는 탭 왼쪽에 있습니다. Herdr 0.1.20 탭 바가 최소화·최대화·닫기를 자기 오른쪽 끝에 직접 그리고 그 뒤에 다른 버튼을 받지 않기 때문입니다. 창 제어 자체를 빼면 이것이 OS 간 유일한 차이이며, 설치기가 실행되는 컴퓨터에 맞춰 정합니다. Files와 Changes는 설정을 따르고 Herdr 탭 바가(Grid 모드에서는 Grid 툴바가) 그립니다. 버튼 위치는 일반 모드와 Grid 모드에서 같고, Grid 모드에서는 Grid 툴바가 탭 바 자리를 대신합니다.
 - **하단 행:** 전체 너비에 Herdr 자체 상태 정보(Machine, 브랜치, Agent)만 표시합니다. Toolkit은 이 행에 아무것도 넣지 않으며, 다른 Mod는 자체 블록을 추가할 수 있습니다(`mod.json`의 `place` 또는 그 Mod의 설치기).
@@ -55,6 +55,7 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
   - herdr-git이 표시하는 내용에 맞춰 위젯 너비를 정하며(저장소가 아닌 폴더에서는 비어 있음, D27) Toolkit은 그 너비를 유지합니다. 창이 좁아지면 Git 이름 → 위젯 너비(최대 140 px) → 위젯 → Git 버튼 → 모드 버튼 순으로 줄어들고, 공간이 생기면 위젯 원래 너비가 돌아옵니다.
   - Herdr 탭 바가 Files와 Changes를 한 블록으로 그리므로 위젯을 그 사이에 둘 수 없습니다.
   - 이미 herdr-git 패널이 있는 Toolkit 레이아웃은 업데이트할 때 위젯만 추가됩니다.
+  - 세로 위치(D28): herdr-git은 시트 레이아웃 지원 이후(`bac5e44`) 위젯을 자기 블록의 아래쪽 35 px에 그립니다(자체 46 px 행 기준). Toolkit의 42 px 상단 행에서는 다른 버튼보다 약 4 px 아래에 보였으므로, Toolkit이 위젯 블록을 만들 때 위아래 4 px 여백(`padding`)과 행 색(`background`)을 줍니다. herdr-git 파일은 바꾸지 않습니다. 이미 위젯이 있는 레이아웃은 업데이트가 건드리지 않으므로, herdr-git을 올린 뒤 위젯이 내려와 보이면 `install toolkit-layout --rebuild`로 다시 만드세요(다른 Mod가 추가한 블록은 백업에 남으니 다시 넣어야 합니다).
 - herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. herdr-git 패널은 Koboolean Toolkit 레이아웃에도 추가됩니다: [herdr-git (선택 사항)](#herdr-git-선택-사항) 참고.
 
 ## Windows
@@ -205,6 +206,13 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
   - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, M3 Max에서 사용하는 Mod)는 Windows를 지원하지 않는다고 명시해 설치하지 않았습니다(BLOCKED_UPSTREAM).
   - 이 확인 이후: 다른 Mod의 파일이 있는 폴더에서는 늦게 기록된 캐시도 보존합니다(임시 폴더에서 S1–S5, `f873885`). 브랜치 위젯은 저장소가 아닌 Space에서 빈 240 px 블록을, 짧은 브랜치 이름 뒤에 빈 공간을 남기지 않으며, 창 크기 변경·최대화·복원, Grid 모드, 좁은 창에서도 마찬가지입니다(`78386f2`).
   - 미검증: Herdr 재시작, Light 테마, 로그인이 필요한 Machine의 Machine Login.
+- macOS 27.0, Herdr 0.1.20, hc 0.1.23, Node.js 24, M1, `fa2ac3c` Clean Install(`herdr-app do`·`status`·`shot`과 레이아웃 파일로 확인. 이 Mac에서는 실제 마우스·키보드 입력 없음):
+  - 초기화: 기존 환경(Usage Bar가 있던 Toolkit 0.3.0, herdr-git, 외부 Usage Bar, 이전 `terminal-grid` 레이아웃)을 이전 설치기의 `uninstall all`로 제거하고, 남은 것은 설정 폴더 밖 백업으로 옮겼으며, 창을 닫은 상태에서 Toolkit 공유 상태·단축키 섹션·레이아웃 설정을 지웠습니다. 결과: Herdr `main`, 기본 Mod만, 매니페스트와 Claude statusLine 없음.
+  - Toolkit 단독(새 Clone, README 절차): `install all`이 레이아웃을 만들되 전환하지 않았고 자기 단축키 섹션만 추가했으며 `status`와 `herdr-app check`를 통과했습니다. `npm test` 85건 모두 통과. 일반·Grid 모드, 저장된 Grid가 없을 때 첫 Grid 버튼에서 크기 선택표 열림, 이 Mac과 연결된 Machine의 셀, 저장된 Grid 즉시 복귀, 방향 이동(`cmd-alt-방향키` 경로 포함), 셀 초기화와 모든 셀 초기화(터미널 유지). 로그인할 Machine이 없어 Machine Login은 0 px. Git 버튼과 Usage Bar 없음, 하단 행은 Herdr 상태 정보.
+  - herdr-git을 나중에 설치(`3c891cf`, `node install.mjs`)한 뒤 `update all`: 패널과 Changes·브랜치 위젯·Git이 두 모드에서 그 순서로 추가됐고 Grid는 유지됐으며 `git-tools`에는 Toolkit 노드가 없습니다. 저장소가 아닌 셀에서는 위젯이 빈 공간 없이 접혔습니다. 여기서 발견: 이 herdr-git에서 브랜치 위젯이 약 4 px 아래에 보임(D28, 수정함. `install toolkit-layout --rebuild`로 확인). 함께 수정: 설치기 안내가 macOS에서도 `Ctrl+Shift+L`이라고 했음(실제 키는 `Cmd+Shift+L`).
+  - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, `422ae65`): 그 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하므로, 그 README의 수동 절차를 썼습니다(Mod 폴더 복사, Toolkit 레이아웃 하단 행의 Herdr 상태 왼쪽에 블록 하나). 두 모드에서 Codex 값과 함께 표시됐고 `update all`은 그 파일과 블록을 그대로 뒀습니다. `update all` 두 번: 두 번째는 변경도 백업도 없음(레이아웃을 직접 고친 뒤 첫 실행은 매니페스트만 다시 기록).
+  - 창 재시작 두 번(`app.quit` 후 Herdr 다시 열기): herdr-core 프로세스가 그대로였고 터미널 12개와 Machine 2대가 유지됐으며, 레이아웃·Grid·Git 컨트롤·Usage Bar가 그대로 돌아왔습니다.
+  - 미검증: 클릭과 드래그(크기 선택, 셀 선택 창, 셀 드래그, 경계), 좁은 창 순서(D19), 로그인이 필요한 Machine의 Machine Login, Usage Bar의 Claude 표시(Keychain 접근은 사용자가 승인할 사항), `bac5e44` 이전 herdr-git에서의 D28 여백, Light 테마.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
 
