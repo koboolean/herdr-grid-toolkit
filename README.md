@@ -107,7 +107,7 @@ Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-
 
 ## Getting Started
 
-1. Install, then pick **Grid Toolkit** with Cmd+Shift+L on macOS or Ctrl+Shift+L on Windows (or `herdr-app do layout.switch '{"name":"grid-toolkit"}'`). The installer never switches layouts for you.
+1. Install, then show **Grid Toolkit**: `herdr-app do layout.switch '{"name":"grid-toolkit"}'` shows it directly, or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
 2. Click the grid icon at the top (or press Cmd+Option+G / Ctrl+Shift+G). The first time, choose rows and columns.
 3. In an empty cell, click `+` and pick a terminal from any space or machine.
 4. Press the same key or icon to go back to your tabs, and again to bring the Grid back as you left it.
@@ -160,7 +160,7 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 
 | Action | macOS | Windows |
 |---|---|---|
-| Switch layouts (Herdr) | Cmd+Shift+L | Ctrl+Shift+L |
+| Next layout (Herdr's `layout.switch`, cycles through layouts) | Cmd+Shift+L | Ctrl+Shift+L |
 | Grid on / off (Grid Toolkit layout) | Cmd+Option+G | Ctrl+Shift+G |
 | Move between cells (in the Grid) | your `pane.go` keys (Cmd+Option+arrows by default) | your `pane.go` keys (Alt+arrows, Alt+H/J/K/L by default) |
 | Close safely (in the Grid) | your tab/pane close keys | your tab/pane close keys |
@@ -211,7 +211,7 @@ Your clone's folder name doesn't matter. The version stays 0.1.0, so the install
 
 - **moves the installer's folder** `herdr-koboolean-toolkit/` to `herdr-grid-toolkit/` whole (manifest and every backup as they were; only the manifest's own references are updated). If both folders exist, it stops without merging anything; keep the one you want and run it again.
 - **copies the layout** `koboolean-toolkit` as `grid-toolkit` (titled Grid Toolkit) as it stands: the Grid, sizes, herdr-git's views, blocks you or other Mods added, and its key section (`layout:koboolean-toolkit` → `layout:grid-toolkit`). Your Grid, terminals, agents, machine connections, keys and settings stay as they are.
-- **never switches layouts for you.** Switch to Grid Toolkit with Cmd+Shift+L / Ctrl+Shift+L; `status` reminds you. After that, a later `update all` removes `koboolean-toolkit` and the Toolkit's own keys in its section, unless you changed it since it was copied (then it stays and is reported).
+- **never switches layouts for you.** Show Grid Toolkit with `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, or press Cmd+Shift+L / Ctrl+Shift+L (next layout) until it shows; `status` reminds you. After that, a later `update all` removes `koboolean-toolkit` and the Toolkit's own keys in its section, unless you changed it since it was copied (then it stays and is reported).
 - **moves the language setting** to `grid-toolkit.language` the first time the Grid starts; until then it is read from `koboolean-toolkit.language`, which is never removed.
 
 Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in a folder of its own, and the only official way to copy them (`layout.clone`) switches layouts, so the new layout starts from the layout file's sizes and panels the first time you show it.

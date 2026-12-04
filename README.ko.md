@@ -107,7 +107,7 @@ cd herdr-grid-toolkit
 
 ## 시작하기
 
-1. 설치한 뒤 macOS Cmd+Shift+L, Windows Ctrl+Shift+L로 **Grid Toolkit**을 선택합니다(또는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
+1. 설치한 뒤 **Grid Toolkit**을 표시합니다. `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 바로 표시하거나, macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
 2. 상단의 그리드 아이콘을 누릅니다(또는 Cmd+Option+G / Ctrl+Shift+G). 처음에는 행과 열을 고릅니다.
 3. 빈 셀의 `+`를 눌러 어느 Space나 Machine의 터미널이든 고릅니다.
 4. 같은 키나 아이콘으로 탭 화면에 돌아가고, 다시 누르면 Grid가 그대로 돌아옵니다.
@@ -160,7 +160,7 @@ Grid 툴바의 지우개 버튼(셀 도구 옆, Grid 모드에서만 표시)은 
 
 | 동작 | macOS | Windows |
 |---|---|---|
-| 레이아웃 전환(Herdr) | Cmd+Shift+L | Ctrl+Shift+L |
+| 다음 레이아웃(Herdr의 `layout.switch`, 레이아웃을 차례로 전환) | Cmd+Shift+L | Ctrl+Shift+L |
 | Grid 켜기·끄기(Grid Toolkit 레이아웃) | Cmd+Option+G | Ctrl+Shift+G |
 | 셀 사이 이동(Grid) | 사용 중인 `pane.go` 키(기본 Cmd+Option+방향키) | 사용 중인 `pane.go` 키(기본 Alt+방향키, Alt+H/J/K/L) |
 | 안전한 닫기(Grid) | 사용 중인 탭·Pane 닫기 키 | 사용 중인 탭·Pane 닫기 키 |
@@ -211,7 +211,7 @@ Clone 폴더 이름은 그대로 두어도 됩니다. 버전은 0.1.0 그대로�
 
 - **설치기 폴더를 옮깁니다.** `herdr-koboolean-toolkit/`을 `herdr-grid-toolkit/`으로 통째로 옮기며, 매니페스트와 모든 백업은 그대로이고 매니페스트 안의 경로만 갱신합니다. 두 폴더가 모두 있으면 아무것도 합치지 않고 멈추므로, 사용할 폴더만 남긴 뒤 다시 실행하세요.
 - **레이아웃을 복사합니다.** `koboolean-toolkit`을 있는 그대로 `grid-toolkit`(제목 Grid Toolkit)으로 복사합니다. Grid, 크기, herdr-git 뷰, 사용자나 다른 Mod가 추가한 블록, 키 섹션(`layout:koboolean-toolkit` → `layout:grid-toolkit`)이 그대로입니다. Grid, 터미널, Agent, Machine 연결, 단축키, 설정은 바뀌지 않습니다.
-- **레이아웃을 자동으로 전환하지 않습니다.** Cmd+Shift+L / Ctrl+Shift+L로 Grid Toolkit으로 전환하세요(`status`가 알려 줍니다). 전환한 뒤의 `update all`이 `koboolean-toolkit`과 그 섹션의 Toolkit 단축키를 정리합니다. 복사 후 그 레이아웃을 바꿨다면 정리하지 않고 알려 줍니다.
+- **레이아웃을 자동으로 전환하지 않습니다.** `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 Grid Toolkit을 표시하거나, Cmd+Shift+L / Ctrl+Shift+L(다음 레이아웃)을 그 레이아웃이 나올 때까지 누르세요(`status`가 알려 줍니다). 전환한 뒤의 `update all`이 `koboolean-toolkit`과 그 섹션의 Toolkit 단축키를 정리합니다. 복사 후 그 레이아웃을 바꿨다면 정리하지 않고 알려 줍니다.
 - **언어 설정을 옮깁니다.** Grid가 처음 시작될 때 `grid-toolkit.language`로 옮기며, 그 전까지는 `koboolean-toolkit.language`를 읽습니다. 이전 키는 지우지 않습니다.
 
 Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 폴더에 보관하며, 이를 복사하는 유일한 공식 방법(`layout.clone`)은 레이아웃을 전환합니다. 그래서 새 레이아웃을 처음 표시할 때는 레이아웃 파일의 크기와 패널 상태에서 시작합니다.
