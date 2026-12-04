@@ -2385,6 +2385,27 @@ test("D22 (U1): an earlier Usage Mod's files the Toolkit replaced come back; its
   assert.match(said, /protocol\.mjs was changed since the Toolkit wrote it/);
   assert.match(said, /doesn't pass herdr-app check[\s\S]*error: something/);
   assert.doesNotMatch(said, /still have a usage-bar block/, "a Mod is there for it again");
+  // A collector already running during that update finishes after it (reproduced with the old
+  // collect.mjs): its cache comes back into the folder the earlier Mod keeps. The next run takes it out.
+  assert.equal(kit.manifest().usageRetired, true);
+  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), '{"windows":[]}');
+  lines.length = 0;
+  kit.backedUp = null;
+  kit.install([]);
+  assert.equal(exists("mods/usage-bar/.claude-quota.json"), false, "a cache written after the migration goes on the next run");
+  assert.match(lines.join("\n"), /removed 1 usage cache file/);
+  for (const [rel, data] of Object.entries(earlier)) assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar", rel), "utf8"), data, `${rel} untouched`);
+  const state = homeState(home), backups = herdrBackups(home).length;
+  kit.backedUp = null;
+  kit.install([]);
+  assert.deepEqual(homeState(home), state, "then nothing to do");
+  assert.equal(herdrBackups(home).length, backups);
+  // One written while a collector holds its lock stays for a later run.
+  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), "{}");
+  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json.lock"), "");
+  kit.backedUp = null;
+  kit.install([]);
+  assert.equal(exists("mods/usage-bar/.claude-quota.json"), true);
 });
 
 test("D22: Claude Code's statusLine: the Toolkit's alone goes, one it ran alongside comes back, anything else stays", (t) => {

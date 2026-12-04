@@ -471,7 +471,7 @@ export class Toolkit {
           targets.add(path.join(this.home, "mods", mod, file));
         }
       }
-      const retired = manifest.features[RETIRED];
+      const retired = manifest.features[RETIRED] ?? (manifest.usageRetired ? {} : null);
       if (retired) {
         // Its files (and earlier ones put back over them), its caches and lock, Claude Code's settings.
         const dir = path.join(this.home, "mods", RETIRED);
@@ -822,9 +822,9 @@ export class Toolkit {
   retire() {
     return this.transaction(() => {
       const manifest = this.manifest();
-      const before = JSON.stringify(manifest.features);
+      const before = JSON.stringify([manifest.features, manifest.usageRetired]);
       this.retireUsage(manifest);
-      if (JSON.stringify(manifest.features) !== before) this.saveManifest(manifest);
+      if (JSON.stringify([manifest.features, manifest.usageRetired]) !== before) this.saveManifest(manifest);
       return manifest;
     });
   }
@@ -846,7 +846,7 @@ export class Toolkit {
    *  files it runs and its caches stay, still recorded (`pending`), and the next run tries again. */
   retireUsage(manifest) {
     const entry = manifest.features[RETIRED];
-    if (!entry) return;
+    if (!entry) { if (manifest.usageRetired) this.sweepCaches(); return; }
     const held = this.releaseStatusLine();
     for (const layoutName of slotsOf(entry)) {
       const file = path.join(this.home, "layouts", `${layoutName}.json`);
@@ -893,21 +893,7 @@ export class Toolkit {
       }
     }
 
-    let cachesLeft = false;
-    if (!held && exists(dir)) {
-      const lock = path.join(dir, CACHE_LOCK);
-      if (exists(lock) && Date.now() - fs.statSync(lock).mtimeMs < LOCK_STALE) {
-        cachesLeft = true;   // a collector is writing right now: never take a live lock
-        this.log(`  ${t("installer.usage.cacheBusy")}`);
-      } else {
-        const caches = [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()].filter((name) => exists(path.join(dir, name)));
-        if (caches.length) {
-          this.backup();
-          for (const name of caches) fs.rmSync(path.join(dir, name));
-          this.log(`  ${t("installer.usage.cachesRemoved", { count: caches.length })}`);
-        }
-      }
-    }
+    const cachesLeft = !held && !this.sweepCaches();
     if (exists(dir) && !restored.length && !Object.keys(kept).length && !cachesLeft
         && fs.readdirSync(dir).every((name) => APP_WRITTEN.has(name))) {
       fs.rmSync(dir, { recursive: true });
@@ -926,7 +912,29 @@ export class Toolkit {
       if (held) this.log(`  ${t(`installer.usage.held.${held}`, { path: this.claudePaths().settings, files: Object.keys(kept).join(", ") || "-", command: `${installerCommand(this.source, this.platform)} update all`, error: this.claudeError ?? "" })}`);
     } else {
       delete manifest.features[RETIRED];
+      // A collector already running when this ran can still write its cache after it (seen: the old
+      // collect.mjs, loaded before, finishing its payload into a folder an earlier Mod keeps). Later runs
+      // take that out too: the cache names are the Toolkit collector's alone.
+      manifest.usageRetired = true;
     }
+  }
+
+  /** Removes the caches the Toolkit's collector writes in mods/usage-bar (and a lock it left). False when
+   *  its lock is younger than LOCK_STALE: a collector may be writing, so they stay for the next run. */
+  sweepCaches() {
+    const dir = path.join(this.home, "mods", RETIRED);
+    if (!exists(dir)) return true;
+    const lock = path.join(dir, CACHE_LOCK);
+    if (exists(lock) && Date.now() - fs.statSync(lock).mtimeMs < LOCK_STALE) {
+      this.log(`  ${t("installer.usage.cacheBusy")}`);
+      return false;
+    }
+    const caches = [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()].filter((name) => exists(path.join(dir, name)));
+    if (!caches.length) return true;
+    this.backup();
+    for (const name of caches) fs.rmSync(path.join(dir, name));
+    this.log(`  ${t("installer.usage.cachesRemoved", { count: caches.length })}`);
+    return true;
   }
 
   /** Takes the Toolkit's statusLine out of Claude Code's settings (backed up; a statusLine it ran
