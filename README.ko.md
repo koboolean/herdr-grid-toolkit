@@ -137,7 +137,16 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - Machine Login(macOS, Herdr 0.1.20): 사이드바 버튼으로 하는 실제 로그인은 사용자가 확인했습니다(Tailscale 연결을 중지했다가 복구해 로그인이 필요해진 Machine). 설치된 Mod에서는 0 px 블록에서도 동작해 15초마다 상태를 확인하는 것과, `terminals()`가 각 터미널의 `argv`를 정확히 제공해 로그인 터미널을 다시 찾을 수 있는 것을 확인했습니다. 종료 코드, Ctrl+C, 이름 처리, 중복 클릭, Grid 모드, 원격 Space 표시 중 실행, 늦거나 없는 `hc` 응답은 가상 Machine·터미널과 가짜 `hc`로 테스트했으며, 앱에서 하나하나 시도하지는 않았습니다. Linux와 Windows는 확인하지 않았습니다.
 - 앱 재실행 후 복원과 SSH는 미확인입니다.
 - Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. 이는 Toolkit 레이아웃이 생기기 전의 결과입니다. 아직 Windows에서 확인하지 않은 항목: Toolkit 레이아웃, sheet 레이아웃의 Grid와 Machine Login, herdr-git 없는 `install all`(모두 `test/fixtures/windows/`의 실제 Windows 레이아웃 파일로만 테스트), 다른 Machine의 Claude 사용량 읽기, Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율.
-- macOS, Herdr 0.1.20(독립 설치 전환 후): `npm test`가 통과합니다(PowerShell 전용 테스트는 건너뜀). 기존 herdr-git 환경에서 `update all`은 레이아웃, 단축키, 설정을 바꾸지 않았고 레이아웃도 추가하지 않았으며, `git-tools`의 Grid 전환은 양방향 모두 정상이었습니다. `install toolkit-layout`은 `koboolean-toolkit.json`을 만들었지만 전환하지 않았고, 자체 단축키 섹션만 추가했으며, `main`, `git-tools`, 설정은 바꾸지 않았습니다. 아직 확인하지 않은 항목: Toolkit 레이아웃을 실제로 화면에 표시(전환), Space·Agent·탭 선택으로 Grid 종료(D9), 앱 재시작 후 레이아웃 유지. 다른 Machine의 Claude 사용량: 설치된 Mod에서 원격 읽기와 계정 확인이 동작했으며, 두 번째 컴퓨터의 표시는 그 사용자가 확인합니다. Linux는 확인하지 않았습니다.
+- macOS, Herdr 0.1.20(독립 설치 전환 후): `npm test`가 통과합니다(PowerShell 전용 테스트는 건너뜀). 기존 herdr-git 환경에서 `update all`은 레이아웃, 단축키, 설정을 바꾸지 않았고 레이아웃도 추가하지 않았으며, `git-tools`의 Grid 전환은 양방향 모두 정상이었습니다. `install toolkit-layout`은 `koboolean-toolkit.json`을 만들었지만 전환하지 않았고, 자체 단축키 섹션만 추가했으며, `main`, `git-tools`, 설정은 바꾸지 않았습니다. Koboolean Toolkit 레이아웃에서 실제 클릭과 키 입력으로 확인한 항목:
+  - 표시: Herdr sheet 사이드바, 탭 바, Files/Changes, 하단 행이 모두 표시됩니다.
+  - Grid 진입·종료: 버튼, `Cmd+Alt+G`, 방향키 모두 동작하며 탭 바는 유지됩니다.
+  - Grid 종료 조건: 다른 Space·탭·Agent를 선택하면 Grid를 종료합니다. 셀 포커스, 사이드바 접기·펼치기·스크롤, Usage Bar 조작, 다른 앱으로 포커스 이동, 백그라운드 Agent 활동으로는 종료되지 않습니다.
+  - Grid 셀 구성은 다시 진입해도 그대로 복원됩니다.
+  - Pane gaps가 이 레이아웃에도 적용됩니다(확인 후 원복).
+  - `app.restart` 후 두 레이아웃, 실행 중인 Claude Code 세션을 포함한 모든 터미널, Grid, 설정, Mod 세 개가 그대로였습니다.
+  - Machine Login은 sheet 사이드바에서 로그인이 필요한 Machine과 접힌(rail) 상태의 표시를 확인했으며, 실제 로그인은 사용자가 확인했습니다.
+  - 다른 Machine의 Claude 사용량 표시는 그 Machine에서 사용자가 확인했습니다.
+  - 제한: 이미 선택된 항목을 다시 누르면 Grid가 종료되지 않습니다(해당 이벤트 없음). Linux는 확인하지 않았습니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
 
