@@ -2286,3 +2286,40 @@ test("Grid: a space, tab or agent picked elsewhere leaves the Grid; cells, re-pi
   await show({ space: "s3", tab: "t3", pane: "p3", terminal: "a3" });                // normal mode: nothing to do
   assert.equal(grid.active(), false);
 });
+
+test("--force only lets a hand-edited Toolkit layout go: every other protection stays", (t) => {
+  const { kit, write, read, exists } = fixture(t);
+  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  write("layouts/main.json", WINDOWS("main.json"));
+  kit.force = true;
+  // A koboolean-toolkit.json the Toolkit didn't make is never taken over.
+  write("layouts/koboolean-toolkit.json", { id: "mine", type: "row", children: [] });
+  assert.throws(() => kit.install(["terminal-grid", "toolkit-layout"]), /wasn't made by the Toolkit/);
+  assert.deepEqual(read("layouts/koboolean-toolkit.json"), { id: "mine", type: "row", children: [] });
+  fs.rmSync(path.join(kit.home, "layouts", "koboolean-toolkit.json"));
+  kit.install(["terminal-grid", "toolkit-layout"]);
+  // The layout on screen: neither rebuilt nor removed, with --force or not.
+  kit.appState = () => ({ version: "0.1.20", running: true, layout: "koboolean-toolkit" });
+  assert.throws(() => kit.install(["toolkit-layout"], { rebuild: true }), /shown now/);
+  assert.throws(() => kit.uninstall(["toolkit-layout"]), /shown now/);
+  assert.ok(exists("layouts/koboolean-toolkit.json"));
+  // Herdr's own layouts are never docked into; a Mod file the person edited is never overwritten.
+  assert.throws(() => kit.install(["usage-bar"], { dock: "main" }), /main/);
+  kit.appState = () => ({ version: "0.1.20", running: true, layout: "git-tools" });
+  fs.appendFileSync(path.join(kit.home, "mods", "terminal-grid", "core.js"), "\n// my change\n");
+  fs.appendFileSync(path.join(kit.source, "features", "terminal-grid", "mods", "terminal-grid", "core.js"), "\n// a new version\n");
+  assert.throws(() => kit.install(["terminal-grid"]), /core\.js/);
+  // What --force is for: a hand-edited Toolkit layout, removed after a backup.
+  const file = path.join(kit.home, "layouts", "koboolean-toolkit.json");
+  const edited = read("layouts/koboolean-toolkit.json");
+  findNode(edited, "sidebar-lists").children.push({ id: "mine", type: "block", content: { mod: "files" } });
+  fs.writeFileSync(file, JSON.stringify(edited));
+  kit.force = false;
+  assert.throws(() => kit.uninstall(["toolkit-layout"]), /changed by hand/);
+  kit.force = true;
+  kit.backedUp = null;
+  kit.uninstall(["toolkit-layout"]);
+  assert.equal(exists("layouts/koboolean-toolkit.json"), false);
+  const backup = kit.manifest().backups.map((rel) => path.join(kit.home, rel, "layouts", "koboolean-toolkit.json")).find((f) => fs.existsSync(f) && fs.readFileSync(f, "utf8").includes('"mine"'));
+  assert.ok(backup, "the hand-edited file is in a backup");
+});
