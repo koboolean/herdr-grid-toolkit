@@ -104,5 +104,13 @@
   - 다음 `update all`이 `koboolean-toolkit.json`과 그 키 섹션을 제거했고(백업에 있음) Herdr의 `layouts/.state/`는 건드리지 않았습니다(이전 레이아웃의 파일이 남아 있음). D29/D30(`20d6043`, `2e05656`)은 `update all`로 적용했습니다(카탈로그만 변경). 설치기 마지막 줄이 `layout.switch`를 안내합니다. D29 잠금 메시지는 macOS에 실제 사례가 없어(열린 파일이 있어도 폴더 이름 변경이 됨) 테스트로만 확인했습니다. `update all` 반복: 매니페스트만 한 번 쓴 뒤 변경과 새 백업 없음.
   - 모든 작업 후: 터미널 12개 그대로(로컬 2, M3 Max Machine 9, Windows Machine 1), Machine 2대 연결, herdr-core 프로세스 그대로, herdr-git과 Usage Bar 파일 해시 동일, 두 Mod `herdr-app check` 통과, 설치된 사본과 저장소 일치.
   - 미검증: 클릭이나 드래그가 필요한 모든 것(Grid 버튼, 크기 선택표, 셀 선택 창, 셀 초기화와 모든 셀 초기화 버튼, 브랜치 위젯 팝업, 창 드래그, 신호등 버튼), 등록된 Grid 단축키의 실제 키 입력, 좁은 창 순서, Grid 안의 M3 Max Machine 셀(저장된 Grid에 없고 바꾸지 않음), 로그인이 필요한 Machine의 Machine Login, Light 테마. 실제 폴더에서는 `restore`와 `uninstall`을 실행하지 않았습니다.
+- Windows 11 (26300), Herdr 0.1.20, PowerShell 5.1, D29·D30(`2e05656`):
+  - `npm test` 92건 중 91건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트).
+  - D29: 리브랜딩 전 설정 폴더의 복사본에서 `herdr-koboolean-toolkit/` 안 파일을 다른 프로세스가 공유 없이 연 상태로 영어·한국어 각각 실행했습니다.
+    - `manifest.json`을 잡은 경우: `update all`이 exit 1, `EBUSY ... open ...manifest.json`으로 멈춥니다. CLI가 `moveDataDir()`보다 먼저 매니페스트를 읽는 단계(install.mjs `main`의 `kit.manifest()`)에서 나는 오류라 새 번역 메시지에 닿지 않습니다.
+    - 다른 파일(백업)을 잡은 경우: Windows가 폴더 이름 변경을 `EPERM ... rename`으로 거부하며, D29는 이를 그대로 둡니다.
+    - 네 번 모두 두 언어에서 시스템 원문이 표시됐고 아무것도 바뀌지 않았습니다(이전 폴더, 매니페스트, 레이아웃, 단축키, 백업 29개 유지, `herdr-grid-toolkit/` 없음). 파일을 놓은 뒤 재실행하면 폴더 이동(백업 30개)과 레이아웃 복사가 완료됐습니다. 이름 변경 자체에서 EBUSY가 나는 경우는 Windows에서 관찰되지 않았습니다.
+  - D30: README(Getting Started, Shortcuts, Migrating)와 설치기 안내가 두 언어 모두 Ctrl+Shift+L을 다음 레이아웃으로 넘어가는 키로 설명하며, 목록을 연다는 안내는 없습니다. Windows PowerShell 5.1에서는 안내된 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`가 실패합니다(`args are not JSON: key must be a string`: PowerShell 5.1이 안쪽 따옴표를 제거함). `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`는 동작하며, Git Bash에서는 안내된 형식도 동작합니다. PowerShell 7은 설치되어 있지 않아 확인하지 않았습니다.
+  - 사용 중인 환경: `update all`이 Mod의 바뀐 번역 파일을 교체했고(백업 1개), 반복 실행은 변경도 백업도 없었습니다. Grid Toolkit 표시, 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, `grid-toolkit.language`(`ko`), 터미널 3개, Machine 연결이 그대로이며, 설치된 Mod와 번역 파일이 저장소와 같고 둘 다 `herdr-app check`를 통과합니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
