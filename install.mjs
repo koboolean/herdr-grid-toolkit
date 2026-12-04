@@ -11,7 +11,7 @@ import {
   LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, addToStatusRow, compactGridBar, installGrid, isIntegrated, removeFromStatusRow, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
@@ -35,6 +35,8 @@ const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
 const LAYOUT_NAME = /^[a-zA-Z0-9_-]+$/;
 /** Personal layouts `install --dock` gave a Usage Bar row (names checked again: the manifest is a file). */
 const dockedLayouts = (manifest) => (manifest.features["usage-bar"]?.docked ?? []).filter((name) => LAYOUT_NAME.test(name));
+/** The layouts a feature put its block in (`gitSlot`: git-tools, as manifests before 0.3.x said). */
+const slotsOf = (entry) => [...new Set([...(entry?.slots ?? []), ...(entry?.gitSlot ? ["git-tools"] : [])])].filter((name) => LAYOUT_NAME.test(name));
 // Written into mod folders by the app itself: never ours to copy or delete.
 const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 
@@ -51,8 +53,14 @@ export const FEATURES = {
   "usage-bar": { mod: "usage-bar", source: "koboolean-usage" },
   "terminal-grid": { mod: "terminal-grid" },
   "git-tools": { mod: "terminal-grid" },
+  "toolkit-layout": { mod: "terminal-grid" },
   "machine-login": { mod: "machine-login" },
 };
+/** What `all` installs: everything but the optional herdr-git integration (kept once installed). */
+const CORE = ["usage-bar", "terminal-grid", "toolkit-layout", "machine-login"];
+/** The layouts the Toolkit integrates with, by the feature that owns each. */
+const LAYOUT_OF = { [GIT_LAYOUT]: GIT_LAYOUT, "toolkit-layout": TOOLKIT_LAYOUT };
+const USAGE_SLOT = "tg-toolkit-usage";
 /** The features that are a Mod folder of their own. */
 const MODS = ["usage-bar", "terminal-grid", "machine-login"];
 
@@ -152,6 +160,43 @@ export function undockUsage(tree) {
     Object.assign(next, fields);
   }
   return next;
+}
+
+/** Layout `tree` with a Usage Bar slot: in herdr-git's `status-row` (layouts from Herdr 0.1.18),
+ *  else in the Toolkit's bottom row (sheet layouts). Null when the layout already shows a Usage Bar
+ *  anywhere (a `--dock` row included: one bar per layout) or has no place for one. */
+export function usageSlot(tree) {
+  if (modReferences({ x: tree }, "usage-bar").length) return null;
+  if (findNode(tree, USAGE_SLOT)) throw fail("installer.error.usageIdConflict");
+  const next = structuredClone(tree);
+  const block = { id: USAGE_SLOT, type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } };
+  const row = findNode(next, "status-row");
+  if (row?.type === "row") { row.children.unshift(block); return next; }
+  return addToStatusRow(next, block, { first: true }) ? next : null;
+}
+
+/** `tree` without the Usage Bar slot `usageSlot` added (null when there is none). */
+export function removeUsageSlot(tree) {
+  const next = structuredClone(tree);
+  const row = findNode(next, "status-row");
+  const before = JSON.stringify(next);
+  if (row?.children) row.children = row.children.filter((child) => child.id !== USAGE_SLOT || child.content?.mod !== "usage-bar");
+  removeFromStatusRow(next, USAGE_SLOT);
+  return JSON.stringify(next) === before ? null : next;
+}
+
+/** The structure of a layout, without what clicks change (sizes, shown/hidden, the stack child,
+ *  looks): what the Toolkit layout was built as, to tell a hand edit apart before deleting it. */
+export function shapeKey(tree) {
+  const walk = (node) => [node.id ?? null, node.type ?? null, node.content ?? null, (node.children ?? []).map(walk)];
+  return crypto.createHash("sha256").update(JSON.stringify(walk(tree))).digest("hex").slice(0, 16);
+}
+
+/** The Toolkit layout as built: `tree` without the Grid, the Usage Bar slot and the Machine Login block. */
+function bareToolkit(tree) {
+  let bare = isIntegrated(tree) ? removeGrid(tree, TOOLKIT_LAYOUT) : tree;
+  bare = removeUsageSlot(bare) ?? bare;
+  return removeBlock(bare) ?? bare;
 }
 
 // ---- files -------------------------------------------------------------------------------------
@@ -371,6 +416,7 @@ export class Toolkit {
       throw fail("installer.error.noHome", { home: this.home });
     }
     const state = this.appState();
+    this.appVersion = state.version;
     if (!this.app) return state;
     if (!state.version) {
       if (!this.force) throw fail("installer.error.noHerdr");
@@ -424,7 +470,7 @@ export class Toolkit {
       const manifest = this.manifest();
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
-        path.join(this.home, "layouts", `${GIT_LAYOUT}.json`)]);
+        path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)]);
       if (dock && !LAYOUT_NAME.test(dock)) throw fail("installer.error.invalidLayout");
       if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
       for (const name of dockedLayouts(manifest)) targets.add(path.join(this.home, "layouts", `${name}.json`));
@@ -465,22 +511,53 @@ export class Toolkit {
     }
   }
 
-  gitTools(manifest) {
-    const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+  /** Builds layouts/koboolean-toolkit.json from Herdr's current `main` (this platform's own), once:
+   *  later updates keep it as it is unless `rebuild`. Never switches to it. */
+  toolkitLayout(manifest, { rebuild = false } = {}) {
+    const file = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+    const entry = manifest.features["toolkit-layout"];
+    if (exists(file) && !entry) throw fail("installer.error.notOurLayout", { layout: TOOLKIT_LAYOUT });
+    if (exists(file) && !rebuild) return;
+    if (exists(file)) {
+      const state = this.appState();
+      if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
+    }
+    const mainFile = path.join(this.home, "layouts", "main.json");
+    if (!exists(mainFile)) throw fail("installer.error.noMain");
+    const base = { ...readJson(mainFile), title: "Koboolean Toolkit", cloned_from: { name: "main", version: this.appVersion ?? null } };
+    const tree = localized(() => installGrid(base, TOOLKIT_LAYOUT));
+    const backup = this.backup();
+    writeJson(file, tree);
+    Object.assign((manifest.features["toolkit-layout"] ??= { keys: [] }), { herdr: this.appVersion ?? null, base: "main", shape: shapeKey(base) });
+    // Rebuilt: the slots go in again below.
+    for (const name of ["usage-bar", "machine-login"]) {
+      const slots = manifest.features[name]?.slots;
+      if (slots) manifest.features[name].slots = slots.filter((layout) => layout !== TOOLKIT_LAYOUT);
+    }
+    this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
+  }
+
+  /** Puts the Terminal Grid into the layout `feature` owns (git-tools or the Toolkit layout) and
+   *  binds its keys in that layout's section. */
+  integrateGrid(manifest, feature) {
+    const layoutName = LAYOUT_OF[feature];
+    const file = path.join(this.home, "layouts", `${layoutName}.json`);
     if (!exists(file)) throw fail("installer.error.noGitTools");
     const tree = readJson(file);
-    if (isIntegrated(tree) && !manifest.features[GIT_LAYOUT]) throw fail("installer.error.otherGrid");
-    if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree))); }
+    if (isIntegrated(tree) && !manifest.features[feature]?.keys) throw fail("installer.error.otherGrid", { layout: layoutName });
+    if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree, layoutName))); }
     else if ([compactGridBar(tree), unnestWindowDrag(tree)].some(Boolean)) { this.backup(); writeJson(file, tree); }
-    const entry = (manifest.features[GIT_LAYOUT] ??= { keys: [] });
+    const entry = (manifest.features[feature] ??= { keys: [] });
+    entry.keys ??= [];
     entry.version = VERSION;
     if (!this.keys) return;
     const keysFile = path.join(this.home, "keys.json");
     const keys = exists(keysFile) ? readJson(keysFile) : {};
-    const legacy = manifest.features["terminal-grid"]?.keys ?? [];
+    // A toggle key from before the Grid lived in git-tools moves into git-tools' section.
+    const legacy = feature === GIT_LAYOUT ? manifest.features["terminal-grid"]?.keys ?? [] : [];
     const oldToggle = legacy.filter((binding) => binding.section === "global" && binding.action === `layout.switch:${LAYOUT}`);
     const cleaned = removeKeys(keys, oldToggle).keys;
-    const section = `layout:${GIT_LAYOUT}`;
+    const section = `layout:${layoutName}`;
     const toggle = this.platform === "darwin" ? "cmd-alt-g" : "ctrl-shift-g";
     const mine = {};
     if (cleaned.global?.[toggle] !== undefined || cleaned.terminal?.[toggle] !== undefined) {
@@ -575,7 +652,24 @@ export class Toolkit {
     return true;
   }
 
-  install(names, { dock = null } = {}) {
+  /** Adds `feature`'s block (Usage Bar or Machine Login) to `layoutName` once, recorded in its slots. */
+  slot(manifest, feature, layoutName) {
+    const file = path.join(this.home, "layouts", `${layoutName}.json`);
+    if (!exists(file)) return;
+    const tree = readJson(file);
+    const next = feature === "usage-bar" ? usageSlot(tree) : addBlock(tree);
+    if (!next) {
+      if (!modReferences({ x: tree }, FEATURES[feature].mod).length) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
+      return;
+    }
+    this.backup();
+    writeJson(file, next);
+    const entry = manifest.features[feature];
+    entry.slots = [...new Set([...slotsOf(entry), layoutName])];
+    delete entry.gitSlot;
+  }
+
+  install(names, { dock = null, rebuild = false } = {}) {
     if (names.includes("usage-bar") && !this.hasUsageSource()) {
       throw fail("installer.error.usageSource");
     }
@@ -587,7 +681,7 @@ export class Toolkit {
       if (configured.has(GIT_LAYOUT) && !exists(path.join(this.home, "layouts", `${GIT_LAYOUT}.json`))) {
         throw fail("installer.error.noGitTools");
       }
-      if (configured.has(GIT_LAYOUT)) configured.add("terminal-grid");
+      if (configured.has(GIT_LAYOUT) || configured.has("toolkit-layout")) configured.add("terminal-grid");
       for (const name of MODS) {
         if (!configured.has(name)) continue;
         const entry = (manifest.features[name] ??= {});
@@ -597,32 +691,14 @@ export class Toolkit {
         entry.version = VERSION;
         this.check(name);
       }
-      if (configured.has(GIT_LAYOUT)) this.gitTools(manifest);
-      if (configured.has("usage-bar")) {
-        const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-        if (exists(file)) {
-          const tree = readJson(file);
-          const row = findNode(tree, "status-row");
-          if (row?.type === "row" && !modReferences({ git: tree }, "usage-bar").length) {
-            if (findNode(tree, "tg-toolkit-usage")) throw fail("installer.error.usageIdConflict");
-            this.backup();
-            row.children.unshift({ id: "tg-toolkit-usage", type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } });
-            writeJson(file, tree);
-            manifest.features["usage-bar"].gitSlot = true;
-          }
-        }
-      }
-      if (configured.has("machine-login")) {
-        const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-        const tree = exists(file) ? readJson(file) : null;
-        const next = tree && addBlock(tree);
-        if (next) {
-          this.backup();
-          writeJson(file, next);
-          manifest.features["machine-login"].gitSlot = true;
-        } else if (!tree || !modReferences({ git: tree }, "machine-login").length) {
-          this.log(`  ${t("installer.machineLogin.noSpaces")}`);
-        }
+      if (configured.has("toolkit-layout")) this.toolkitLayout(manifest, { rebuild });
+      for (const feature of [GIT_LAYOUT, "toolkit-layout"]) if (configured.has(feature)) this.integrateGrid(manifest, feature);
+      // The Usage Bar and Machine Login go into every layout the Toolkit integrates with, also
+      // when that layout comes later. Other layouts (herdr-git's git-tools unless integrated) are left.
+      const layouts = Object.keys(LAYOUT_OF).filter((feature) => manifest.features[feature]).map((feature) => LAYOUT_OF[feature]);
+      for (const feature of ["usage-bar", "machine-login"]) {
+        if (!configured.has(feature) && !manifest.features[feature]) continue;
+        for (const layoutName of layouts) this.slot(manifest, feature, layoutName);
       }
       if (dock) this.dock(dock, manifest);
       this.saveManifest(manifest);
@@ -650,6 +726,19 @@ export class Toolkit {
       if (selected.has("terminal-grid") && manifest.features[GIT_LAYOUT] && !selected.has(GIT_LAYOUT)) {
         throw fail("installer.error.removeGitToolsFirst");
       }
+      if (selected.has("terminal-grid") && manifest.features["toolkit-layout"] && !selected.has("toolkit-layout")) {
+        throw fail("installer.error.removeLayoutFirst");
+      }
+      const own = manifest.features["toolkit-layout"];
+      const ownFile = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+      if (own && selected.has("toolkit-layout") && exists(ownFile)) {
+        // Checked before anything changes: the shown layout can't be taken away, and hand edits stay.
+        const state = this.appState();
+        if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
+        let same = false;
+        try { same = shapeKey(bareToolkit(readJson(ownFile))) === own.shape; } catch { /* changed beyond reading */ }
+        if (!same && !this.force) throw fail("installer.error.layoutChanged", { path: ownFile });
+      }
       this.backup();
       const keysFile = path.join(this.home, "keys.json");
       let keys = exists(keysFile) ? readJson(keysFile) : null;
@@ -667,6 +756,14 @@ export class Toolkit {
         }
         delete manifest.features[GIT_LAYOUT];
       }
+      if (own && selected.has("toolkit-layout")) {
+        if (exists(ownFile)) fs.rmSync(ownFile);   // the backup above keeps it
+        if (keys) keys = removeKeys(keys, own.keys).keys;
+        delete manifest.features["toolkit-layout"];
+        for (const name of ["usage-bar", "machine-login"]) {
+          if (manifest.features[name]) manifest.features[name].slots = slotsOf(manifest.features[name]).filter((layout) => layout !== TOOLKIT_LAYOUT);
+        }
+      }
       for (const name of ["terminal-grid", "usage-bar", "machine-login"]) {
         const feature = manifest.features[name];
         if (!selected.has(name) || !feature) continue;
@@ -680,20 +777,12 @@ export class Toolkit {
           }
           if (keys) keys = removeKeys(keys, feature.keys).keys;
         }
-        if (feature.gitSlot && name === "machine-login") {
-          const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-          const next = exists(file) ? removeBlock(readJson(file)) : null;
+        for (const layoutName of name === "terminal-grid" ? [] : slotsOf(feature)) {
+          const file = path.join(this.home, "layouts", `${layoutName}.json`);
+          if (!exists(file)) continue;
+          const tree = readJson(file);
+          const next = name === "machine-login" ? removeBlock(tree) : removeUsageSlot(tree);
           if (next) writeJson(file, next);
-        } else if (feature.gitSlot) {
-          const file = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-          if (exists(file)) {
-            const tree = readJson(file);
-            const row = findNode(tree, "status-row");
-            if (row?.children) {
-              row.children = row.children.filter((child) => child.id !== "tg-toolkit-usage" || child.content?.mod !== "usage-bar");
-              writeJson(file, tree);
-            }
-          }
         }
         for (const docked of name === "usage-bar" ? dockedLayouts(manifest) : []) {
           const file = path.join(this.home, "layouts", `${docked}.json`);
@@ -763,15 +852,17 @@ export class Toolkit {
       : state.running ? t("installer.status.running", { layout: state.layout ?? "?" }) : t("installer.status.notRunning");
     this.log(t("installer.status.herdr", { version: state.version ?? t("installer.status.notFound"), connection }));
     this.log(t("installer.status.toolkit", { version: VERSION, minimum: MIN_APP }));
-    const gitFile = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
-    let integrated = null;   // null: no git-tools layout (or one that can't be read)
-    try { integrated = isIntegrated(readJson(gitFile)); } catch { /* missing or invalid */ }
+    const integratedIn = (layoutName) => {   // null: no such layout (or one that can't be read)
+      try { return isIntegrated(readJson(path.join(this.home, "layouts", `${layoutName}.json`))); } catch { return null; }
+    };
     for (const [name, feature] of Object.entries(FEATURES)) {
       const entry = manifest.features[name];
-      // git-tools is an integration into a layout, not a Mod folder: judge it by that layout.
-      const present = name === GIT_LAYOUT ? integrated : exists(path.join(this.home, "mods", feature.mod));
-      const state = name === GIT_LAYOUT && integrated === null ? t("installer.status.noGitLayout")
-        : name === GIT_LAYOUT && !integrated ? t("installer.status.notIntegrated")
+      // git-tools and the Toolkit layout are integrations into a layout, not Mod folders: judge them by it.
+      const layoutName = LAYOUT_OF[name];
+      const integrated = layoutName ? integratedIn(layoutName) : null;
+      const present = layoutName ? integrated : exists(path.join(this.home, "mods", feature.mod));
+      const state = layoutName && integrated === null ? t(name === GIT_LAYOUT ? "installer.status.noGitLayout" : "installer.status.noLayout", { layout: layoutName })
+        : layoutName && !integrated ? t("installer.status.notIntegrated", { layout: layoutName })
         : entry ? t("installer.status.installed", { version: entry.version })
         : present ? t("installer.status.present") : t("installer.status.notInstalled");
       this.log(`${name.padEnd(14)} ${state}`);
@@ -792,6 +883,7 @@ export function parseArgs(argv) {
     else if (arg === "--no-keys") options.keys = false;
     else if (arg === "--home") options.home = argv[++i];
     else if (arg === "--dock") options.dock = argv[++i];
+    else if (arg === "--rebuild") options.rebuild = true;
     else if (arg === "--lang") options.lang = argv[++i];
     else if (arg.startsWith("--")) throw fail("installer.error.unknownOption", { option: arg });
     else options.names.push(arg);
@@ -799,12 +891,15 @@ export function parseArgs(argv) {
   return options;
 }
 
-export function featureNames(names, fallbackAll) {
+/** The features to act on, in install order. `all` (or nothing, for install) is the core set plus the
+ *  optional integrations already `installed` (herdr-git's git-tools is never added by `all` itself). */
+export function featureNames(names, fallbackAll, installed = []) {
+  const all = Object.keys(FEATURES).filter((name) => CORE.includes(name) || installed.includes(name));
   if (!names.length) {
-    if (fallbackAll) return Object.keys(FEATURES);
+    if (fallbackAll) return all;
     throw fail("installer.error.nameUninstall");
   }
-  if (names.includes("all")) return Object.keys(FEATURES);
+  if (names.includes("all")) return all;
   for (const name of names) if (!FEATURES[name]) throw fail("installer.error.unknownFeature", { name, list: Object.keys(FEATURES).join(", ") });
   // usage-bar first, so a grid installed in the same run finds it.
   return Object.keys(FEATURES).filter((name) => names.includes(name));
@@ -826,14 +921,17 @@ export function main(argv, env = process.env) {
         kit.linkClaude({ env });
         break;
       }
-      const requested = featureNames(options.names, true);
+      const installed = Object.keys(kit.manifest().features).filter((name) => FEATURES[name]);
       const bulk = !options.names.length || options.names.includes("all");
+      // `update all` updates what is installed: it never adds a new layout to an existing setup.
+      const requested = bulk && options.command === "update" && installed.length
+        ? Object.keys(FEATURES).filter((name) => installed.includes(name)) : featureNames(options.names, true, installed);
       const names = bulk && !kit.hasUsageSource() ? requested.filter(name => name !== "usage-bar") : requested;
       if (bulk && names.includes("usage-bar")) {
-        kit.install(names.filter(name => name !== "usage-bar"));
+        kit.install(names.filter(name => name !== "usage-bar"), { rebuild: options.rebuild });
         try { kit.install(["usage-bar"], { dock: options.dock ?? null }); }
         catch (error) { throw fail("installer.install.usageFailed", { error: error.message }); }
-      } else kit.install(names, { dock: options.dock ?? null });
+      } else kit.install(names, { dock: options.dock ?? null, rebuild: options.rebuild });
       console.log(t("installer.install.success"));
       if (names.includes("usage-bar") && kit.claudeLink(env).kind !== "toolkit" && kit.claudeLink(env).kind !== "missing") {
         console.log(t("installer.install.claudeHint", { command: `${installerCommand(kit.source, kit.platform)} install ${CLAUDE_LINK}` }));
@@ -845,7 +943,7 @@ export function main(argv, env = process.env) {
       // Removing the Usage Bar removes the collect.mjs the statusLine runs: take the link out first.
       if (all || options.names.includes(CLAUDE_LINK) || options.names.includes("usage-bar")) kit.unlinkClaude({ env });
       const names = options.names.filter(name => name !== CLAUDE_LINK);
-      if (names.length) kit.uninstall(featureNames(names, false));
+      if (names.length) kit.uninstall(featureNames(names, false, Object.keys(kit.manifest().features)));
       break;
     }
     case "restore":

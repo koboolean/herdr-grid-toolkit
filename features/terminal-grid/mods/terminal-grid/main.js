@@ -25,7 +25,7 @@ import {
   closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
@@ -96,7 +96,8 @@ function waiting(machine) {
 }
 
 const standalone = () => shared("layout") === LAYOUT && layout()?.id === ROOT_ID;
-const integrated = () => shared("layout") === GIT_LAYOUT && isIntegrated(layout());
+// Any layout carrying the Grid (herdr-git's git-tools, the Toolkit's own), judged by its nodes.
+const integrated = () => isIntegrated(layout());
 const onGrid = () => standalone() || (integrated() && gridActive(layout()));
 
 // The layout write in flight. Module scope is shared by every copy and outlives them, but
@@ -549,6 +550,8 @@ export default class TerminalGrid extends View {
           tx("grid.mode.grid"), () => this.openSizes(), grid, 26));
     }
     const standalone = this.role === "bar";
+    // Sheet layouts keep Herdr's tab bar, window buttons and Files/Changes: the toolbar heads the Grid.
+    const inline = Boolean(props()?.inline);
     const state = load();
     const font = Number(layout()?.font_size) || Number(settings()?.font_size) || 14;
     const adjust = change => {
@@ -563,7 +566,7 @@ export default class TerminalGrid extends View {
       .tooltip(label).accessibility_label(label).disabled(disabled).on_click(action).child(text);
     const w = appWindow();
     const side = findNode(layout(), "sidebar");
-    const inset = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
+    const inset = !inline && w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
       ? Math.max(5, 78 / (Number(settings()?.zoom) || 1) - (standalone || side?.hidden ? 0 : side?.size?.px ?? 0)) : 5;
     return h_flex().id("tg-bar-root").size_full().items_center().gap(3).pl(inset).pr(5).bg(t.chrome)
       .border_b(1).border_color(t.border)
@@ -583,7 +586,7 @@ export default class TerminalGrid extends View {
         tx("grid.cell.add"), () => save(restoreCell(load())))))
       .child(iconButton(t, "tg-even-cells", "grid", tx("grid.cell.even"), () => run("terminal-grid.even-cells")))
       .child(div().flex_1().min_w(0))
-      .when(!standalone, el => el.children(this.panelButtons(t)))
+      .when(!standalone && !inline, el => el.children(this.panelButtons(t)))
       .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
         () => run("layout.switch", { name: backTarget() }))));
   }

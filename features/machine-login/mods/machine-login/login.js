@@ -69,19 +69,24 @@ export const loginTerminal = (terminals, machine) =>
 /** Height of the block for `count` rows: 0 hides it (it stays a shown block, so its copy runs). */
 export const blockHeight = (count) => (count ? count * ROW_HEIGHT + 8 : 0);
 
-/** git-tools layout `tree` with the block under the Spaces list, or null when it has one already or
- *  there is no Spaces list to put it under. */
+/** The Spaces list: the `spaces` Mod (layouts from Herdr 0.1.18) or `sheet-side` showing its
+ *  spaces part (Herdr 0.1.20's sheet layouts). */
+const isSpaces = (node) => node.content?.mod === "spaces" || (node.content?.mod === "sheet-side" && node.content.props?.part === "spaces");
+
+/** Layout `tree` with the block under the Spaces list, or null when it has one already, or when
+ *  there isn't exactly one Spaces list in a column to put it under (never a guess). */
 export function addBlock(tree) {
   if (findParent(tree, (node) => node.content?.mod === MOD)) return null;
+  if (countNodes(tree, isSpaces) !== 1) return null;
   // Only a vertical list: a block beside Spaces in a row would take its width, not sit under it.
-  const parent = findParent(tree, (node) => node.content?.mod === "spaces");
-  if (parent?.type !== "column") return null;
+  if (findParent(tree, isSpaces)?.type !== "column") return null;
   const next = structuredClone(tree);
-  const list = findParent(next, (node) => node.content?.mod === "spaces");
-  const at = list.children.findIndex((node) => node.content?.mod === "spaces");
-  list.children.splice(at + 1, 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
+  const list = findParent(next, isSpaces);
+  list.children.splice(list.children.findIndex(isSpaces) + 1, 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
   return next;
 }
+
+const countNodes = (node, test) => (test(node) ? 1 : 0) + (node?.children ?? []).reduce((sum, child) => sum + countNodes(child, test), 0);
 
 /** `tree` without the installer's block, or null when it has none. */
 export function removeBlock(tree) {

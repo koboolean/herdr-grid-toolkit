@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -57,6 +58,7 @@ test("Grid assignment applies from a deferred Mod task after rendering", async (
     panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }],
     settings: () => ({ font_size: 14 }),
     appWindow: () => ({ platform: "macos" }),
+    focused: () => null,
     exec: async (_command, args) => {
       writes.push(args);
       tree = JSON.parse(args[2]).layout;
@@ -1115,7 +1117,7 @@ test("installer: a failure part way restores overwritten files and removes only 
   write("mods/terminal-grid/i18n/locales/en.js", "// an i18n file that was here before\n");
   write("mods/terminal-grid/notes.md", "the person's own file");
   const before = snapshot(home);
-  assert.throws(() => kit.install(["terminal-grid", "git-tools", "machine-login"]), /work-body\/main/);
+  assert.throws(() => kit.install(["terminal-grid", "git-tools", "machine-login"]), /active-tab block/);
   const after = snapshot(home);
   // A backup is the only addition: it holds the state before the run.
   for (const name of Object.keys(after)) if (!name.startsWith("herdr-koboolean-toolkit")) assert.equal(after[name], before[name], name);
@@ -1202,7 +1204,7 @@ test("a failed integration rolls back copied mods while retaining the backup", (
   const { kit, write, read, exists } = fixture(t);
   const incompatible = { id: "root", type: "column", children: [] };
   write(gitFile, incompatible);
-  assert.throws(() => kit.install(["usage-bar", "git-tools"]), /work-body/);
+  assert.throws(() => kit.install(["usage-bar", "git-tools"]), /active-tab block/);
   assert.deepEqual(read(gitFile), incompatible);
   assert.equal(exists("mods/usage-bar/main.js"), false);
   assert.equal(exists("mods/terminal-grid/main.js"), false);
@@ -1748,13 +1750,11 @@ test("machine-login installs with all, adds its block once, survives update, and
   assert.equal(exists("mods/machine-login/main.js"), false);
   assert.ok(findNode(read(gitFile), "tg-git-terminal-mode"), "the Grid integration stays");
   assert.ok(exists("mods/terminal-grid/main.js") && exists("mods/usage-bar/main.js"));
-  // A layout without a Spaces column: told, nothing added.
+  // herdr-git's git-tools without the Toolkit's integration is not touched (S4).
   const plain = fixture(t);
   fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(plain.kit.source, "features", "machine-login"), { recursive: true });
-  const logs = []; plain.kit.log = (line) => logs.push(line);
   plain.kit.install(["machine-login"]);
   assert.deepEqual(plain.read(gitFile), original);
-  assert.ok(logs.some((line) => /machine-login/.test(line)), logs.join("\n"));
 });
 
 test("machine login Mod: a late answer never overrides a newer check; unanswered checks are capped", async () => {
@@ -2052,4 +2052,217 @@ test("collector: after another account signs in, the earlier account's cache is 
   const fresh = JSON.parse(c.run(["claude"]).stdout);
   assert.equal(fresh.status, "ok");
   assert.equal(fresh.windows[0].usedPercent, 7);
+});
+
+// ---- Standalone install and sheet layouts (D7) ---------------------------------------------------
+// Real Herdr 0.1.20 layouts from Windows, used as they are. Herdr 0.1.20's main.json has the same
+// content on macOS (content SHA-256 checked against a macOS install), so main.json stands for both.
+
+const WINDOWS = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/windows/${name}`, import.meta.url), "utf8"));
+const contentHash = (value) => require256(JSON.stringify(value));
+function require256(text) { return crypto.createHash("sha256").update(text).digest("hex"); }
+const idsIn = (node, out = new Set()) => { if (node?.id) out.add(node.id); for (const c of node?.children ?? []) idsIn(c, out); return out; };
+
+test("windows fixtures are the originals (content SHA-256)", () => {
+  assert.equal(contentHash(WINDOWS("main.json")), "c0588fbf1c2e4f88a37bf5b0c208b9b5eb6d7417fc3142f2a49e2c7d3d0c6570");
+  assert.equal(contentHash(WINDOWS("git-tools.json")), "dc77cfa33aa630ff7000c369caf79ca776d70425fbe04774f1e7ae1c6313f1d0");
+  assert.equal(contentHash(WINDOWS("git-tools.pre-dock.json")), "bc9da81c02768a46f6f10e2026673e6dd09ba661ad7f2b84b9a82b6835e62f57");
+  // The Usage Bar dock on Windows is exactly what --dock makes of herdr-git's git-tools.
+  assert.deepEqual(dockUsage(WINDOWS("git-tools.pre-dock.json")), WINDOWS("git-tools.json"));
+});
+
+test("sheet layout: the Grid wraps main where it is and leaves the tab bar, window buttons and options alone", () => {
+  for (const name of ["main.json", "git-tools.pre-dock.json", "git-tools.json"]) {
+    const before = WINDOWS(name);
+    const tree = installGrid(before, "x");
+    // Everything Herdr's options and buttons point at is still there, unchanged.
+    for (const id of Object.values(before.options.pane_gaps.set).flatMap(Object.keys)) assert.ok(findNode(tree, id), `${name}: ${id}`);
+    for (const id of ["main", "panel", "panel-body", "sheet", "tabs", "sidebar-top", "spaces", "work-bottom"]) {
+      assert.deepEqual(findNode(tree, id).id === "main" || id === "sheet" ? findNode(tree, id).content ?? null : findNode(tree, id), id === "main" || id === "sheet" ? findNode(before, id).content ?? null : findNode(before, id), `${name}: ${id}`);
+    }
+    assert.deepEqual(findNode(tree, "main"), findNode(before, "main"), "main itself is untouched");
+    for (const id of ["git-work", "git-log", "git-log-panel", "git-console"]) assert.deepEqual(findNode(tree, id) && findNode(tree, id).id, findNode(before, id) && id);
+    if (findNode(before, "git-log")) assert.deepEqual(findNode(tree, "git-log"), findNode(before, "git-log"), "herdr-git's Git panel");
+    const { children: _a, ...rootAfter } = tree, { children: _b, ...rootBefore } = before;
+    assert.deepEqual(rootAfter, rootBefore, "root fields: options, preview, titlebar, traffic_lights, padding…");
+    assert.equal(findNode(tree, "git-tabs"), null, "no row is added around Herdr's tab bar");
+    // The mode button sits in the Toolkit's bottom row, above Herdr's work-bottom margin.
+    const work = findNode(tree, "work");
+    const at = work.children.findIndex((c) => c.id === "toolkit-status");
+    assert.equal(work.children[at + 1].id, "work-bottom");
+    assert.deepEqual(work.children[at].children.map((c) => c.id), ["tg-bar"]);
+    // Grid mode: the tab bar (and its window buttons) stays; the toolbar heads the Grid.
+    const grid = setIntegratedMode(tree, normalize(), true, 13);
+    assert.deepEqual(findNode(grid, "tabs"), findNode(before, "tabs"));
+    const toolbar = findNode(grid, "tg-grid").children[0].content.props;
+    assert.deepEqual([toolbar.role, toolbar.inline], ["controls", true]);
+    assert.equal(gridActive(grid), true);
+    // And out again: the layout as it was.
+    assert.deepEqual(removeGrid(setIntegratedMode(grid, normalize(), false), "x"), before);
+  }
+});
+
+test("sheet layout: Usage Bar and Grid share the bottom row, and each leaves without the other", async () => {
+  const { usageSlot, removeUsageSlot } = await import("../install.mjs");
+  const before = WINDOWS("git-tools.pre-dock.json");
+  const both = usageSlot(installGrid(before, "x"));
+  assert.deepEqual(findNode(both, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-bar"]);
+  const usageOnly = removeGrid(both, "x");
+  assert.deepEqual(findNode(usageOnly, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage"]);
+  assert.deepEqual(removeUsageSlot(usageOnly), before, "the row goes with its last block");
+  const gridOnly = removeUsageSlot(both);
+  assert.deepEqual(findNode(gridOnly, "toolkit-status").children.map((c) => c.id), ["tg-bar"]);
+  assert.deepEqual(removeGrid(gridOnly, "x"), before);
+  // A layout that already shows a Usage Bar (the root dock) gets no second one.
+  assert.equal(usageSlot(WINDOWS("git-tools.json")), null);
+  // Machine Login goes under sheet-side's Spaces list.
+  const ml = ML.addBlock(before);
+  assert.deepEqual(findNode(ml, "sidebar-lists").children.map((c) => c.id), ["spaces", ML.BLOCK_ID, "agents"]);
+  assert.deepEqual(ML.removeBlock(ml), before);
+});
+
+test("ambiguous or unknown layouts are refused before anything changes", () => {
+  const twice = WINDOWS("main.json");
+  findNode(twice, "sheet").children.push({ id: "main-2", type: "block", content: { tab: "active" } });
+  assert.throws(() => installGrid(twice, "x"), (error) => error.code === "gitToolsArea");
+  const noBar = WINDOWS("main.json");
+  findNode(noBar, "work").children = findNode(noBar, "work").children.filter((c) => c.id !== "tabs");
+  assert.throws(() => installGrid(noBar, "x"), (error) => error.code === "gitToolsArea");
+  const twoLists = WINDOWS("main.json");
+  findNode(twoLists, "sidebar-lists").children.push({ id: "spaces-2", type: "block", content: { mod: "sheet-side", props: { part: "spaces" } } });
+  assert.equal(ML.addBlock(twoLists), null, "two Spaces lists: no guess");
+});
+
+function standalone(t, { main = WINDOWS("main.json"), git = null } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-solo-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, "layouts"));
+  fs.writeFileSync(path.join(home, "layouts", "main.json"), JSON.stringify(main, null, 2));
+  if (git) fs.writeFileSync(path.join(home, "layouts", "git-tools.json"), JSON.stringify(git, null, 2));
+  fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ global: { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close" } }));
+  const run = (...args) => spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, ...args, "--home", home, "--no-app"],
+    { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(home, name), "utf8"));
+  const has = (name) => fs.existsSync(path.join(home, name));
+  const snapshot = () => Object.fromEntries(fs.readdirSync(path.join(home, "layouts")).filter((f) => f.endsWith(".json"))
+    .map((f) => [f, fs.readFileSync(path.join(home, "layouts", f), "utf8")]));
+  const manifest = () => read("herdr-koboolean-toolkit/manifest.json");
+  return { home, run, read, has, snapshot, manifest };
+}
+
+test("S1: with only Herdr, install all builds the Toolkit layout from main, with every feature, and repeats cleanly", (t) => {
+  const s = standalone(t);
+  const main = fs.readFileSync(path.join(s.home, "layouts", "main.json"), "utf8");
+  let r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(s.home, "layouts", "main.json"), "utf8"), main, "Herdr's main is never written");
+  assert.equal(s.has("layouts/git-tools.json"), false, "no herdr-git layout needed or made");
+  const tree = s.read("layouts/koboolean-toolkit.json");
+  assert.equal(tree.title, "Koboolean Toolkit");
+  assert.equal(tree.cloned_from.name, "main");
+  assert.ok(gridIntegration.isIntegrated(tree));
+  assert.deepEqual(findNode(tree, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-bar"]);
+  assert.ok(findNode(tree, ML.BLOCK_ID));
+  const keys = s.read("keys.json");
+  assert.equal(keys["layout:koboolean-toolkit"]["cmd-alt-left"], "terminal-grid.direction-left-pane");
+  assert.equal(keys["layout:koboolean-toolkit"]["cmd-w"], "terminal-grid.safe-tab-close");
+  assert.equal(keys.global["cmd-w"], "tab.close", "global keys stay");
+  assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout", "usage-bar"]);
+  assert.match(r.stdout, /not switched to/);
+  const backupDirs = () => fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups")).length;
+  const before = s.snapshot(), backups = backupDirs();
+  r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.snapshot(), before, "a repeat changes nothing");
+  assert.equal(backupDirs(), backups, "and makes no backup");
+  assert.match(s.run("status").stdout, /toolkit-layout\s+installed/);
+});
+
+test("S2: an existing git-tools setup updates without a new layout, and gains one only when asked", (t) => {
+  const s = standalone(t, { git: original });
+  assert.equal(s.run("install", "usage-bar", "terminal-grid", "git-tools", "machine-login").status, 0);
+  const keysBefore = s.read("keys.json");
+  let r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(s.has("layouts/koboolean-toolkit.json"), false, "update all adds no layout");
+  assert.deepEqual(s.read("keys.json"), keysBefore);
+  assert.ok(findNode(s.read("layouts/git-tools.json"), "work-body").children.some((c) => c.id === "tg-git-terminal-mode"), "legacy integration kept");
+  r = s.run("install", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
+  const tree = s.read("layouts/koboolean-toolkit.json");
+  assert.ok(findNode(tree, "tg-toolkit-usage") && findNode(tree, ML.BLOCK_ID), "installed features join the new layout");
+  assert.ok(gridIntegration.isIntegrated(s.read("layouts/git-tools.json")), "and git-tools keeps its own");
+  assert.deepEqual(s.manifest().features["usage-bar"].slots.sort(), ["git-tools", "koboolean-toolkit"]);
+});
+
+test("S3/S4: a docked Windows git-tools and a bare herdr-git layout are left as they are", (t) => {
+  const s = standalone(t, { git: WINDOWS("git-tools.pre-dock.json") });
+  assert.equal(s.run("install", "usage-bar", "--dock", "git-tools").status, 0);
+  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"), "the Windows dock, as on the real machine");
+  const r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"), "not moved, no second bar, no Grid");
+  assert.equal(modReferencesCount(s.read("layouts/koboolean-toolkit.json"), "usage-bar"), 1, "the new layout has its own one");
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"));
+});
+const modReferencesCount = (tree, mod) => JSON.stringify(tree).split(`"mod":"${mod}"`).length - 1;
+
+test("toolkit-layout: rebuild, hand edits, the shown layout and failures", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const file = path.join(s.home, "layouts", "koboolean-toolkit.json");
+  // Clicks and Grid writes are not hand edits: sizes and the Grid's own state change, removal still works.
+  const used = s.read("layouts/koboolean-toolkit.json");
+  findNode(used, "sidebar").size = { px: 300 };
+  findNode(used, "tg-git-terminal-mode").active = "tg-grid";
+  fs.writeFileSync(file, JSON.stringify(used));
+  // A hand edit: kept unless --force.
+  const edited = s.read("layouts/koboolean-toolkit.json");
+  findNode(edited, "sidebar-lists").children.push({ id: "my-notes", type: "block", content: { mod: "files" } });
+  fs.writeFileSync(file, JSON.stringify(edited));
+  let r = s.run("uninstall", "toolkit-layout");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /changed by hand/);
+  assert.ok(fs.existsSync(file));
+  // Rebuild: a fresh copy of main, the hand edit goes to the backup, features come back.
+  r = s.run("install", "toolkit-layout", "--rebuild");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /rebuilt/);
+  const rebuilt = s.read("layouts/koboolean-toolkit.json");
+  assert.equal(findNode(rebuilt, "my-notes"), null);
+  assert.ok(findNode(rebuilt, "tg-toolkit-usage") && findNode(rebuilt, ML.BLOCK_ID) && gridIntegration.isIntegrated(rebuilt));
+  // Clicks only: removal works and takes only the Toolkit's keys.
+  findNode(rebuilt, "sidebar").size = { px: 320 };
+  fs.writeFileSync(file, JSON.stringify(rebuilt));
+  r = s.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(s.read("keys.json")["layout:koboolean-toolkit"], undefined);
+  assert.equal(s.read("keys.json").global["cmd-w"], "tab.close");
+  assert.deepEqual(s.manifest().features["usage-bar"].slots, []);
+  // A main.json the Toolkit can't read safely: nothing at all is written.
+  const bad = WINDOWS("main.json");
+  findNode(bad, "sheet").children.push({ id: "again", type: "block", content: { tab: "active" } });
+  const b = standalone(t, { main: bad });
+  const before = b.snapshot();
+  r = b.run("install", "all");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /active-tab block/);
+  assert.deepEqual(b.snapshot(), before);
+  assert.equal(b.has("mods/terminal-grid/main.js"), false, "copied Mods rolled back");
+  assert.equal(JSON.stringify(b.read("keys.json")), JSON.stringify({ global: { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close" } }));
+});
+
+test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) => {
+  const { kit, write, read } = fixture(t);
+  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  write("layouts/main.json", WINDOWS("main.json"));
+  kit.install(["terminal-grid", "toolkit-layout"]);
+  kit.appState = () => ({ version: "0.1.20", running: true, layout: "koboolean-toolkit" });
+  const tree = read("layouts/koboolean-toolkit.json");
+  assert.throws(() => kit.install(["toolkit-layout"], { rebuild: true }), /shown now/);
+  assert.throws(() => kit.uninstall(["toolkit-layout"]), /shown now/);
+  assert.deepEqual(read("layouts/koboolean-toolkit.json"), tree);
+  assert.throws(() => kit.uninstall(["terminal-grid"]), /toolkit-layout/);
 });
