@@ -52,7 +52,7 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
   - 내용: 현재 브랜치, 앞/뒤 커밋 수, 브랜치 메뉴(새로고침, 업데이트, 커밋, 푸시, 새 브랜치·워크트리, 체크아웃, 로컬·원격 브랜치).
   - 위치: 두 모드 모두 Changes와 Git 버튼 사이(D26: 이전에는 Changes 왼쪽에 있어 Git 그룹이 나뉘었습니다). 업데이트는 이전 레이아웃의 Git 컨트롤을 이 순서로 정리하며(Git 버튼은 별도 블록), 그 밖의 것은 그대로 둡니다.
   - herdr-git 자체의 뷰이므로 herdr-git 패널처럼 포커스된 터미널이나 Grid 셀을 따르며, herdr-git이 설치되지 않은 동안에는 숨겨집니다.
-  - 창이 좁아지면 Git 이름 → 위젯 너비 → 위젯 → Git 버튼 → 모드 버튼 순으로 줄어듭니다.
+  - herdr-git이 표시하는 내용에 맞춰 위젯 너비를 정하며(저장소가 아닌 폴더에서는 비어 있음, D27) Toolkit은 그 너비를 유지합니다. 창이 좁아지면 Git 이름 → 위젯 너비(최대 140 px) → 위젯 → Git 버튼 → 모드 버튼 순으로 줄어들고, 공간이 생기면 위젯 원래 너비가 돌아옵니다.
   - Herdr 탭 바가 Files와 Changes를 한 블록으로 그리므로 위젯을 그 사이에 둘 수 없습니다.
   - 이미 herdr-git 패널이 있는 Toolkit 레이아웃은 업데이트할 때 위젯만 추가됩니다.
 - herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. herdr-git 패널은 Koboolean Toolkit 레이아웃에도 추가됩니다: [herdr-git (선택 사항)](#herdr-git-선택-사항) 참고.
@@ -102,7 +102,7 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
   4. 수집기가 만든 캐시를 제거합니다.
   - 모든 변경 전에 백업하고, 실패하면 전부 되돌립니다. 반복 실행해도 바뀌는 것이 없습니다. 레이아웃, Grid, 단축키, 설정, 터미널, Machine 연결은 그대로입니다.
 - **그대로 두는 것:** 사용자가 직접 바꾼 statusLine, 다른 Usage Mod의 블록과 파일(이름이 `usage-bar`여도 같음), Toolkit이 쓴 뒤 변경된 파일. Usage Bar가 Herdr 공유 상태에 남긴 값(`koboolean-usage.*`)도 그대로 두며, 더 이상 읽는 곳은 없습니다.
-- **끝까지 정리하지 못할 때:** Claude Code의 `settings.json`이 올바른 JSON이 아니거나 쓸 수 없을 때, 또는 직접 작성한 명령이 이전 수집기를 계속 호출할 때는 그 명령이 실행하는 파일(`collect.mjs`, `protocol.mjs`)과 캐시를 남겨 Claude Code가 계속 동작하게 하고, 설치기가 고칠 내용을 알려 줍니다. 다음 `update all`에서 마저 정리합니다. 그 순간 기록 중인 캐시(잠금이 5초보다 최근)도 다음 실행으로 미룹니다. 업데이트 중에 이미 실행되던 수집기가 업데이트 이후 캐시를 다시 쓰는 경우(이전 Usage Mod가 폴더를 유지할 때 발생 가능)에는 다음 설치나 업데이트가 정리하며, 이를 위해 매니페스트에 이전 시각(`usageRetired`)이 남습니다. 그 뒤 10분 안에 기록된 캐시 파일만 대상으로 하며, 그 뒤에 기록된 같은 이름의 파일은 다른 Usage Mod의 것일 수 있어(같은 폴더, 같은 이름) 그대로 두고 표시를 지웁니다(Windows에서 수정: 이전에는 업데이트마다 그런 파일을 지웠습니다).
+- **끝까지 정리하지 못할 때:** Claude Code의 `settings.json`이 올바른 JSON이 아니거나 쓸 수 없을 때, 또는 직접 작성한 명령이 이전 수집기를 계속 호출할 때는 그 명령이 실행하는 파일(`collect.mjs`, `protocol.mjs`)과 캐시를 남겨 Claude Code가 계속 동작하게 하고, 설치기가 고칠 내용을 알려 줍니다. 다음 `update all`에서 마저 정리합니다. 그 순간 기록 중인 캐시(잠금이 5초보다 최근)도 다음 실행으로 미룹니다. 업데이트 중에 이미 실행되던 수집기가 업데이트 이후 캐시를 다시 쓰는 경우(이전 Usage Mod가 폴더를 유지할 때 발생 가능)에는 다음 설치나 업데이트가 정리하며, 이를 위해 매니페스트에 이전 시각(`usageRetired`)이 남습니다. 파일 이름도 기록 시각도 Toolkit 소유를 증명하지 못하므로, `mods/usage-bar`에 캐시 파일 외에 아무것도 없을 때(소유할 수 있는 다른 Mod가 없을 때)만 그런 캐시를 정리합니다. 그 폴더에 다른 Mod의 파일이 있으면(이전 직후 몇 분 안에 설치한 Mod나 폴더에 남은 이전 Usage Mod 포함) 모든 파일을 그대로 두고 표시를 지웁니다. 다른 Mod의 데이터를 정리보다 우선합니다(Windows에서 수정: 이전에는 업데이트마다, 이후에는 10분 안에 그런 파일을 지웠습니다).
 - `install usage-bar`, `install claude-statusline`, `--dock`은 이제 Usage 지원이 제거되었다는 안내만 출력합니다. `uninstall usage-bar`와 `uninstall claude-statusline`은 이전 설치를 정리하는 이름으로만 남아 있으며 다른 일은 하지 않습니다.
 - Usage Mod는 별개입니다. Koboolean Toolkit 레이아웃에 배치하는 방법은 다른 레이아웃과 같으며(그 Mod의 `mod.json` `place` 또는 자체 설치기), Toolkit의 `update`와 `uninstall`은 그 Mod를 건드리지 않습니다.
 
@@ -195,7 +195,8 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
   - D21/D26: 브랜치 선택기가 두 모드에서 Changes와 Git 사이에 있습니다(`Changes · main · Git · >_ · ⊞`). 이 컴퓨터의 `tools` 폴더(저장소 아님)에서는 비어 있고, 팝업은 두 모드에서 잘림 없이 열리고 닫혔으며 Grid를 종료하지 않았습니다. 포커스된 Grid 셀의 저장소를 따랐습니다.
   - D19: 1600 px에서 800 px까지 Git 이름 → 브랜치 선택기 → Git 버튼 → 모드 버튼 순으로 자리를 내줬고, Files/Changes와 최소화·최대화·닫기는 온전했으며 넓히면 모두 돌아왔습니다.
   - 재현되지 않음: 브랜치 선택기 클릭 후 Grid 표시(D25 후보). 한 번 관찰, 같은 단계를 한 번 재실행해 재현되지 않음: Grid 키·클릭 확인 후 herdr-git Log 패널이 열려 있던 경우.
-  - 외부 Usage Bar(`berkeatac/herdr-usage-bar`)는 Windows를 지원하지 않는다고 명시해 설치하지 않았습니다.
+  - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, M3 Max에서 사용하는 Mod)는 Windows를 지원하지 않는다고 명시해 설치하지 않았습니다(BLOCKED_UPSTREAM).
+  - 이 확인 이후: 다른 Mod의 파일이 있는 폴더에서는 늦게 기록된 캐시도 보존합니다(임시 폴더에서 S1–S5, `f873885`). 브랜치 위젯은 저장소가 아닌 Space에서 빈 240 px 블록을, 짧은 브랜치 이름 뒤에 빈 공간을 남기지 않으며, 창 크기 변경·최대화·복원, Grid 모드, 좁은 창에서도 마찬가지입니다(`78386f2`).
   - 미검증: Herdr 재시작, Light 테마, 로그인이 필요한 Machine의 Machine Login.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
