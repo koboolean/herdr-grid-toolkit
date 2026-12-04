@@ -6,7 +6,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit, claudeCommand, stableNode } from "../install.mjs";
+import { Toolkit, claudeCommand, stableNode, parseArgs, dockUsage, undockUsage } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
@@ -103,11 +103,11 @@ function asyncCx(clock, extra = {}) {
   };
   return cx;
 }
-function gridHarness() {
+function gridHarness(initial) {
   const shell = ref(1);
-  const state = assign(normalize(), 0, shell);
+  const state = initial ?? assign(normalize(), 0, shell);
   const clock = { now: 1_000_000 };
-  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], clock };
+  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], focused: [], clock };
   const element = new Proxy({}, { get: () => () => element });
   const bindings = {
     ...gridCore, ...gridIntegration,
@@ -116,7 +116,8 @@ function gridHarness() {
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
     shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? state : null,
-    setShared: () => {}, notify: notice => harness.notices.push(notice), run: () => {},
+    setShared: (key, value) => { if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address); },
+    notify: notice => harness.notices.push(notice), run: () => {},
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }],
     panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }],
     focused: () => null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos" }),
@@ -126,6 +127,7 @@ function gridHarness() {
       if (next === "hang") return stranded();
       if (next === "reject") return Promise.reject(new Error("exec timed out"));
       if (next === "fail") return Promise.resolve({ code: 1, stdout: '{"ok":false,"error":"denied"}', stderr: "" });
+      if (next === "silent") return Promise.resolve({ code: 2, stdout: "", stderr: "socket refused" });
       harness.tree = JSON.parse(args[2]).layout;
       return Promise.resolve({ code: 0, stdout: '{"ok":true}' });
     },
@@ -189,6 +191,33 @@ test("a failed or timed-out layout write never keeps later writes waiting", asyn
   assert.equal(cx.sleeps, 0, "no latch is left behind by a failure");
   assert.equal(grid.writes.length, 3);
   assert.equal(grid.active(), true);
+});
+
+test("a failed layout command reports its own error, not a JSON parse error", async () => {
+  const grid = gridHarness();
+  grid.plan.push("silent");
+  await grid.bar().command("enter", asyncCx(grid.clock));
+  assert.equal(grid.notices.length, 1);
+  assert.match(grid.notices[0].body, /socket refused/);
+});
+
+test("direction keys with nothing focused start from the first shown cell, even when slot 0 was removed", async () => {
+  // 2×2 with slot 0 removed: the top row is slot 1 alone, below it slot 3 holds a shell.
+  const state = { ...assign(setPreset(normalize(), "2x2"), 3, ref(3)), removed: [0] };
+  const grid = gridHarness(state);
+  const bar = grid.bar();
+  await bar.command("enter", asyncCx(grid.clock));
+  grid.focused.length = 0;
+  await bar.command("direction-down", asyncCx(grid.clock));
+  assert.deepEqual(grid.focused, ["t3"]);
+});
+
+test("applyIntegratedGrid returns null instead of throwing when the grid node is gone", () => {
+  const installed = installGrid(original);
+  const broken = structuredClone(installed);
+  const stack = findNode(broken, "tg-git-terminal-mode");
+  stack.children = stack.children.filter((child) => child.id !== "tg-grid");
+  assert.equal(applyIntegratedGrid(broken, assign(normalize(), 0, ref(1))), null);
 });
 
 function usageHarness() {
@@ -872,6 +901,36 @@ test("full installation and repeat installation preserve user keys, status, and 
   assert.deepEqual(read("keys.json"), { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });
 });
 
+test("installer: claude-statusline with other features keeps every option value", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-args "));
+  fs.mkdirSync(path.join(home, "layouts"));
+  try {
+    const r = spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, "install", "terminal-grid", "claude-statusline", "--home", home, "--no-app", "--lang", "ko"],
+      { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(fs.existsSync(path.join(home, "mods/terminal-grid/main.js")), "installed into --home, not into a folder named --lang");
+    assert.match(r.stdout, /설치 완료/);
+    assert.match(r.stdout, /Claude Code 미설치로 연동을 건너뜁니다/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("installer: a shortcut left alone is reported, and restore without a name goes back to the oldest backup", (t) => {
+  const { kit, write, read } = fixture(t);
+  const logs = [];
+  kit.log = (line) => logs.push(line);
+  write("keys.json", { global: { "cmd-alt-left": "pane.go:left" }, "layout:git-tools": { "cmd-alt-left": "app.help" } });
+  write("settings.json", { zoom: 1 });
+  kit.install(["git-tools"]);
+  assert.ok(logs.some((line) => /cmd-alt-left .*app\.help/.test(line)), logs.join("\n"));
+  write("settings.json", { zoom: 2 });
+  kit.backup = Toolkit.prototype.backup;
+  kit.backedUp = null;
+  kit.transaction(() => kit.backup());
+  write("settings.json", { zoom: 3 });
+  kit.restore();
+  assert.deepEqual(read("settings.json"), { zoom: 1 }, "the state before the toolkit first changed anything");
+});
+
 test("legacy shortcut ownership migrates and is restored when only integration is deleted", (t) => {
   const { kit, write, read, exists } = fixture(t);
   const toggle = { section: "global", key: "cmd-alt-g", action: "layout.switch:terminal-grid" };
@@ -1013,4 +1072,90 @@ test("new Usage Bar keeps legacy helper files local and preserves the Windows in
   assert.equal(exists("mods/usage-bar/collect.mjs"), false);
   assert.equal(read("mods/usage-bar/mod.json").title, "old mod");
   assert.equal(findNode(read(gitFile), "user-usage").content.mod, "usage-bar");
+});
+
+test("restore: repeated runs, deleted backups and named backups", (t) => {
+  const { kit, write, read, home } = fixture(t);
+  write("settings.json", { zoom: 1 });
+  kit.install(["git-tools"]);                                   // backup 1: before the first change
+  kit.install(["git-tools"]);                                   // nothing to change: no new backup
+  assert.equal(kit.manifest().backups.length, 1);
+  write("settings.json", { zoom: 2 });
+  kit.backedUp = null;
+  kit.transaction(() => kit.backup());                          // backup 2 (zoom 2)
+  const [first, second] = kit.manifest().backups;
+  write("settings.json", { zoom: 3 });
+  for (let i = 0; i < 2; i++) {
+    kit.backedUp = null;
+    kit.restore();                                              // each restore backs up first, the oldest stays the oldest
+    assert.deepEqual(read("settings.json"), { zoom: 1 });
+    assert.deepEqual(read(gitFile), original);
+  }
+  kit.backedUp = null;
+  kit.restore(path.basename(second));
+  assert.deepEqual(read("settings.json"), { zoom: 2 });
+  assert.throws(() => kit.restore("no-such-backup"), /no-such-backup/);
+  // A deleted folder is skipped instead of failing half way; the oldest one left is used.
+  fs.rmSync(path.join(home, first), { recursive: true });
+  kit.backedUp = null;
+  assert.throws(() => kit.restore(path.basename(first)), new RegExp(path.basename(second)), "a deleted backup is not offered");
+  kit.backedUp = null;
+  kit.restore();
+  assert.deepEqual(read("settings.json"), { zoom: 2 });
+});
+
+test("--dock adds a Usage Bar row once, is recorded, and uninstall takes it out again", (t) => {
+  const { kit, write, read } = fixture(t);
+  const column = { id: "mine", type: "column", children: [{ id: "a", type: "block", content: { tab: "active" } }] };
+  const row = { id: "other", type: "row", gap: 4, children: [{ id: "b", type: "block", content: { tab: "active" } }] };
+  write("layouts/mine.json", column);
+  write("layouts/other.json", row);
+  kit.install(["usage-bar"], { dock: "mine" });
+  kit.install(["usage-bar"], { dock: "other" });
+  kit.install(["usage-bar"], { dock: "mine" });                 // already there: no second row, no second record
+  assert.equal(read("layouts/mine.json").children.filter((c) => c.content?.mod === "usage-bar").length, 1);
+  assert.deepEqual(read("layouts/other.json").children.map((c) => c.id), ["other-body", "usage-bar"]);
+  assert.deepEqual(kit.manifest().features["usage-bar"].docked, ["mine", "other"]);
+  assert.throws(() => kit.install(["usage-bar"], { dock: "main" }), /main/);
+  assert.throws(() => kit.install(["usage-bar"], { dock: "absent" }), /absent/);
+  assert.throws(() => kit.install(["usage-bar"], { dock: "../x" }));
+  kit.uninstall(["usage-bar"]);
+  assert.deepEqual(read("layouts/mine.json"), column);
+  assert.deepEqual(read("layouts/other.json"), row);
+  assert.deepEqual(read(gitFile), original);
+  assert.equal(undockUsage(row), null);
+  assert.deepEqual(undockUsage(dockUsage({ type: "block", content: { tab: "active" } })), { type: "block", content: { tab: "active" } });
+  assert.equal(parseArgs(["install", "usage-bar", "--dock", "mine"]).dock, "mine");
+  assert.throws(() => parseArgs(["install", "--usage-original", "/x"]), /--usage-original/);
+});
+
+test("collector output: only status, windows and at; a CLI that isn't installed is \"missing\"", async (t) => {
+  const { onWindowsPath } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
+  // Windows file names are case-insensitive: the stub compares them that way too.
+  const files = new Set(["c:\\program files\\nodejs\\codex.cmd", "c:\\tools\\claude.exe"]);
+  const found = { has: (file) => files.has(file.toLowerCase()) };
+  const env = { Path: '"C:\\Program Files\\nodejs\\";C:\\tools', PATHEXT: ".EXE;.CMD" };
+  assert.equal(onWindowsPath("codex", env, (file) => found.has(file)), true);
+  assert.equal(onWindowsPath("claude", env, (file) => found.has(file)), true);
+  assert.equal(onWindowsPath("gemini", env, (file) => found.has(file)), false);
+  assert.equal(onWindowsPath("claude", { PATH: "C:\\tools" }, (file) => found.has(file)), true, "default PATHEXT, PATH spelled PATH");
+  assert.equal(onWindowsPath("claude", {}, () => true), false);
+
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-nopath-"));
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  const collect = new URL("../features/koboolean-usage/mods/usage-bar/collect.mjs", import.meta.url).pathname;
+  const run = (service, extra = {}) => spawnSync(process.execPath, [collect, service],
+    { encoding: "utf8", env: { ...process.env, PATH: empty, CLAUDE_CONFIG_DIR: path.join(empty, "c"), ...extra } });
+  for (const service of ["claude", "codex", "gemini"]) {
+    const r = run(service);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { status: "missing" }, service);
+  }
+  assert.equal(run("unknown").status, 2);
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  c.run(["claude-statusline"], payload(12, 34));
+  const ok = JSON.parse(c.run(["claude"]).stdout);
+  assert.deepEqual(Object.keys(ok).sort(), ["at", "status", "windows"]);
+  assert.deepEqual(Object.keys(ok.windows[0]).sort(), ["minutes", "resetsAt", "usedPercent"]);
 });

@@ -1,13 +1,13 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, openOverlay, props, setShared, shared, theme, window as appWindow } from "herdr";
-import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEYS } from "./i18n/index.js";
+import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language, the same shared key Terminal Grid reads.
 const i18n = createI18n({
   read: () => shared(LANGUAGE_KEY),
   write: (code) => setShared(LANGUAGE_KEY, code),
-  legacy: () => shared(LEGACY_LANGUAGE_KEYS[0]),
+  legacy: () => shared(LEGACY_LANGUAGE_KEY),
 });
 const { t: tx, format: fmt } = i18n;
 
@@ -32,8 +32,8 @@ const detail = service => tx(`usage.detail.${service.id}`);
 const remainingMinutes = seconds => (seconds * 1000 - Date.now()) / 60_000;
 const remaining = seconds => fmt.duration(remainingMinutes(seconds));
 const KEY = name => `koboolean-usage:v1:${name}`;
-function readJson(name, fallback) {
-  try { const value = JSON.parse(localStorage.getItem(KEY(name))); return value ?? fallback; } catch { return fallback; }
+function readJson(name) {
+  try { return JSON.parse(localStorage.getItem(KEY(name))); } catch { return null; }
 }
 const writeJson = (name, value) => localStorage.setItem(KEY(name), JSON.stringify(value));
 // View settings live in shared state: localStorage is per props, and the details popup has its own.
@@ -46,7 +46,7 @@ const shown = () => services.filter(service => !hiddenIds().includes(service.id)
 const countdowns = () => settingsNow().countdowns === true;
 
 function readCache(id) {
-  const cache = readJson(id, null);
+  const cache = readJson(id);
   return Number.isSafeInteger(cache?.at) && Array.isArray(cache?.windows) &&
     cache.windows.every(window => Number.isFinite(window?.usedPercent) && Number.isSafeInteger(window?.minutes)) ? cache : null;
 }
@@ -180,7 +180,7 @@ export default class KobooleanUsage extends View {
   }
 
   chip(t, service) {
-    const { state, windows, stale } = view(service);
+    const { state, windows, stale, running } = view(service);
     const density = this.density();
     const chip = Button.new(`kb-usage-${service.id}`).h(22).px(6).gap(6).flex_none().flex().items_center()
       .rounded(4).cursor_pointer().hover(s => s.bg(t.hover))
@@ -193,7 +193,7 @@ export default class KobooleanUsage extends View {
     if (!windows.length) {
       const failed = ["error", "timeout"].includes(state?.status);
       return chip.child(div().flex_none().text_color(failed ? t.error ?? t.blocked : t.dim)
-        .child(state?.status === "loading" && view(service).running ? tx("usage.status.checking") : statusText(state?.status)));
+        .child(state?.status === "loading" && running ? tx("usage.status.checking") : statusText(state?.status)));
     }
     windows.forEach((quota, index) => {
       if (index) chip.child(div().flex_none().text_color(t.dim).child("·"));

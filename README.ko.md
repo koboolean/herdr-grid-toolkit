@@ -31,6 +31,10 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 
 백업은 설정 폴더의 `herdr-koboolean-toolkit/backups/` 아래에 생깁니다. 기존 `herdr-toolkit` 매니페스트 및 백업도 읽습니다. `restore BACKUP_NAME`는 키·설정·사용자 레이아웃을 복원합니다. Mod 파일과 공유 상태 스냅샷은 백업에 함께 보관되며, Usage Bar의 이전 진입 파일 복원은 기능 제거 명령에서 처리합니다. 앱 연결과 현재 레이아웃은 `status`에서 확인하세요.
 
+이름 없이 `restore`를 실행하면 디스크에 남아 있는 가장 오래된 백업, 즉 Toolkit이 처음 무언가를 바꾸기 전 상태로 되돌립니다. 백업은 변경이 있을 때만 생기고 `restore`도 현재 상태를 먼저 백업하므로, 반복 실행해도 같은 상태로 돌아갑니다. 한계: 가장 오래된 백업 폴더를 지우면 그다음 백업이 쓰이며 더 이상 "Toolkit 설치 전"을 뜻하지 않습니다. 복원 대상은 `keys.json`, `settings.json`, 현재 남아 있는 사용자 레이아웃뿐입니다(Mod 파일, `shared.json`, Claude Code 설정은 복원하지 않고, 이후 새로 만든 레이아웃은 지우지 않습니다). 설치된 기능은 제거하지 않으므로 기능 제거는 `uninstall`을 사용하세요.
+
+다른 사용자 레이아웃 하단에 Usage Bar 행을 추가하려면 `--dock LAYOUT`을 사용합니다(`layouts/mine.json`이면 `./install.sh install usage-bar --dock mine`). Herdr 기본 레이아웃(`main`, `terminals`, `win98`)은 거부합니다. 행은 한 번만 추가되고 매니페스트에 기록되며, `uninstall usage-bar`에서 다시 제거됩니다.
+
 ## 언어
 
 Toolkit의 기본 언어는 English이며 한국어를 지원합니다. 설정이 없거나 지원하지 않는 값이면 English를 사용합니다.
@@ -92,10 +96,22 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 
 - macOS Herdr 0.1.18에서 4×5, 3+2 비정형 배치, Shell 교환·이동·복원, 축소·확장, 기존 탭 복귀를 명령으로 검증했습니다. 별도 Space 두 곳의 테스트 Shell에서 PTY 입력·출력, PID 유지 및 확대에 따른 PTY 변경을 확인했습니다.
 - 10×10은 기존 Herdr 0.1.18 macOS 검증 범위에서 이어받은 상한입니다. 가독성은 창 크기에 따라 달라집니다. 폰트 API는 레이아웃 루트에 적용되므로 Grid 폰트가 열린 Files·Changes 미리보기에도 영향을 줄 수 있습니다. 일반 모드로 돌아가면 이전 레이아웃 폰트가 적용됩니다.
-- macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼, English·한국어 전환, Light·Dark·System 테마를 검증했습니다.
-- 앱 재실행 후 복원, SSH, Windows 실환경은 미확인입니다. Windows PowerShell 래퍼는 동일한 Node.js 설치기를 사용합니다.
+- macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼, English·한국어 전환, Light·Dark·System 테마, 두 모드에서 상단 더블클릭으로 창 최대화·복원을 검증했습니다.
+- 앱 재실행 후 복원, SSH, Windows 실환경은 미확인입니다. Windows PowerShell 래퍼는 동일한 Node.js 설치기를 사용합니다. Windows에서 Collector는 실행 전에 `PATH` × `PATHEXT`에서 CLI를 찾으므로, 설치되지 않은 CLI는 `미설치`로 표시됩니다. 이 동작은 가상 경로로 테스트했으며 Windows 실환경에서는 확인하지 않았습니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
+
+## 개발
+
+| 경로 | 내용 |
+|---|---|
+| `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js`(순수 Grid 상태·레이아웃 트리), `integration.js`(git-tools 레이아웃 통합), `main.js`(UI) |
+| `features/koboolean-usage/mods/usage-bar/` | Usage Bar Mod: `main.js`(UI), `collect.mjs`(서비스별 수집기와 Claude statusLine 명령), `protocol.mjs` |
+| `shared/i18n/` | 두 Mod와 설치기가 함께 쓰는 번역·포맷. 설치 시 각 Mod의 `i18n/`으로 복사 |
+| `install.mjs` | `install.sh`·`install.ps1`이 실행하는 설치기 |
+| `test/toolkit.test.js` | 테스트 (`npm test`, 단일 테스트: `node --test --test-name-pattern="<이름>"`) |
+
+외부 의존성과 빌드 단계는 없습니다. 변경 후 `npm test`를 실행하고, `./install.sh update terminal-grid usage-bar`로 다시 설치하면 Herdr가 재시작 없이 Mod를 다시 불러옵니다. 설치된 사본은 `herdr-app check`로 확인합니다. 코딩 에이전트용 지침은 [CLAUDE.md](CLAUDE.md)에 있고, [AGENTS.md](AGENTS.md)가 다른 에이전트를 이 파일로 안내합니다.
 
 ## 번역 추가
 

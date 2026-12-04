@@ -12,7 +12,7 @@ import {
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
-import { statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
+import { STATUSLINE_MARKER, statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
 // Installer messages: English unless `--lang` says otherwise. This never changes the Toolkit's UI
@@ -31,13 +31,16 @@ const PROJECT = "herdr-koboolean-toolkit";
 export const MIN_APP = "0.1.18";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
+const LAYOUT_NAME = /^[a-zA-Z0-9_-]+$/;
+/** Personal layouts `install --dock` gave a Usage Bar row (names checked again: the manifest is a file). */
+const dockedLayouts = (manifest) => (manifest.features["usage-bar"]?.docked ?? []).filter((name) => LAYOUT_NAME.test(name));
 // Written into mod folders by the app itself: never ours to copy or delete.
 const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 
 export const FEATURES = {
-  "usage-bar": { title: "Unified Usage Bar", mod: "usage-bar", source: "koboolean-usage", data: "data/usage-bar" },
-  "terminal-grid": { title: "Cross-Space Terminal Grid", mod: "terminal-grid", layout: LAYOUT },
-  "git-tools": { title: "git-tools terminal area integration", mod: "terminal-grid" },
+  "usage-bar": { mod: "usage-bar", source: "koboolean-usage" },
+  "terminal-grid": { mod: "terminal-grid" },
+  "git-tools": { mod: "terminal-grid" },
 };
 
 // ---- small pure helpers --------------------------------------------------------------------
@@ -122,6 +125,22 @@ export function dockUsage(tree) {
   return next;
 }
 
+/** `tree` without the Usage Bar row `dockUsage` added, unwrapped again when dockUsage wrapped it.
+ *  Null when there is no such row. */
+export function undockUsage(tree) {
+  const at = (tree.children ?? []).findIndex((child) => child.id === "usage-bar" && child.content?.mod === "usage-bar");
+  if (at < 0) return null;
+  const next = structuredClone(tree);
+  next.children.splice(at, 1);
+  const [inner] = next.children;
+  if (next.children.length === 1 && inner.id === `${next.id ?? "root"}-body`) {
+    delete next.children;
+    const { id: _id, ...fields } = inner;
+    Object.assign(next, fields);
+  }
+  return next;
+}
+
 // ---- files -------------------------------------------------------------------------------------
 
 const hash = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 16);
@@ -162,7 +181,7 @@ export function resolveHome(options = {}, env = process.env) {
 // (`install claude-statusline`), keeps a unique backup each time, and wraps a statusLine that is
 // already there instead of replacing it: that command still runs and still draws the line.
 
-export const CLAUDE_LINK = "claude-statusline";
+export const CLAUDE_LINK = STATUSLINE_MARKER;
 
 export function claudeSettingsFile(env = process.env) {
   return path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
@@ -190,12 +209,17 @@ export function stableNode(env = process.env, platform = process.platform, fallb
 
 function writeJsonAtomic(file, value) {
   const text = JSON.stringify(value, null, 2) + "\n";
-  JSON.parse(text);
   const mode = exists(file) ? fs.statSync(file).mode & 0o777 : 0o600;
   const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(temporary, text, { mode, flag: "wx" });
   try { fs.chmodSync(temporary, mode); fs.renameSync(temporary, file); }
   finally { if (exists(temporary)) fs.rmSync(temporary, { force: true }); }
+}
+
+/** Local time as YYYYMMDD-HHMMSS, the name of a backup. */
+function timestamp(now = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
 }
 
 /** Runs a git-tools integration step; its coded errors come back in the installer's language. */
@@ -207,8 +231,8 @@ function localized(step) {
 // ---- the installer -------------------------------------------------------------------------------
 
 export class Toolkit {
-  constructor({ home, source = HERE, app = true, force = false, keys = true, usageOriginal = null, log = console.log, platform = process.platform } = {}) {
-    Object.assign(this, { home, source, app, force, keys, usageOriginal, log, platform });
+  constructor({ home, source = HERE, app = true, force = false, keys = true, log = console.log, platform = process.platform } = {}) {
+    Object.assign(this, { home, source, app, force, keys, log, platform });
     this.own = path.join(home, PROJECT);
     this.legacy = path.join(home, "herdr-toolkit");
     this.manifestFile = path.join(this.own, "manifest.json");
@@ -292,8 +316,7 @@ export class Toolkit {
 
   claudeBackup(settings) {
     if (!exists(settings)) return null;
-    const now = new Date(), two = (n) => String(n).padStart(2, "0");
-    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    const stamp = timestamp();
     const dir = path.join(this.own, "backups", "claude");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let file = path.join(dir, `settings-${stamp}.json`);
@@ -340,8 +363,7 @@ export class Toolkit {
 
   backup() {
     if (this.backedUp) return this.backedUp;
-    const now = new Date(), two = (n) => String(n).padStart(2, "0");
-    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+    const stamp = timestamp();
     let dir = path.join(this.own, "backups", stamp);
     for (let n = 2; exists(dir); n++) dir = path.join(this.own, "backups", `${stamp}-${n}`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -379,8 +401,9 @@ export class Toolkit {
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
         path.join(this.home, "layouts", `${GIT_LAYOUT}.json`)]);
-        if (dock && !/^[a-zA-Z0-9_-]+$/.test(dock)) throw fail("installer.error.invalidLayout");
+      if (dock && !LAYOUT_NAME.test(dock)) throw fail("installer.error.invalidLayout");
       if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
+      for (const name of dockedLayouts(manifest)) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       for (const name of ["usage-bar", "terminal-grid"]) {
         const mod = FEATURES[name].mod;
@@ -444,6 +467,7 @@ export class Toolkit {
       }
     }
     const merged = mergeKeys(cleaned, { [section]: mine });
+    for (const line of merged.lines) this.log(line);
     if (JSON.stringify(merged.keys) !== JSON.stringify(keys)) { this.backup(); writeJson(keysFile, merged.keys); }
     entry.keys.push(...merged.added);
     entry.displaced = [...(entry.displaced ?? []), ...oldToggle.filter(({section, key, action}) => keys[section]?.[key] === action)];
@@ -528,15 +552,6 @@ export class Toolkit {
         if (!configured.has(name)) continue;
         const entry = (manifest.features[name] ??= {});
         entry.originals ??= {};
-        if (name === "usage-bar" && this.usageOriginal && !Object.keys(entry.originals).length) {
-          const existing = Object.keys(entry.files ?? {});
-          const backup = this.backup();
-          for (const file of existing) {
-            const original = path.join(backup, "mods", "usage-bar", file);
-            writeWhole(original, fs.readFileSync(path.join(this.usageOriginal, file)));
-            entry.originals[file] = path.relative(this.home, original);
-          }
-        }
         const copied = this.copyMod(name, entry.files, entry.originals);
         entry.files = copied.files;
         entry.version = VERSION;
@@ -571,8 +586,8 @@ export class Toolkit {
     if (!next) { this.log(`  ${t("installer.dock.already", { layout: layoutName })}`); return; }
     this.backup();
     writeJson(file, next);
-    ((manifest.features["usage-bar"] ??= {}).docked ??= []).push(layoutName);
-    this.saveManifest(manifest);
+    const docked = ((manifest.features["usage-bar"] ??= {}).docked ??= []);
+    if (!docked.includes(layoutName)) docked.push(layoutName);
     this.log(`  ${t("installer.dock.added", { layout: layoutName })}`);
   }
 
@@ -624,6 +639,11 @@ export class Toolkit {
             }
           }
         }
+        for (const docked of name === "usage-bar" ? dockedLayouts(manifest) : []) {
+          const file = path.join(this.home, "layouts", `${docked}.json`);
+          const next = exists(file) ? undockUsage(readJson(file)) : null;
+          if (next) writeJson(file, next);
+        }
         const references = modReferences(this.layouts(), FEATURES[name].mod);
         if (references.length && name === "usage-bar") {
           // Claim of ownership starts with the toolkit's installation. Mounted slots may
@@ -655,9 +675,11 @@ export class Toolkit {
 
   restoreSettings(which) {
     const manifest = this.manifest();
-    const list = manifest.backups ?? [];
+    // Oldest first by time stamp, and only backups still on disk (a folder may have been deleted).
+    const list = (manifest.backups ?? []).filter((rel) => exists(path.join(this.home, rel, "layouts")))
+      .sort((a, b) => path.basename(a).localeCompare(path.basename(b), "en", { numeric: true }));
     if (!list.length) throw fail("installer.error.noBackups");
-    const rel = which ? list.find((item) => item === which || item.endsWith(`/${which}`)) : list.at(-1);
+    const rel = which ? list.find((item) => item === which || item.endsWith(`/${which}`)) : list[0];
     if (!rel) throw fail("installer.error.noBackup", { name: which, list: list.join(", ") });
     const from = path.join(this.home, rel);
     this.backup();
@@ -697,16 +719,14 @@ export class Toolkit {
 // ---- command line --------------------------------------------------------------------------------
 
 export function parseArgs(argv) {
-  const options = { command: argv[0] ?? "install", names: [], force: false, app: true, keys: true, purge: false };
+  const options = { command: argv[0] ?? "install", names: [], force: false, app: true, keys: true };
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--force") options.force = true;
     else if (arg === "--no-app") options.app = false;
     else if (arg === "--no-keys") options.keys = false;
-    else if (arg === "--purge") options.purge = true;
     else if (arg === "--home") options.home = argv[++i];
     else if (arg === "--dock") options.dock = argv[++i];
-    else if (arg === "--usage-original") options.usageOriginal = argv[++i];
     else if (arg === "--lang") options.lang = argv[++i];
     else if (arg.startsWith("--")) throw fail("installer.error.unknownOption", { option: arg });
     else options.names.push(arg);
@@ -730,13 +750,14 @@ export function main(argv, env = process.env) {
   const at = argv.indexOf("--lang");
   if (at >= 0) setInstallerLanguage(argv[at + 1]);
   const options = parseArgs(argv);
-  const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys, usageOriginal: options.usageOriginal });
+  const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys });
   switch (options.command) {
     case "install":
     case "update": {
       if (options.names.includes(CLAUDE_LINK)) {
         options.names = options.names.filter(name => name !== CLAUDE_LINK);
-        if (options.names.length) main([options.command, ...options.names, ...argv.slice(1).filter(a => a.startsWith("--"))], env);
+        // The other features first, with every option and its value as given.
+        if (options.names.length) main(argv.filter((arg) => arg !== CLAUDE_LINK), env);
         kit.linkClaude({ env });
         break;
       }
@@ -759,7 +780,7 @@ export function main(argv, env = process.env) {
       // Removing the Usage Bar removes the collect.mjs the statusLine runs: take the link out first.
       if (all || options.names.includes(CLAUDE_LINK) || options.names.includes("usage-bar")) kit.unlinkClaude({ env });
       const names = options.names.filter(name => name !== CLAUDE_LINK);
-      if (names.length) kit.uninstall(featureNames(names, false).reverse(), { purge: options.purge });
+      if (names.length) kit.uninstall(featureNames(names, false));
       break;
     }
     case "restore":

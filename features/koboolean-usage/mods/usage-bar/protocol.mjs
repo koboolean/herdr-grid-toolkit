@@ -19,6 +19,15 @@ export function claudeWindows(payload) {
   }).filter(Boolean);
 }
 
+/** Whether cmd.exe would find `command` (PATH x PATHEXT). On Windows collectors run through cmd.exe,
+ *  which reports a missing command as an ordinary failed run, never as ENOENT, so collect.mjs asks
+ *  first to tell "not installed" apart from "failed". `exists` is injected for tests. */
+export function onWindowsPath(command, env, exists) {
+  const extensions = (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  return (env.Path ?? env.PATH ?? "").split(";").filter(Boolean)
+    .some(dir => extensions.some(ext => exists(`${dir.replace(/^"|"$/g, "").replace(/[\\/]+$/, "")}\\${command}${ext}`)));
+}
+
 // ---- Claude Code statusLine link (shared by the installer and collect.mjs) ----------------------
 // The only official, documented source of Claude.ai plan limits is the JSON Claude Code passes to a
 // statusLine command (`rate_limits.five_hour` / `seven_day`). The Toolkit's command is recognised by
@@ -28,5 +37,5 @@ export function statusLineKind(settings) {
   const line = settings?.statusLine;
   if (line === undefined || line === null) return "none";
   if (typeof line !== "object" || line.type !== "command" || typeof line.command !== "string") return "unsupported";
-  return /usage-bar[\\/]collect\.mjs["']?\s+claude-statusline\b/.test(line.command) ? "toolkit" : "user";
+  return new RegExp(`usage-bar[\\\\/]collect\\.mjs["']?\\s+${STATUSLINE_MARKER}\\b`).test(line.command) ? "toolkit" : "user";
 }

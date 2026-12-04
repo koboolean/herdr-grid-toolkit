@@ -31,6 +31,10 @@ Use `--home` or `HERDR_APP_HOME` for another Herdr settings folder. The installe
 
 Backups are kept under `herdr-koboolean-toolkit/backups/` in the settings folder; manifests and backups of the earlier `herdr-toolkit` name are read too. `restore BACKUP_NAME` restores keys, settings and personal layouts. Mod files and shared-state snapshots are kept in each backup, and removing a feature restores an earlier Usage Bar entry file. `status` shows the app connection and the current layout.
 
+`restore` without a name uses the oldest backup still on disk, which is the state before the Toolkit first changed anything. A backup is made only when something changes, and `restore` backs up the present state first, so repeating it keeps going back to the same state. Limits: if you delete the oldest backup folder, the next oldest one is used and it no longer means "before the Toolkit"; restore puts back only `keys.json`, `settings.json` and personal layouts that still exist (Mod files, `shared.json` and Claude Code settings are not restored, and layouts made later are not removed); and it doesn't remove installed features, so use `uninstall` for that.
+
+To add a Usage Bar row at the bottom of another personal layout, use `--dock LAYOUT` (`./install.sh install usage-bar --dock mine` for `layouts/mine.json`). Herdr's shipped layouts (`main`, `terminals`, `win98`) are refused. The row is added once and recorded in the manifest, and `uninstall usage-bar` takes it out again.
+
 ## Language
 
 The Toolkit's default language is English, and Korean is also available. When nothing is set, or the value isn't supported, English is used.
@@ -92,10 +96,22 @@ Values arrive when Claude Code finishes a reply. With several sessions, the most
 
 - On macOS with Herdr 0.1.18, commands verified 4×5 and 3+2 irregular layouts, swapping, moving and restoring shells, shrinking and growing, and returning to the earlier tab. Test shells in two separate spaces confirmed PTY input and output, unchanged PIDs and PTY size changes when cells grow.
 - 10×10 is the limit inherited from earlier Herdr 0.1.18 macOS checks; readability depends on the window size. Herdr's font API applies to the layout root, so the Grid font can also affect open Files and Changes previews. Back in normal mode, the layout's earlier font returns.
-- Real mouse and keyboard events on macOS verified Grid buttons, picker hover, whole-cell drag and drop, text copy and paste, Usage Bar buttons, switching between English and Korean, and the Light, Dark and System themes.
-- Restoring after an app restart, SSH and Windows have not been verified. The Windows PowerShell wrapper runs the same Node.js installer.
+- Real mouse and keyboard events on macOS verified Grid buttons, picker hover, whole-cell drag and drop, text copy and paste, Usage Bar buttons, switching between English and Korean, the Light, Dark and System themes, and maximizing and restoring the window by double-clicking the top bar in both modes.
+- Restoring after an app restart, SSH and Windows have not been verified. The Windows PowerShell wrapper runs the same Node.js installer. On Windows the collector looks a CLI up on `PATH` × `PATHEXT` before running it, so a CLI that isn't installed shows `Not installed`; this is tested with synthetic paths, not on Windows.
 
 Run the tests with `npm test`. Install, update and restore tests use temporary settings folders and synthetic data.
+
+## Development
+
+| Path | What it is |
+|---|---|
+| `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js` (pure grid state and layout tree), `integration.js` (git-tools layout integration), `main.js` (UI) |
+| `features/koboolean-usage/mods/usage-bar/` | Usage Bar Mod: `main.js` (UI), `collect.mjs` (per-service collector and Claude statusLine command), `protocol.mjs` |
+| `shared/i18n/` | Translations and formatting shared by both Mods and the installer, copied into each Mod as `i18n/` on install |
+| `install.mjs` | The installer behind `install.sh` and `install.ps1` |
+| `test/toolkit.test.js` | Tests (`npm test`; one test: `node --test --test-name-pattern="<name>"`) |
+
+There are no dependencies and no build step. After a change, run `npm test`, reinstall with `./install.sh update terminal-grid usage-bar` (Herdr reloads the Mods without a restart) and check the installed copies with `herdr-app check`. Guidance for coding agents is in [CLAUDE.md](CLAUDE.md); [AGENTS.md](AGENTS.md) points other agents to it.
 
 ## Adding a language
 

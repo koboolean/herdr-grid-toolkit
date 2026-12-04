@@ -2,7 +2,7 @@
 // the tests share one definition of the grid's state and of the layout tree built from it.
 //
 // State (kept in Herdr's shared state, key STATE_KEY, saved by the app in shared.json):
-//   { preset: "rowsxcols", cells, fonts, ratios, zoom, back }
+//   { preset: "rowsxcols", cells, removed, fonts, ratios, zoom, back }
 // A slot is null or a shell reference { address, pane, tab, space, machine }. The first
 // rows*cols slots are on screen; the rest are remembered and come back with a bigger preset.
 // A reference is never trusted by its address alone: `reconcile` keeps it only while a live
@@ -23,7 +23,7 @@ export const GRID_CONTENT_ID = "tg-grid-content";
 export const DEFAULT_PRESET = "2x2";
 export const HEADER_PX = 26;
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
+export const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export function parseSize(size) {
   const match = typeof size === "string" && /^([1-9]\d?)x([1-9]\d?)$/.exec(size);
@@ -288,8 +288,11 @@ export function findNode(node, id) {
   return null;
 }
 
+/** The node holding the grid rows: the integrated layout's content column, else the grid itself. */
+export const gridNode = (tree) => findNode(tree, GRID_CONTENT_ID) ?? findNode(tree, GRID_ID);
+
 export function gridSizes(tree, preset) {
-  const grid = findNode(tree, GRID_CONTENT_ID) ?? findNode(tree, GRID_ID);
+  const grid = gridNode(tree);
   const prefix = `tg-${preset}-`;
   const sizes = {};
   for (const row of grid?.children ?? []) {
@@ -302,7 +305,7 @@ export function gridSizes(tree, preset) {
 
 /** Compare the visible cells and their styling while ignoring user-resized rows and cells. */
 export function signature(tree) {
-  const grid = findNode(tree, GRID_CONTENT_ID) ?? findNode(tree, GRID_ID);
+  const grid = gridNode(tree);
   if (!grid) return null;
   const walk = (node) => [
     node.id, Boolean(node.hidden), node.gap ?? 0, node.radius ?? 0,
@@ -320,7 +323,7 @@ export function signature(tree) {
 export function applyGrid(tree, state) {
   if (!tree || typeof tree !== "object" || tree.id !== ROOT_ID) return null;
   const next = clone(tree);
-  const grid = findNode(next, GRID_CONTENT_ID) ?? findNode(next, GRID_ID);
+  const grid = gridNode(next);
   if (!grid) return null;
   const kept = state?.ratios?.[state.preset] ?? gridSizes(tree, state?.preset);
   const children = gridChildren(state);

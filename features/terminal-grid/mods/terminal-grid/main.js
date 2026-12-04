@@ -1,10 +1,13 @@
-// Cross-Space Terminal Grid. One mod, four roles (props().role):
-//   bar     the grid layout's top bar: split presets, fill, back. The only copy that changes
-//           the layout: it rebuilds the grid node with layout.set whenever the saved state
-//           and the shown tree differ, and drops shells that are gone.
-//   header  one per shown shell: where it lives, what runs in it, go / replace / zoom / close.
-//   empty   a cell without a shell: opens the picker.
-//   picker  a popup listing every shell of every space and tab, grouped by space.
+// Cross-Space Terminal Grid. One mod, several roles (props().role):
+//   bar          the long-lived copy. The only one that changes the layout: it rebuilds the grid
+//                node with layout.set whenever the saved state and the shown tree differ, drops
+//                shells that are gone, and runs the terminal-grid.* key commands.
+//   controls     the Grid toolbar shown in place of the tab bar (git-tools integration).
+//   header       one per shown shell: where it lives, what runs in it, go / replace / zoom / close.
+//   empty        a cell without a shell: opens the picker.
+//   picker       a popup listing every shell of every space and tab, grouped by space.
+//   presets      the rows-and-columns popup (and the language choice).
+//   cell-actions a narrow header's menu.  measure  reports the grid's size for the font.
 //
 // The grid only *views* shells: a cell is Herdr's own terminal block ({ "terminal": address })
 // attached to a terminal that stays in its space, tab and pane. Nothing here starts, moves,
@@ -19,17 +22,17 @@ import {
 } from "herdr";
 import {
   LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt,
+  closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
 import { GIT_LAYOUT, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
-import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEYS } from "./i18n/index.js";
+import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
 const i18n = createI18n({
   read: () => shared(LANGUAGE_KEY),
   write: (code) => setShared(LANGUAGE_KEY, code),
-  legacy: () => shared(LEGACY_LANGUAGE_KEYS[0]),
+  legacy: () => shared(LEGACY_LANGUAGE_KEY),
 });
 const tx = i18n.t;
 
@@ -134,8 +137,10 @@ function writeLayout(tree, owner) {
         return true;
       }
       const result = await exec("herdr-app", ["do", "layout.set", payload], { timeout: WRITE_TIMEOUT });
+      // A failed command may print nothing: report its own error, not a JSON parse error.
+      if (result.code !== 0) throw new Error(result.stderr || result.stdout || `exit ${result.code}`);
       const response = JSON.parse(result.stdout);
-      if (result.code !== 0 || !response.ok) throw new Error(response.error || result.stderr);
+      if (!response.ok) throw new Error(response.error);
       return true;
     } catch (error) {
       notify({ title: tx("grid.error.apply"), body: String(error), level: "error" });
@@ -269,14 +274,15 @@ export default class TerminalGrid extends View {
         cx.notify();
       }
     });
-    // Shells that vanish are dropped only after they stay gone for a moment, so a list that
-    // is still filling in after a start or a reconnect never empties the grid.
+    // The grid's measured size settles 180 ms after the last resize before the font follows it.
     cx.timer.every(180, cx => {
       if (!pendingViewport || Date.now() - pendingViewport.at < 180) return;
       if (pendingViewport.width && pendingViewport.height) viewport = pendingViewport;
       pendingViewport = null;
       cx.notify();
     });
+    // Shells that vanish are dropped only after they stay gone for a moment, so a list that
+    // is still filling in after a start or a reconnect never empties the grid.
     cx.timer.every(2000, (cx) => { if (Object.keys(this.gone).length) this.queueSync(cx); });
     // Entering the grid: give the keyboard to a cell, so typing can't reach a hidden pane.
     cx.timer.after(250, () => {
@@ -343,11 +349,12 @@ export default class TerminalGrid extends View {
       return;
     }
     if (command.startsWith("go-")) {
-      const direction = command.slice(3);
-      const from = at >= 0 ? at : (state.zoom ?? 0);
       if (state.zoom !== null) return;
-      const to = at >= 0 ? neighborShell(state, from, direction) : (state.cells[from] ? from : neighborShell(state, from, direction));
-      if (to !== null && to >= 0) focusCell(state, to);
+      const direction = command.slice(3);
+      // Nothing focused yet: start from the first cell still shown (slot 0 may be removed).
+      const from = at >= 0 ? at : visibleRows(state).flat()[0];
+      const to = at < 0 && state.cells[from] ? from : neighborShell(state, from, direction);
+      if (to !== null) focusCell(state, to);
     } else if (command.startsWith("swap-")) {
       if (at < 0 || state.zoom !== null) return;
       const to = neighbor(state, at, command.slice(5));
@@ -358,8 +365,7 @@ export default class TerminalGrid extends View {
     } else if (command === "close") {
       if (at >= 0) save(closeCell(state, at));
     } else if (command === "pick") {
-      const { count } = dims(state.preset);
-      const empty = state.cells.findIndex((ref, i) => !ref && i < count && visibleSlot(state, i));
+      const empty = state.cells.findIndex((ref, i) => !ref && visibleSlot(state, i));
       openPicker(at >= 0 ? at : empty >= 0 ? empty : 0);
     } else if (command === "fill") {
       save(fill(state, shells()));
@@ -481,7 +487,7 @@ export default class TerminalGrid extends View {
     const tree = layout();
     const sizes = gridSizes(tree, state.preset);
     if (!Object.keys(sizes).length) return;
-    const grid = findNode(tree, "tg-grid-content") ?? findNode(tree, "tg-grid");
+    const grid = gridNode(tree);
     for (const row of grid.children) {
       if (!row.id.startsWith(`tg-${state.preset}-row-`)) continue;
       row.size = { weight: 1 };
@@ -627,7 +633,7 @@ export default class TerminalGrid extends View {
         if (!drag.moved) return;
         const hit = cellAt(boxes, e.position, gridBottom);
         const target = hit !== null && hit !== drag.from ? hit : null;
-        if (drag.target !== target) drag.target = target;
+        drag.target = target;
         // Every copy sees the same move: each redraws itself only when its own highlight changes.
         const lit = drag.target === cell;
         if (lit !== this.lit) { this.lit = lit; cx.notify(); }

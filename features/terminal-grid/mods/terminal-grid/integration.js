@@ -1,4 +1,4 @@
-import { MOD, GRID_ID, GRID_CONTENT_ID, BAR_ID, findNode, gridChildren, applyGrid, ROOT_ID } from "./core.js";
+import { MOD, GRID_ID, GRID_CONTENT_ID, BAR_ID, findNode, gridChildren, applyGrid, ROOT_ID, clone } from "./core.js";
 
 /** Errors the installer shows: English text plus a code it translates (installer.error.<code>). */
 function integrationError(code, message, params = {}) {
@@ -55,13 +55,15 @@ function configureGrid(tree) {
   ];
 }
 
-export function normalFont(tree) {
-  return findNode(tree, TOOLBAR)?.content.props.normalFont;
+/** Puts back the layout font saved on entering the grid (null: the layout had none). */
+function restoreFont(tree, saved) {
+  if (saved === null) delete tree.font_size;
+  else if (saved !== undefined) tree.font_size = saved;
 }
 
 
 export function installGrid(tree) {
-  const next = JSON.parse(JSON.stringify(tree));
+  const next = clone(tree);
   const body = findNode(next, "work-body");
   const tabs = findNode(next, "git-tabs");
   const main = body?.children?.findIndex((child) => child.id === "main") ?? -1;
@@ -87,7 +89,7 @@ export function installGrid(tree) {
 }
 
 export function removeGrid(tree) {
-  const next = JSON.parse(JSON.stringify(tree));
+  const next = clone(tree);
   const body = findNode(next, "work-body");
   const tabs = findNode(next, "git-tabs");
   const position = body?.children?.findIndex((child) => child.id === STACK_ID) ?? -1;
@@ -96,9 +98,7 @@ export function removeGrid(tree) {
     throw integrationError("gitToolsChanged", "git-tools: the integrated area was changed. Compare the backup with the current layout.");
   }
   body.children[position] = original;
-  const savedFont = normalFont(next);
-  if (savedFont === null) delete next.font_size;
-  else if (savedFont !== undefined) next.font_size = savedFont;
+  restoreFont(next, findNode(next, TOOLBAR)?.content.props.normalFont);
   tabs.children = tabs.children.filter(child => child.id !== BAR_ID)
     .map(child => child.id === TAB_STACK ? child.children.find(node => node.id === "tabs") : child);
   return next;
@@ -109,10 +109,11 @@ export const gridActive = (tree) => findNode(tree, STACK_ID)?.active === GRID_ID
 
 export function applyIntegratedGrid(tree, state, font) {
   if (!isIntegrated(tree)) return null;
-  const draft = JSON.parse(JSON.stringify(tree));
+  const draft = clone(tree);
   configureGrid(draft);
   configureToolbar(draft, gridActive(tree));
   const next = applyGrid({ ...draft, id: ROOT_ID }, state);
+  if (!next) return null;   // the stack is there but its grid node was removed by hand
   next.id = tree.id;
   if (font !== undefined) {
     const props = findNode(next, TOOLBAR)?.content.props;
@@ -141,8 +142,7 @@ export function setIntegratedMode(tree, state, active, font) {
   const props = findNode(next, TOOLBAR)?.content.props;
   if (active && props) props.normalFont = tree.font_size ?? null;
   if (!active && props) {
-    if (props.normalFont === null) delete next.font_size;
-    else if (props.normalFont !== undefined) next.font_size = props.normalFont;
+    restoreFont(next, props.normalFont);
     delete props.normalFont;
   }
   return next;

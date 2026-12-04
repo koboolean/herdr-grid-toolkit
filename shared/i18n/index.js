@@ -20,7 +20,7 @@ export const LANGUAGES = Object.freeze({ en: "English", ko: "한국어" });
 /** Herdr shared-state key every Toolkit Mod reads (one setting for the whole Toolkit). */
 export const LANGUAGE_KEY = "koboolean-toolkit.language";
 /** Terminal Grid's earlier key: honoured only when someone set it explicitly. */
-export const LEGACY_LANGUAGE_KEYS = Object.freeze(["terminal-grid.lang"]);
+export const LEGACY_LANGUAGE_KEY = "terminal-grid.lang";
 
 export const CATALOGS = Object.freeze({ en, ko });
 

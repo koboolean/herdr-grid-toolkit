@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```sh
+npm test                                              # all tests (node --test, test/toolkit.test.js)
+node --test --test-name-pattern="cellAt"              # one test by name
+./install.sh install all [--lang ko] [--home DIR]     # install into Herdr (default home ~/.config/herdr-app)
+./install.sh update terminal-grid usage-bar           # reinstall Mods after a change (hot-reloads, no app restart)
+./install.sh install claude-statusline                # edits ~/.claude/settings.json: only on explicit request
+./install.sh status
+herdr-app check ~/.config/herdr-app/mods/terminal-grid   # check the INSTALLED copy, not the repo folder
+herdr-app status                                      # running window: layout, overlays, errors
+```
+
+`install.ps1` (Windows) runs the same `install.mjs`. There is no build or lint step; Node 18+, no dependencies.
+
+## Layout and install model
+
+- `features/<feature>/mods/<mod>/` is copied by `install.mjs` into `<HERDR_HOME>/mods/<mod>/`. Mod IDs: `terminal-grid`, `usage-bar` (source dir `features/koboolean-usage`). `git-tools` is not a Mod: it is an integration that rewrites the user's `layouts/git-tools.json` and adds keys to `keys.json`.
+- `shared/i18n/` is the single translation source. Herdr Mods cannot import outside their own folder and cannot import JSON, so the installer copies it into each Mod as `i18n/`. Consequence: `herdr-app check` fails on the repo Mod folders; check the installed ones.
+- The installer tracks every file it wrote by hash in `herdr-koboolean-toolkit/manifest.json`, backs up before changing anything (`backups/<stamp>/`, Claude settings under `backups/claude/`), refuses to overwrite Mod files the user edited, and must stay idempotent (repeat install = no change, no new backup).
+
+## Herdr Mod runtime rules that shaped this code
+
+Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the API. Non-obvious rules this code depends on:
+
+- Module scope is shared by every copy of a Mod and outlives them. Closing a copy (layout switch, overlay close) cancels its pending host calls, and a cancelled task's promise never settles, so `finally` never runs. Any module-level "busy" flag must have an owner (released in the copy's `close()`) and an expiry. See `layoutWrite`/`writing()` in `terminal-grid/main.js` and `state.running`/`busy()` in `usage-bar/main.js`. A stuck latch here once froze the whole Grid command loop (and with it cmd-w, cmd-alt-arrows, cmd-alt-g in git-tools).
+- `localStorage` is per Mod *and props*, so a popup copy sees different storage than the bar. Settings every copy must see go in `shared()`/`setShared()` (`koboolean-usage.view`, `koboolean-toolkit.language`, `terminal-grid.state`). `setShared` re-renders every Mod.
+- No `setTimeout`; use `cx.timer` / `cx.sleep`. Never keep a `cx` past its callback.
+- Intl has no `ko` locale in the Mod runtime; `shared/i18n` formats dates and durations itself.
+- Mods cannot draw over a terminal block or receive its presses; `on_window_mouse_move` / `on_window_mouse_up` on a Mod element do observe the whole window (including over terminals) with the element's window-space `bounds`.
+
+## Terminal Grid (`features/terminal-grid/mods/terminal-grid/`)
+
+- `core.js`: pure state and layout-tree functions (no Herdr imports), shared by the Mod, the installer and tests. State `{ preset, cells, removed, ratios, fonts, zoom }` lives in shared key `terminal-grid.state`, always passed through `normalize()`. A cell only *views* an existing terminal (`{ terminal: address }` block); nothing starts, moves or kills shells.
+- `integration.js`: wraps git-tools' `work-body/main` in stack `tg-git-terminal-mode` (normal tab vs `tg-grid`) and the tab bar in stack `tg-tab-mode` (tabs vs Grid toolbar). The stack must not carry `window_drag` (nested `window_drag` made a title-bar double-click maximize twice). Its errors carry a `code` the installer translates.
+- `main.js`: one class, many roles from `props().role` (`bar`, `controls`, `header`, `empty`, `picker`, `presets`, `cell-actions`, `measure`). Only the long-lived `bar` copy writes the layout: `queueSync` → `sync` → `writeLayout`, which shells out to `herdr-app do layout.set` (JS host arguments are limited to 16 nesting levels). Transient copies (popups, headers) only `save()` state; the bar reconciles the tree. Hovering must not write state, layout or files.
+- In git-tools, key bindings such as `cmd-w` and `cmd-alt-arrows` are routed to `terminal-grid.*` commands handled by the bar's `nextCommand()` loop, so that loop must never block.
+- Drag & drop: drags start only on a header title; each header/empty copy reports its window box during a drag and `cellAt()` maps the pointer to a whole cell (header + terminal area). `t` is the theme in this file; the translator is `tx`.
+
+## Usage Bar (`features/koboolean-usage/mods/usage-bar/`)
+
+- `main.js` (UI) runs `collect.mjs <service>` per service via `exec`; one service never blocks another. Claude Code values come only from the statusLine payload (`rate_limits`) cached in `.claude-quota.json`; manual refresh re-reads that cache, it does not query the account. Codex uses `codex app-server` JSON-RPC; Gemini CLI has no limit query (`unsupported`).
+- `collect.mjs claude-statusline` is the statusLine command: it saves limits (merging windows a payload omits, never letting an older payload win) and then runs the user's own wrapped statusLine so their line still renders. `protocol.mjs` (`statusLineKind`) is shared with the installer to recognise the Toolkit's command.
+- Do not copy code or assets from the earlier third-party Usage Bar (no redistribution license; see THIRD_PARTY.md).
+
+## i18n
+
+`shared/i18n/locales/en.js` is the reference catalog; `ko.js` must have the same keys and `{placeholders}`. Feature code uses semantic keys only; tests fail on hard-coded Korean in feature code, missing keys, or placeholder mismatches. The installer translates with `--lang`, which never changes the UI language. README.md (English) and README.ko.md (Korean) must stay in sync.
+
+## Tests
+
+`test/toolkit.test.js` loads Mod `main.js` files in a `vm` context with imports stripped and Herdr host functions stubbed (`loadMod`, `gridHarness`, `usageHarness`, `dragHarness`, `renderTexts`); the i18n module is injected automatically. When a Mod starts importing a new host function, add it to the relevant harness bindings. Installer tests use temporary homes via `fixture()`; Claude link tests use a fake `claude` on PATH and `CLAUDE_CONFIG_DIR`.
