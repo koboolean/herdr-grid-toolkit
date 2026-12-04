@@ -43,7 +43,7 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 
 ## Usage Bar (`features/koboolean-usage/mods/usage-bar/`)
 
-- `main.js` (UI) runs `collect.mjs <service>` per service via `exec`; one service never blocks another. Claude Code values come only from the statusLine payload (`rate_limits`) cached in `.claude-quota.json`; manual refresh re-reads that cache, it does not query the account. Codex uses `codex app-server` JSON-RPC; Gemini CLI has no limit query (`unsupported`).
+- `main.js` (UI) runs `collect.mjs <service>` per service via `exec`; one service never blocks another. It runs the Node.js named in `runtime.js`, which the installer generates per machine (`GENERATED` in `install.mjs`): a GUI-launched Herdr has no shell PATH, so bare `node` fails for nvm/fnm users (status `runtime`). Claude Code values come only from the statusLine payload (`rate_limits`) cached in `.claude-quota.json`; manual refresh re-reads that cache, it does not query the account. Codex uses `codex app-server` JSON-RPC; Gemini CLI has no limit query (`unsupported`).
 - `collect.mjs claude-statusline` is the statusLine command: it saves limits (merging windows a payload omits, never letting an older payload win) and then runs the user's own wrapped statusLine so their line still renders. `protocol.mjs` (`statusLineKind`) is shared with the installer to recognise the Toolkit's command.
 - Do not copy code or assets from the earlier third-party Usage Bar (no redistribution license; see THIRD_PARTY.md).
 
