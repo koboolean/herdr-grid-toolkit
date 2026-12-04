@@ -46,7 +46,7 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 - 업데이트는 이 레이아웃을 그대로 두며, Herdr가 `main`을 업데이트해도 마찬가지입니다. `install toolkit-layout --rebuild`는 현재 `main`으로 다시 만듭니다. 기존 파일을 먼저 백업하므로 직접 수정한 내용은 백업에 남습니다. 화면에 표시 중인 레이아웃은 다시 만들거나 제거하지 않습니다.
 - `uninstall toolkit-layout`은 파일과 그 단축키를 제거합니다. 구조를 직접 수정했다면(블록 추가·삭제) 파일을 그대로 두며, `--force`를 주면 백업 후 제거합니다. 크기, 접기, Grid 자체 상태는 수정으로 보지 않습니다.
 - Toolkit은 OS가 아니라 노드 구조로 두 가지 레이아웃을 구분합니다. 하나는 Herdr 0.1.20의 **sheet** 레이아웃(`sheet-tabs`, `sheet-side`, `sheet`, `work-bottom`. macOS와 Windows의 `main`이 같음)이고, 다른 하나는 Herdr 0.1.18로 만든 herdr-git의 `git-tools`(`git-tabs`, `work-body/main`, `status-row`)입니다. sheet 레이아웃에서는 Grid 버튼과 Usage Bar가 `work-bottom` 위의 28px 행을 함께 씁니다. 두 레이아웃 모두 일반 탭과 Grid 툴바를 동시에 표시하지 않습니다. Grid 모드에서는 Grid 툴바가 탭 바 자리에 표시되고(Herdr 탭 바 블록 자체는 그대로 두며 Grid를 나가면 다시 표시됨), Files/Changes와, 시스템이 그리지 않는 경우 창 최소화·최대화·닫기 버튼을 포함하며, 탭 바처럼 창을 끌 수 있습니다. Grid 모드에서도 탭 바를 유지하던 이전 결정(D-U3)은 두 툴바가 동시에 보여 이 정책으로 바뀌었습니다. 활성 탭 블록이 둘 이상이거나, 탭 바가 없거나, Spaces 목록이 하나가 아닌 레이아웃은 아무것도 쓰기 전에 거부합니다.
-- herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Usage Bar와 Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. `--dock`으로 이미 추가한 Usage Bar 행은 그 자리에 그대로 두며, 한 레이아웃에 Usage Bar가 둘 생기지 않습니다.
+- herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Usage Bar와 Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. herdr-git 패널은 Koboolean Toolkit 레이아웃에도 추가됩니다: [herdr-git (선택 사항)](#herdr-git-선택-사항) 참고. `--dock`으로 이미 추가한 Usage Bar 행은 그 자리에 그대로 두며, 한 레이아웃에 Usage Bar가 둘 생기지 않습니다.
 
 ## Windows
 
@@ -70,7 +70,7 @@ Herdr 0.1.18에는 Mod용 언어 설정이나 번역 API가 없어 Toolkit이 �
 3. 셀 경계를 드래그해 행 높이와 같은 행 안의 열 너비를 변경합니다. 균등 분할 버튼으로 복원합니다.
 4. 폰트는 터미널 영역과 분할 비율에 맞춰 자동 조절됩니다. `−`와 `+`로 7–32px 범위에서 바꾸고 `↺`로 자동 크기를 복원합니다.
 5. 일반 터미널 아이콘으로 탭 목록을 복원합니다. 대상 키가 비어 있으면 macOS의 `Cmd+Alt+G` 또는 Windows의 `Ctrl+Shift+G`로 전환할 수 있습니다. Grid에서는 Pane 사이 이동(`pane.go`)에 쓰는 모든 키가 셀 사이를 이동합니다. Herdr macOS 키맵은 `Cmd+Alt+방향키`, Windows 키맵은 `Alt+방향키`와 `Alt+H/J/K/L`입니다.
-6. Grid 모드에서 사이드바나 탭 바의 Space, Agent, 탭을 선택하면 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 그대로 유지됩니다. Herdr는 이런 클릭을 Mod에 이벤트로 알려 주지 않으므로, Grid는 선택된 Space나 탭이 바뀌는 것을 신호로 사용합니다. 선택된 Space나 탭이 바뀌거나, 키보드 포커스가 Grid 셀에서 현재 표시된 Agent의 Pane으로 옮겨 가면(그 Agent를 다시 선택한 경우) Grid를 종료합니다. 현재 표시된 Space를 다시 선택하는 것은 Herdr가 알려 주는 변화가 없어 Grid가 유지되므로, Grid 버튼이나 단축키를 사용하세요. Grid 셀 포커스, 사이드바 접기·크기 조절, 메뉴, 상태 변경, 터미널이 끝난 셀, Usage Bar 조작으로는 Grid가 종료되지 않습니다.
+6. Grid 모드에서 사이드바나 탭 바의 Space, Agent, 탭을 선택하면 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 그대로 유지됩니다. Herdr는 이런 클릭을 Mod에 이벤트로 알려 주지 않으므로, Grid는 선택된 Space나 탭이 바뀌는 것을 신호로 사용합니다. 선택된 Space나 탭이 바뀌거나, 키보드 포커스가 Grid 셀에서 현재 표시된 Agent의 Pane으로 옮겨 가면(그 Agent를 다시 선택한 경우) Grid를 종료합니다. 현재 표시된 Space를 다시 선택하는 것은 Herdr가 알려 주는 변화가 없어 Grid가 유지되므로, Grid 버튼이나 단축키를 사용하세요. 키보드 포커스가 한 번도 Grid 셀에 간 적이 없는 경우(빈 Grid)에 현재 Agent를 다시 선택해도 포커스 변화가 없어 같습니다. Grid 셀 포커스, 사이드바 접기·크기 조절, 메뉴, 상태 변경, 터미널이 끝난 셀, Usage Bar 조작으로는 Grid가 종료되지 않습니다.
 
 Grid를 줄이면 보이지 않는 슬롯은 기억되고 다시 확장할 때 복원됩니다. 행·열 배치, 크기 비율, 수동 폰트는 구성별로 관리합니다. 정상적인 모드 전환으로 Shell의 소속이나 PID가 바뀌지 않습니다.
 
@@ -121,6 +121,18 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 
 `uninstall machine-login`은 사이드바 블록과 Mod 파일만 제거합니다.
 
+## herdr-git (선택 사항)
+
+[herdr-git](https://github.com/ukkiee/herdr-git)은 필수가 아닙니다. 설치되어 있으면 `install`과 `update`가 herdr-git 자체 패널을 Koboolean Toolkit 레이아웃에 넣어, 한 레이아웃에서 Grid, Usage Bar, Machine Login, Git을 함께 씁니다.
+
+- **설치로 인정하는 기준:** `mods/git-tools`의 Mod(`main.js`, `mod.json`)가 있고 로드되며(`herdr-app check`), herdr-git의 `git-tools` 레이아웃에 패널(`git-log`, panel-body의 `changes`·`files` 뷰)이 있어야 합니다. 저장소만 받은 상태, 레이아웃 없는 Mod, 로드되지 않는 Mod는 사용하지 않습니다.
+- **추가되는 것:** herdr-git의 `git-tools` 레이아웃에서 가져온 herdr-git 자체 노드를 같은 ID로 넣으므로, Mod가 `git-tools`에서와 똑같이 동작합니다. 옆 패널의 Commit 패널(Changes)과 Files, 작업 영역 아래의 Git 패널(Log·Console 탭)입니다. 처음에는 닫혀 있고, `git-tools` 레이아웃은 쓰지 않습니다.
+- **버튼:** **Changes**(Commit 패널)와 **Git**(Log 패널)이 하단 행의 터미널·Grid 버튼 왼쪽에 있으며 일반 모드와 Grid 모드에서 같습니다. 각각 해당 패널을 표시하거나 숨기며, herdr-git 자체 동작(Changes 버튼의 `layout.select` + `layout.show`, `cmd-shift-g`와 같은 `layout.toggle git-log`)을 실행합니다. Herdr 탭 바에 Changes 버튼이 보이는 동안(설정의 작업 공간 패널)에는 같은 패널을 열므로 Changes 버튼을 표시하지 않습니다. Herdr의 Files·Changes 설정은 바꾸지 않습니다.
+- **대상 저장소:** herdr-git 자체 기준을 따릅니다. 포커스된 Pane의 폴더, Grid 모드에서는 포커스된 셀의 터미널(그 Machine), 그 외에는 Space 폴더입니다.
+- **설치 순서:** herdr-git을 먼저 설치했다면 `install all`이 패널을 추가합니다. 나중에 설치했다면 `.\install.ps1 update all`(`./install.sh update all`)을 한 번 실행하세요(자동 감시 없음). herdr-git을 제거하면 패널은 저절로 숨고(Mod가 없는 숨김 블록은 Herdr가 숨긴 채 유지) 버튼은 1분 안에 사라지며, 다음 `update`가 레이아웃에서 패널을 뺍니다. 다시 설치한 뒤 `update`하면 닫힌 상태로 다시 추가됩니다. `status`에 현재 상태가 표시됩니다. Toolkit을 제거해도 herdr-git은 그대로입니다.
+- **Windows:** herdr-git은 환경 변수를 넘길 때 `env`로 `git`을 실행하는데, Windows 네이티브에는 Herdr PATH에 `env`가 없어 이 컴퓨터의 폴더에서는 패널에 `herdr.exec: cannot run env: program not found`가 표시됩니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 다른 Machine의 폴더(원격 Space나 Grid 셀)는 동작합니다. Toolkit이 아니라 herdr-git의 제약입니다.
+
+
 ## 문제 해결
 
 - 전환 버튼이 보이지 않으면 `./install.sh status`로 설치 여부와 현재 레이아웃을 확인하고, `herdr-app status`의 `errors`를 확인하세요. `git-tools` 항목의 `status`는 `layouts/git-tools.json`이 없는 경우, 레이아웃은 있으나 Grid가 통합되지 않은 경우, 통합된 경우를 구분해 표시합니다.
@@ -143,6 +155,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - Windows 11, Herdr 0.1.20(하단바·팝업 수정 `acfa282` 이후): `npm test`가 통과합니다(97건, `/bin/sh` 전용 1건 건너뜀). `update all`은 Usage Bar Mod만 바꿨고 레이아웃, 단축키, 설정, dock한 Usage Bar, Claude statusLine, Machine 연결은 그대로였습니다. 사용자가 상세 팝업 열기, 전체 새로고침, Claude Code 개별 새로고침, 하단바 새로고침, 팝업 다시 열기를 하는 동안 2초마다 캡처한 결과, 하단바와 팝업이 같은 Claude Code 값(5시간 15 %, 7일 78 %, 수신 13:41)을 표시했고, 새로고침할 때마다 표시된 확인 시각이 바뀌었으며, Codex와 Gemini CLI는 양쪽 모두 `미설치`로 끝났습니다. Claude Code 응답으로 5시간 값이 16 %가 되자 팝업이 닫힌 상태에서 하단바가 다음 확인 때 이를 표시했습니다. 팝업이 열린 동안의 값 변화는 보지 못했습니다. 다른 Machine의 값은 표시되지 않았습니다(이 컴퓨터 값이 더 최신). 팝업을 처음 열었을 때 Codex와 Gemini CLI가 팝업 새로고침 전까지 `조회 전`으로 표시됐는데, 직전 하단바는 `미설치`였습니다. 원인은 확인하지 못했습니다.
 - Windows 11, Herdr 0.1.20, Koboolean Toolkit 레이아웃 사용 중 실제 마우스·키보드 입력으로 확인(Windows 기본 입력 함수, 캡처와 `herdr-app status`로 결과 확인): Grid 버튼과 크기 선택, `Ctrl+Shift+G` 진입·종료, 셀에 터미널 추가, 셀 제거, 셀 경계 드래그, 나갔다 다시 들어왔을 때 셀·제거한 셀·크기 유지. `Alt+방향키`와 `Alt+H/L`이 셀 사이를 이동합니다(방향키가 모든 `pane.go` 단축키를 따르기 전에는 이동하지 않았음). 다른 Space, 다른 탭, Agent를 선택하면 Grid를 나가고, 셀 클릭, 사이드바 접기·펼치기·스크롤, Usage Bar 새로고침, `Alt+Tab`으로 나갔다 돌아오기에서는 유지됩니다. Pane gaps 8에서 sheet와 Grid가 정상 표시됐고 Off로 되돌렸습니다. 상세 팝업은 하단바와 별도의 모듈 상태와 저장소로 실행됐습니다. 수정 전에는 팝업을 열면 모든 서비스(Claude Code 포함)가 `조회 전`이거나 몇 시간 전 값이었고 하단바는 최신 값이었습니다. 이제 팝업은 열자마자 하단바의 상태를 보여 주고, 하단바는 팝업 새로고침 결과를 보여 줍니다. Grid 버튼은 Grid가 있는 레이아웃에만 있습니다. Windows의 herdr-git `git-tools`에는 없으므로(통합되지 않음) `git-tools`가 표시될 때는 버튼이 없었습니다. Windows 미확인: 로그인이 필요한 상태, 원격 값의 실제 표시, 테마, 화면 배율.
 - Windows 11, Herdr 0.1.20, Grid 모드 정책(D9-1, D9-2)을 실제 입력으로 확인: Grid에 들어가면 Grid 툴바가 탭 바 자리에 표시되고(툴바 행 중복 없음) 나오면 탭이 다시 표시됩니다(버튼, `Ctrl+Shift+G`, 빠른 4회 입력, 다른 Space 선택). 툴바의 최소화, 최대화·복원, 빈 부분 더블클릭이 동작했습니다. 현재 표시된 Agent를 다시 선택하면 Grid를 나가고, 현재 표시된 Space를 다시 선택하면 나가지 않습니다(신호 없음). 셀 클릭, 사이드바 접기·펼치기, Usage Bar 새로고침, `Alt+Tab`으로 나갔다 돌아오기에서는 유지되며, 다시 들어가면 같은 셀이 표시됐습니다. 툴바가 Grid 안에 있던 기존 sheet 레이아웃은 업데이트 후 Grid가 재구성 없이 새 형태로 옮겼습니다. 이전 실행에서 입력 없이 Grid가 종료된 1회(13:58)와 설명되지 않은 Grid 변경(셀 복원·채우기) 1회는 재현되지 않았습니다. 코드상 Grid 구성은 명시적인 컨트롤과 명령으로만 바뀌며, 포커스가 없는 순간은 더 이상 선택으로 읽지 않습니다. 이 변경 후 macOS에서는 다시 실행하지 않았습니다.
+- Windows 11, Herdr 0.1.20, herdr-git `7c299b7` 설치 상태(D17), 실제 입력으로 확인: `update all`이 Koboolean Toolkit 레이아웃에 패널을 닫힌 상태로 추가하고 하단 행에 Changes와 Git 버튼을 넣었으며, 반복 실행은 아무것도 바꾸지 않았습니다. Herdr Files·Changes는 꺼진 그대로였고 `git-tools.json`도 변하지 않았습니다. 각 버튼이 일반 모드와 Grid 모드에서 패널을 열고 닫으며, 모드를 바꿔도 패널 상태가 유지되고, Git Log 안의 클릭·스크롤과 버튼 조작에서 Grid와 셀 구성이 유지됐습니다. 원격 셀에 포커스가 있는 Grid 모드에서 Log는 그 저장소의 커밋을, Commit 패널은 변경 사항을 표시했습니다. 이 컴퓨터의 폴더에서는 herdr-git이 `env` 단계에서 실패합니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 설치 순서, 제거, 재설치, 불완전 설치는 임시 설정 폴더의 테스트로 확인했으며 이 컴퓨터에서 직접 해 보지는 않았습니다.
   - 표시: Herdr sheet 사이드바, 탭 바, Files/Changes, 하단 행이 모두 표시됩니다.
   - Grid 진입·종료: 버튼, `Cmd+Alt+G`, 방향키 모두 동작하며 탭 바는 유지됩니다.
   - Grid 종료 조건: 다른 Space·탭·Agent를 선택하면 Grid를 종료합니다. 셀 포커스, 사이드바 접기·펼치기·스크롤, Usage Bar 조작, 다른 앱으로 포커스 이동, 백그라운드 Agent 활동으로는 종료되지 않습니다.
