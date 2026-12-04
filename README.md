@@ -2,7 +2,7 @@
 
 # herdr-koboolean-toolkit
 
-A local toolkit that adds a Cross-Space Terminal Grid and an AI Usage Bar to Herdr's `git-tools` layout. Existing shells and agents are shown as Herdr's own terminal blocks.
+A local toolkit that adds a Cross-Space Terminal Grid, an AI Usage Bar and a Machine Login button to Herdr's `git-tools` layout. Existing shells and agents are shown as Herdr's own terminal blocks.
 
 [GitHub repository](https://github.com/koboolean/herdr-koboolean-toolkit)
 
@@ -25,7 +25,7 @@ A local toolkit that adds a Cross-Space Terminal Grid and an AI Usage Bar to Her
 | Link Claude Code usage | `./install.sh install claude-statusline` | `.\install.ps1 install claude-statusline` |
 | Unlink Claude Code usage | `./install.sh uninstall claude-statusline` | `.\install.ps1 uninstall claude-statusline` |
 
-`all` installs the git-tools integration, the Terminal Grid Mod and the Usage Bar. Name features to install them one by one: `git-tools`, `terminal-grid`, `usage-bar`. The Grid needs the `git-tools` integration. `uninstall all` removes everything. A layout that already used a Usage Bar keeps the same Mod ID, and `uninstall usage-bar` restores the entry file that was there before.
+`all` installs the git-tools integration, the Terminal Grid Mod, the Usage Bar and Machine Login. Name features to install them one by one: `git-tools`, `terminal-grid`, `usage-bar`, `machine-login`. The Grid needs the `git-tools` integration. `uninstall all` removes everything. A layout that already used a Usage Bar keeps the same Mod ID, and `uninstall usage-bar` restores the entry file that was there before.
 
 Use `--home` or `HERDR_APP_HOME` for another Herdr settings folder. The installer prints the backup it makes before each change, and restoring brings layouts and key bindings back.
 
@@ -86,6 +86,20 @@ The only official way Claude Code hands personal plan limits to another program 
 
 Values arrive when Claude Code finishes a reply. With several sessions, the most recently received values win, and an older payload never replaces a newer one. While Claude Code isn't used, the last received values stay and are shown as `Stale data` after 15 minutes. Refresh does not check the account again. [Claude Code status line](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Gemini CLI commands](https://geminicli.com/docs/reference/commands/)
 
+## Machine Login
+
+When a machine you added with `hc machine add` needs a login, Herdr shows `needs a login: run hc machine login <name>` with Copy. Machine Login adds a row under Spaces in the `git-tools` sidebar for each such machine, with a **Login** button that runs that command for you:
+
+- It runs in a new tab of a space on this computer, even when the shown space is on another machine (with no local space, a new one is made), and that terminal gets the focus. You type the password or code into `hc` there; the Toolkit never reads, stores or passes it.
+- The machine name comes from `hc machine ls` and is passed as an argument, never inside a shell command. Names `hc` wouldn't give (outside `a-z 0-9 . _ -`) are refused.
+- On success the terminal closes by itself. If the login fails or you press Ctrl+C, the message and `hc`'s exit code stay on screen until you press Enter. While it runs the row says `Logging in…` and the button becomes **Open**, which shows the same terminal: one machine never gets a second login terminal.
+- Only machines in `needs_login` get a row. Connected machines, this computer and unreachable machines (a network problem a login wouldn't fix) don't. If `hc machine ls` doesn't answer, a row shows `Status unknown` rather than guessing. With no row the block is 0 px high.
+- The state is checked every 15 seconds (as the Spaces sidebar does), every 3 seconds while a login runs and for 2 minutes after a click, and at once when a login terminal closes. Herdr has no machine-state event for Mods.
+- In Grid mode it first switches back to the tab view (as the Grid's "go to source" does) and opens the terminal once that's done. Cells and Grid settings are kept; it doesn't return to the Grid afterwards.
+- On Windows there is no `/bin/sh`, so `hc machine login <name>` runs directly and its tab closes as soon as it ends, failure messages included.
+
+`uninstall machine-login` removes only its sidebar block and Mod files.
+
 ## Troubleshooting
 
 - If the toggle button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`.
@@ -98,6 +112,7 @@ Values arrive when Claude Code finishes a reply. With several sessions, the most
 - On macOS with Herdr 0.1.18, commands verified 4×5 and 3+2 irregular layouts, swapping, moving and restoring shells, shrinking and growing, and returning to the earlier tab. Test shells in two separate spaces confirmed PTY input and output, unchanged PIDs and PTY size changes when cells grow.
 - 10×10 is the limit inherited from earlier Herdr 0.1.18 macOS checks; readability depends on the window size. Herdr's font API applies to the layout root, so the Grid font can also affect open Files and Changes previews. Back in normal mode, the layout's earlier font returns.
 - Real mouse and keyboard events on macOS verified Grid buttons, picker hover, whole-cell drag and drop, text copy and paste, Usage Bar buttons, switching between English and Korean, the Light, Dark and System themes, and maximizing and restoring the window by double-clicking the top bar in both modes.
+- Machine Login: tested with synthetic machines, terminals and a fake `hc` (exit codes, Ctrl+C, names), and installed on Herdr 0.1.20 macOS, where its block runs at 0 px and checks every 15 seconds. A real login (button click, password, state change) has not been verified yet, nor on Linux or Windows.
 - Restoring after an app restart, SSH and Windows have not been verified. The Windows PowerShell wrapper runs the same Node.js installer. On Windows the collector looks a CLI up on `PATH` × `PATHEXT` before running it, so a CLI that isn't installed shows `Not installed`; this is tested with synthetic paths, not on Windows.
 
 Run the tests with `npm test`. Install, update and restore tests use temporary settings folders and synthetic data.
@@ -108,6 +123,7 @@ Run the tests with `npm test`. Install, update and restore tests use temporary s
 |---|---|
 | `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js` (pure grid state and layout tree), `integration.js` (git-tools layout integration), `main.js` (UI) |
 | `features/koboolean-usage/mods/usage-bar/` | Usage Bar Mod: `main.js` (UI), `collect.mjs` (per-service collector and Claude statusLine command), `protocol.mjs` |
+| `features/machine-login/mods/machine-login/` | Machine Login Mod: `login.js` (machine rows, login argv and wrapper script, sidebar block), `main.js` (UI) |
 | `shared/i18n/` | Translations and formatting shared by both Mods and the installer, copied into each Mod as `i18n/` on install |
 | `install.mjs` | The installer behind `install.sh` and `install.ps1` |
 | `test/toolkit.test.js` | Tests (`npm test`; one test: `node --test --test-name-pattern="<name>"`) |

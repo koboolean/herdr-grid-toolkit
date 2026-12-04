@@ -2,7 +2,7 @@
 
 # herdr-koboolean-toolkit
 
-Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid와 AI Usage Bar를 추가하는 로컬 Toolkit입니다. 기존 Shell과 에이전트를 Herdr의 네이티브 터미널 블록으로 표시합니다.
+Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid, AI Usage Bar, Machine Login 버튼을 추가하는 로컬 Toolkit입니다. 기존 Shell과 에이전트를 Herdr의 네이티브 터미널 블록으로 표시합니다.
 
 [GitHub 저장소](https://github.com/koboolean/herdr-koboolean-toolkit)
 
@@ -25,7 +25,7 @@ Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid와 AI Usage Bar�
 | Claude Code 사용량 연동 | `./install.sh install claude-statusline` | `.\install.ps1 install claude-statusline` |
 | Claude Code 연동 해제 | `./install.sh uninstall claude-statusline` | `.\install.ps1 uninstall claude-statusline` |
 
-`all`은 git-tools 통합, Terminal Grid Mod, Usage Bar를 설치합니다. 기능 이름으로 `git-tools`, `terminal-grid`, `usage-bar`를 지정할 수 있습니다. Grid를 사용하려면 `git-tools` 통합을 설치하세요. 전체 제거는 `uninstall all`입니다. Usage Bar를 이미 쓰던 레이아웃은 같은 Mod ID를 참조하며, `uninstall usage-bar`에서 교체 전 진입 파일을 복원합니다.
+`all`은 git-tools 통합, Terminal Grid Mod, Usage Bar, Machine Login을 설치합니다. 기능 이름으로 `git-tools`, `terminal-grid`, `usage-bar`, `machine-login`을 지정할 수 있습니다. Grid를 사용하려면 `git-tools` 통합을 설치하세요. 전체 제거는 `uninstall all`입니다. Usage Bar를 이미 쓰던 레이아웃은 같은 Mod ID를 참조하며, `uninstall usage-bar`에서 교체 전 진입 파일을 복원합니다.
 
 Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사용합니다. 설치기는 변경 전 백업 경로를 출력합니다. 설정 복원으로 레이아웃과 키 설정을 되돌릴 수 있습니다.
 
@@ -86,6 +86,20 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 
 값은 Claude Code가 응답을 마칠 때 들어옵니다. 여러 세션이 동시에 실행되면 가장 늦게 받은 값을 유지하며, 오래된 입력이 새 값을 덮어쓰지 않습니다. Claude Code를 쓰지 않는 동안에는 마지막 수신 값을 표시하고 15분이 지나면 `이전 데이터`로 표시합니다. 새로고침은 계정 사용량을 새로 조회하지 않습니다. [Claude Code 상태 줄](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Gemini CLI 명령](https://geminicli.com/docs/reference/commands/)
 
+## Machine Login
+
+`hc machine add`로 추가한 Machine에 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`과 Copy 버튼을 표시합니다. Machine Login은 `git-tools` 사이드바의 Spaces 아래에 해당 Machine마다 한 줄을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 제공합니다.
+
+- 명령은 이 컴퓨터에 있는 Space의 새 탭에서 실행됩니다. 현재 표시된 Space가 원격 Machine에 있어도 마찬가지이며, 로컬 Space가 없으면 새로 만듭니다. 실행된 터미널로 포커스가 이동합니다. 비밀번호나 코드는 그 터미널의 `hc`에 직접 입력하며, Toolkit은 이를 읽거나 저장하거나 전달하지 않습니다.
+- Machine 이름은 `hc machine ls`에서 가져와 인자로 전달하며, Shell 명령 문자열에 넣지 않습니다. `hc` 규칙(`a-z 0-9 . _ -`)에 맞지 않는 이름은 실행하지 않습니다.
+- 성공하면 터미널이 자동으로 닫힙니다. 실패하거나 Ctrl+C를 누르면 메시지와 `hc`의 종료 코드가 Enter를 누를 때까지 남습니다. 실행 중에는 `로그인 중…`으로 표시되고 버튼이 **열기**로 바뀌어 같은 터미널을 보여 주므로, 한 Machine에 로그인 터미널이 둘 생기지 않습니다.
+- `needs_login` 상태인 Machine만 표시합니다. 연결된 Machine, 이 컴퓨터, 연결할 수 없는 Machine(로그인으로 해결되지 않는 네트워크 문제)은 표시하지 않습니다. `hc machine ls`가 응답하지 않으면 추측하지 않고 `상태 확인 불가`로 표시합니다. 표시할 줄이 없으면 블록 높이는 0 px입니다.
+- 상태는 15초마다(Spaces 사이드바와 같은 간격), 로그인 중과 클릭 후 2분 동안은 3초마다, 로그인 터미널이 닫히면 즉시 확인합니다. Herdr에는 Mod용 Machine 상태 이벤트가 없습니다.
+- Grid 모드에서는 먼저 탭 화면으로 전환하고(Grid의 "원본으로 이동"과 같은 방식), 전환이 끝난 뒤 터미널을 엽니다. 셀과 Grid 설정은 유지되며, 로그인 후 Grid로 자동 복귀하지는 않습니다.
+- Windows에는 `/bin/sh`가 없어 `hc machine login <name>`을 직접 실행합니다. 이 경우 명령이 끝나면 실패 메시지와 함께 탭이 바로 닫힙니다.
+
+`uninstall machine-login`은 사이드바 블록과 Mod 파일만 제거합니다.
+
 ## 문제 해결
 
 - 전환 버튼이 보이지 않으면 `./install.sh status`로 설치 여부와 현재 레이아웃을 확인하고, `herdr-app status`의 `errors`를 확인하세요.
@@ -98,6 +112,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - macOS Herdr 0.1.18에서 4×5, 3+2 비정형 배치, Shell 교환·이동·복원, 축소·확장, 기존 탭 복귀를 명령으로 검증했습니다. 별도 Space 두 곳의 테스트 Shell에서 PTY 입력·출력, PID 유지 및 확대에 따른 PTY 변경을 확인했습니다.
 - 10×10은 기존 Herdr 0.1.18 macOS 검증 범위에서 이어받은 상한입니다. 가독성은 창 크기에 따라 달라집니다. 폰트 API는 레이아웃 루트에 적용되므로 Grid 폰트가 열린 Files·Changes 미리보기에도 영향을 줄 수 있습니다. 일반 모드로 돌아가면 이전 레이아웃 폰트가 적용됩니다.
 - macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼, English·한국어 전환, Light·Dark·System 테마, 두 모드에서 상단 더블클릭으로 창 최대화·복원을 검증했습니다.
+- Machine Login: 가상 Machine·터미널과 가짜 `hc`로 테스트했습니다(종료 코드, Ctrl+C, 이름 처리). Herdr 0.1.20 macOS에 설치해 0 px 블록에서도 동작하고 15초마다 상태를 확인하는 것을 확인했습니다. 실제 로그인(버튼 클릭, 비밀번호 입력, 상태 변경)과 Linux·Windows는 아직 확인하지 않았습니다.
 - 앱 재실행 후 복원, SSH, Windows 실환경은 미확인입니다. Windows PowerShell 래퍼는 동일한 Node.js 설치기를 사용합니다. Windows에서 Collector는 실행 전에 `PATH` × `PATHEXT`에서 CLI를 찾으므로, 설치되지 않은 CLI는 `미설치`로 표시됩니다. 이 동작은 가상 경로로 테스트했으며 Windows 실환경에서는 확인하지 않았습니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
@@ -108,6 +123,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 |---|---|
 | `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js`(순수 Grid 상태·레이아웃 트리), `integration.js`(git-tools 레이아웃 통합), `main.js`(UI) |
 | `features/koboolean-usage/mods/usage-bar/` | Usage Bar Mod: `main.js`(UI), `collect.mjs`(서비스별 수집기와 Claude statusLine 명령), `protocol.mjs` |
+| `features/machine-login/mods/machine-login/` | Machine Login Mod: `login.js`(Machine 목록, 로그인 argv와 래퍼 스크립트, 사이드바 블록), `main.js`(UI) |
 | `shared/i18n/` | 두 Mod와 설치기가 함께 쓰는 번역·포맷. 설치 시 각 Mod의 `i18n/`으로 복사 |
 | `install.mjs` | `install.sh`·`install.ps1`이 실행하는 설치기 |
 | `test/toolkit.test.js` | 테스트 (`npm test`, 단일 테스트: `node --test --test-name-pattern="<이름>"`) |

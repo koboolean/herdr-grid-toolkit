@@ -19,7 +19,7 @@ herdr-app status                                      # running window: layout, 
 
 ## Layout and install model
 
-- `features/<feature>/mods/<mod>/` is copied by `install.mjs` into `<HERDR_HOME>/mods/<mod>/`. Mod IDs: `terminal-grid`, `usage-bar` (source dir `features/koboolean-usage`). `git-tools` is not a Mod: it is an integration that rewrites the user's `layouts/git-tools.json` and adds keys to `keys.json`.
+- `features/<feature>/mods/<mod>/` is copied by `install.mjs` into `<HERDR_HOME>/mods/<mod>/`. Mod IDs: `terminal-grid`, `usage-bar` (source dir `features/koboolean-usage`), `machine-login`. `git-tools` is not a Mod: it is an integration that rewrites the user's `layouts/git-tools.json` and adds keys to `keys.json`.
 - `shared/i18n/` is the single translation source. Herdr Mods cannot import outside their own folder and cannot import JSON, so the installer copies it into each Mod as `i18n/`. Consequence: `herdr-app check` fails on the repo Mod folders; check the installed ones.
 - The installer tracks every file it wrote by hash in `herdr-koboolean-toolkit/manifest.json`, backs up before changing anything (`backups/<stamp>/`, Claude settings under `backups/claude/`), refuses to overwrite Mod files the user edited, and must stay idempotent (repeat install = no change, no new backup).
 
@@ -46,6 +46,11 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 - `main.js` (UI) runs `collect.mjs <service>` per service via `exec`; one service never blocks another. It runs the Node.js named in `runtime.js`, which the installer generates per machine (`GENERATED` in `install.mjs`): a GUI-launched Herdr has no shell PATH, so bare `node` fails for nvm/fnm users (status `runtime`). The same file carries `INSTALLER`, the prefix of the commands the details popup offers to copy (`FIXES`). Claude Code values come only from the statusLine payload (`rate_limits`) cached in `.claude-quota.json`; manual refresh re-reads that cache, it does not query the account. Codex uses `codex app-server` JSON-RPC; Gemini CLI has no limit query (`unsupported`).
 - `collect.mjs claude-statusline` is the statusLine command: it saves limits (merging windows a payload omits, never letting an older payload win) and then runs the user's own wrapped statusLine so their line still renders. `protocol.mjs` (`statusLineKind`) is shared with the installer to recognise the Toolkit's command.
 - Do not copy code or assets from the earlier third-party Usage Bar (no redistribution license; see THIRD_PARTY.md).
+
+## Machine Login (`features/machine-login/mods/machine-login/`)
+
+- `login.js` is pure (shared with the installer and tests); `main.js` is the sidebar block `toolkit-machine-login` under Spaces in git-tools. It lists machines in `needs_login` from `hc machine ls --json` (15 s, 3 s while a login runs) and runs `hc machine login <name>` with `tab.new` in a *local* space. The machine name only ever travels as argv (`$1` of a fixed `/bin/sh` script; Windows runs hc directly).
+- A copy only starts once its block has shown, so the block is never `hidden`: with no rows it is resized to 0 px. Login terminals are found again from `terminals()` argv (no stored state); click claims follow the owner + expiry latch rule.
 
 ## i18n
 
