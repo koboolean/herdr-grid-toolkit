@@ -7,7 +7,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit, claudeCommand, installerCommand, stableNode, parseArgs, dockUsage, undockUsage } from "../install.mjs";
+import { Toolkit, claudeCommand, installerCommand, stableNode, parseArgs, dockUsage, undockUsage, shapeKey } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { windowsShell } from "../features/koboolean-usage/mods/usage-bar/protocol.mjs";
@@ -1451,6 +1451,22 @@ test("machine login: names are checked, argv keeps the name out of the script", 
   assert.equal(ML.loginMachine({ argv: ["/bin/sh", "-c", "other", ML.MARKER, "x"] }), null, "only the Toolkit's own script");
 });
 
+test("machine login: Windows logins are found in Herdr's PowerShell form of the argv, only while hc runs", () => {
+  // As Herdr 0.1.20 on Windows reports a tab.new terminal (`hc get`): the argv is one -Command string,
+  // the foreground is the program itself while it runs, then the PowerShell that stays (-NoExit).
+  const ps = ["powershell.exe", "-NoExit", "-Command", "& 'hc' 'machine' 'login' 'koboolean-m1'"];
+  const hc = ["C:\\Users\\a\\AppData\\Local\\Programs\\herdr-core\\hc.exe", "machine", "login", "koboolean-m1"];
+  assert.deepEqual(ML.loginArgv("koboolean-m1", "x", "windows"), ["hc", "machine", "login", "koboolean-m1"], "the argv itself is unchanged");
+  assert.equal(ML.loginMachine({ argv: ps, state: "live", foreground: { argv: hc } }), "koboolean-m1", "hc in front: logging in");
+  assert.equal(ML.loginMachine({ argv: ps, state: "live", foreground: { argv: ps } }), null, "hc ended: only PowerShell is left");
+  assert.equal(ML.loginMachine({ argv: ps, state: "finished" }), null);
+  assert.equal(ML.loginMachine({ argv: ["powershell.exe", "-NoExit", "-Command", "& 'ping' '-n' '15' '127.0.0.1'"], state: "live" }), null);
+  assert.equal(ML.loginMachine({ argv: ["powershell.exe", "-NoExit", "-Command", "& 'hc' 'machine' 'login' 'Bad Name'"], state: "live" }), null,
+    "a name hc would not give is not a login");
+  assert.deepEqual(ML.loginRows([], [{ address: "t9", argv: ps, state: "live", foreground: { argv: hc } }]),
+    [{ name: "koboolean-m1", state: "running", terminal: "t9" }], "so the row says Logging in and Login opens that terminal");
+});
+
 test("machine login: rows for needs_login and running logins only; a failed check is unknown, never judged", () => {
   assert.deepEqual(ML.parseMachines('{"machines":[{"name":"b","state":"connected"},{"name":"t","state":"needs_login","temporary":true},{"name":"a","state":"needs_login"}]}'),
     [{ name: "b", state: "connected" }, { name: "a", state: "needs_login" }]);
@@ -2145,14 +2161,16 @@ test("ambiguous or unknown layouts are refused before anything changes", () => {
   assert.equal(ML.addBlock(twoLists), null, "two Spaces lists: no guess");
 });
 
+// The installer's direction keys use cmd on macOS, ctrl elsewhere (it runs as a child here, on this platform).
+const ARROW = `${process.platform === "darwin" ? "cmd" : "ctrl"}-alt-left`;
 function standalone(t, { main = WINDOWS("main.json"), git = null } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-solo-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, "layouts"));
   fs.writeFileSync(path.join(home, "layouts", "main.json"), JSON.stringify(main, null, 2));
   if (git) fs.writeFileSync(path.join(home, "layouts", "git-tools.json"), JSON.stringify(git, null, 2));
-  fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ global: { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close" } }));
-  const run = (...args) => spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, ...args, "--home", home, "--no-app"],
+  fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ global: { [ARROW]: "pane.go:left", "cmd-w": "tab.close" } }));
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), ...args, "--home", home, "--no-app"],
     { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
   const read = (name) => JSON.parse(fs.readFileSync(path.join(home, name), "utf8"));
   const has = (name) => fs.existsSync(path.join(home, name));
@@ -2176,7 +2194,7 @@ test("S1: with only Herdr, install all builds the Toolkit layout from main, with
   assert.deepEqual(findNode(tree, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-bar"]);
   assert.ok(findNode(tree, ML.BLOCK_ID));
   const keys = s.read("keys.json");
-  assert.equal(keys["layout:koboolean-toolkit"]["cmd-alt-left"], "terminal-grid.direction-left-pane");
+  assert.equal(keys["layout:koboolean-toolkit"][ARROW], "terminal-grid.direction-left-pane");
   assert.equal(keys["layout:koboolean-toolkit"]["cmd-w"], "terminal-grid.safe-tab-close");
   assert.equal(keys.global["cmd-w"], "tab.close", "global keys stay");
   assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout", "usage-bar"]);
@@ -2263,7 +2281,49 @@ test("toolkit-layout: rebuild, hand edits, the shown layout and failures", (t) =
   assert.match(r.stderr, /active-tab block/);
   assert.deepEqual(b.snapshot(), before);
   assert.equal(b.has("mods/terminal-grid/main.js"), false, "copied Mods rolled back");
-  assert.equal(JSON.stringify(b.read("keys.json")), JSON.stringify({ global: { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close" } }));
+  assert.equal(JSON.stringify(b.read("keys.json")), JSON.stringify({ global: { [ARROW]: "pane.go:left", "cmd-w": "tab.close" } }));
+});
+
+test("toolkit-layout: a layout Herdr wrote back after Grid use is removed; a hand edit is still kept", (t) => {
+  // Seen on Windows Herdr 0.1.20: after the Grid bar's layout.set, Herdr writes the file back with its own key
+  // order and f32 numbers (the sheet's pane veil 0.15 became 0.15000000596046448).
+  const herdrWriteBack = (s) => {
+    const file = path.join(s.home, "layouts", "koboolean-toolkit.json");
+    const tree = JSON.parse(fs.readFileSync(file, "utf8"));
+    const main = findNode(tree, "main");
+    const { header, ...pane } = main.content.pane;
+    main.content = { tab: "active", pane: { header, ...pane, veil: Math.fround(main.content.pane.veil) } };
+    fs.writeFileSync(file, JSON.stringify(tree));
+  };
+  const a = standalone(t);
+  assert.equal(a.run("install", "all").status, 0);
+  herdrWriteBack(a);
+  let r = a.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(a.has("layouts/koboolean-toolkit.json"), false);
+
+  // A manifest recorded before contents were compared in Herdr's form (0.3.0 as first released).
+  const b = standalone(t);
+  assert.equal(b.run("install", "all").status, 0);
+  const manifestFile = path.join(b.home, "herdr-koboolean-toolkit", "manifest.json");
+  const manifest = b.manifest();
+  manifest.features["toolkit-layout"].shape = shapeKey({ ...b.read("layouts/main.json") }, { raw: true });
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  herdrWriteBack(b);
+  r = b.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
+
+  const c = standalone(t);
+  assert.equal(c.run("install", "all").status, 0);
+  herdrWriteBack(c);
+  const file = path.join(c.home, "layouts", "koboolean-toolkit.json");
+  const edited = JSON.parse(fs.readFileSync(file, "utf8"));
+  findNode(edited, "main").content.pane.lone = false;   // a real change of the block's content
+  fs.writeFileSync(file, JSON.stringify(edited));
+  r = c.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changed by hand/);
+  assert.ok(c.has("layouts/koboolean-toolkit.json"));
 });
 
 test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) => {
