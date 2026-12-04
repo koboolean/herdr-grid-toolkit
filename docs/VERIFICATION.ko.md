@@ -112,5 +112,13 @@
     - 네 번 모두 두 언어에서 시스템 원문이 표시됐고 아무것도 바뀌지 않았습니다(이전 폴더, 매니페스트, 레이아웃, 단축키, 백업 29개 유지, `herdr-grid-toolkit/` 없음). 파일을 놓은 뒤 재실행하면 폴더 이동(백업 30개)과 레이아웃 복사가 완료됐습니다. 이름 변경 자체에서 EBUSY가 나는 경우는 Windows에서 관찰되지 않았습니다.
   - D30: README(Getting Started, Shortcuts, Migrating)와 설치기 안내가 두 언어 모두 Ctrl+Shift+L을 다음 레이아웃으로 넘어가는 키로 설명하며, 목록을 연다는 안내는 없습니다. Windows PowerShell 5.1에서는 안내된 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`가 실패합니다(`args are not JSON: key must be a string`: PowerShell 5.1이 안쪽 따옴표를 제거함). `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`는 동작하며, Git Bash에서는 안내된 형식도 동작합니다. PowerShell 7은 설치되어 있지 않아 확인하지 않았습니다.
   - 사용 중인 환경: `update all`이 Mod의 바뀐 번역 파일을 교체했고(백업 1개), 반복 실행은 변경도 백업도 없었습니다. Grid Toolkit 표시, 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, `grid-toolkit.language`(`ko`), 터미널 3개, Machine 연결이 그대로이며, 설치된 Mod와 번역 파일이 저장소와 같고 둘 다 `herdr-app check`를 통과합니다.
+- Windows 11 (26300), Herdr 0.1.20, PowerShell 5.1, Git Bash 5.2, 위에 기록한 실패 이후 Windows에서 D29·D30을 다시 수정(`4dda376`, `164ca44`, `e4c8882`):
+  - `npm test` 94건 중 93건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트). 새 테스트 2건은 수정 전 코드에서 실패합니다.
+  - D29: 리브랜딩 전 설정 폴더의 복사본에서 `herdr-koboolean-toolkit/` 안 파일을 다른 프로세스가 공유 없이 연 실제 잠금으로 영어·한국어 각각 확인했습니다.
+    - `manifest.json`을 잡은 경우: 실패하는 동작은 CLI의 첫 매니페스트 읽기(`open`, `EBUSY`)이며, 이제 선택한 언어로 매니페스트를 읽을 수 없고 사용 중일 수 있다고 알립니다.
+    - 다른 파일(백업)을 잡은 경우: 폴더 이름 변경이 실패하며(`EPERM`), 이제 폴더를 옮길 수 없어 아무것도 옮기지 않았고 파일 사용 중이거나 권한이 부족할 수 있다고 알립니다.
+    - 두 경우 모두 괄호 안에 시스템 원래 코드와 문구를 유지하고(오류의 code와 cause로도 유지) exit 1로 끝나며 아무것도 바뀌지 않았습니다(전후 파일 해시, 이전 폴더, 매니페스트, 백업 29개, 레이아웃, 단축키 동일, `herdr-grid-toolkit/` 없음). 파일을 놓은 뒤 재실행하면 폴더 이동(백업 30개)과 레이아웃 복사가 완료됩니다. 다른 코드, 다른 파일의 같은 코드, JSON이 아닌 매니페스트는 원래 문구를 유지합니다(테스트에서 주입).
+  - D30: 설치기는 macOS·Linux에서 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`를, Windows에서는 Windows PowerShell 5.1용 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`와 Git Bash용 일반 형식을 각각 셸 이름과 함께 안내합니다(설치 완료, 레이아웃 생성, 리브랜딩 복사 안내). README와 README.ko.md도 명령마다 셸을 표시합니다. 출력된 그대로 실행한 결과 Windows PowerShell 5.1에서 PowerShell 5.1 형식, Git Bash에서 일반 형식이 모두 `ok`였고 Grid Toolkit이 계속 표시됐습니다(`herdr-app status`). PowerShell 7은 설치되어 있지 않아 확인하지 않았습니다.
+  - 사용 중인 환경: `update all`이 바뀐 Mod 파일을 교체했고(바뀔 때마다 백업 1개), 반복 실행은 백업을 만들지 않았습니다. Grid Toolkit, 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, `grid-toolkit.language`(`ko`), 터미널 3개, Machine 연결이 그대로이며, 설치된 Mod와 번역 파일이 저장소와 같고 `herdr-app check`를 통과합니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
