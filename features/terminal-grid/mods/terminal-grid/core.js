@@ -14,7 +14,6 @@ export const STATE_KEY = "terminal-grid.state";
 export const ROOT_ID = "tg-root";
 export const GRID_ID = "tg-grid";
 export const BAR_ID = "tg-bar";
-export const USAGE_ID = "tg-usage";
 export const MAX_AXIS = 10;
 export const SLOTS = MAX_AXIS * MAX_AXIS;
 export const FONT_MIN = 7;
@@ -345,22 +344,9 @@ export function applyGrid(tree, state) {
   return next;
 }
 
-export function usageNode() {
-  return { id: USAGE_ID, type: "block", size: { px: 28 }, content: { mod: "usage-bar" } };
-}
-
-/** `tree` with the Usage Bar row present or absent (the grid works without it). */
-export function withUsage(tree, present) {
-  const next = clone(tree);
-  const at = (next.children ?? []).findIndex((child) => child.id === USAGE_ID);
-  if (present && at < 0) next.children.push(usageNode());
-  if (!present && at >= 0) next.children.splice(at, 1);
-  return next;
-}
-
 /** layouts/terminal-grid.json as installed. No theme, fonts or colors of its own: it shows
  *  the person's settings, like Herdr's main layout. `back`: the layout the bar returns to. */
-export function baseLayout({ usageBar = false, back = null, state = null } = {}) {
+export function baseLayout({ back = null, state = null } = {}) {
   const props = { role: "bar" };
   if (back && back !== LAYOUT) props.back = back;
   const tree = {
@@ -370,7 +356,7 @@ export function baseLayout({ usageBar = false, back = null, state = null } = {})
       { id: GRID_ID, type: "column", gap: 0, children: gridChildren(normalize(state)) },
     ],
   };
-  return usageBar ? withUsage(tree, true) : tree;
+  return tree;
 }
 
 /** The cell under `point` while a header is dragged. `boxes`: Map slot -> { x, y, width, height, kind }

@@ -7,10 +7,9 @@ import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit, claudeCommand, installerCommand, stableNode, parseArgs, dockUsage, undockUsage, shapeKey } from "../install.mjs";
+import { Toolkit, installerCommand, linkedCollector, modReferences, parseArgs, undockUsage, removeUsageSlot, shapeKey } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { windowsShell } from "../features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import * as i18nModule from "../shared/i18n/index.js";
@@ -225,426 +224,6 @@ test("applyIntegratedGrid returns null instead of throwing when the grid node is
   assert.equal(applyIntegratedGrid(broken, assign(normalize(), 0, ref(1))), null);
 });
 
-function usageHarness({ installer = "cd '/repo' && ./install.sh" } = {}) {
-  const clock = { now: 2_000_000 };
-  const harness = { calls: [], commands: [], missing: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [],
-    machines: [], files: {}, reads: [], reply: {} };
-  const store = new Map();
-  harness.texts = [];
-  const element = new Proxy({}, { get: (_t, name) => (...args) => {
-    if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]);
-    return element;
-  } });
-  harness.tips = [];
-  // What a render of this copy shows as plain text.
-  harness.shown = (view) => { harness.texts = []; harness.tips = []; view.render(view.cx); return harness.texts; };
-  harness.handlers = {};
-  const button = id => {
-    const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; }
-      : (...args) => {
-        if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]);
-        if (name === "tooltip") harness.tips.push(args[0]);
-        return el;
-      } });
-    return el;
-  };
-  // A real click path: render the copy, then call the handler its button registered.
-  harness.click = (view, id) => { harness.handlers = {}; view.render(view.cx); harness.handlers[id](null, Object.assign(view.cx, { stop_propagation() {} })); };
-  harness.store = store;
-  const bindings = {
-    Date: Object.assign(function (ms) { return new Date(ms ?? clock.now); }, { now: () => clock.now }),
-    JSON, Number, Math, Array, Promise, Error, Boolean, Map, Object,
-    View: class {}, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
-    Button: { new: button }, theme: () => ({}), props: () => harness.props ?? {},
-    shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
-    openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
-    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node", INSTALLER: installer,
-    machines: () => harness.machines,
-    // A connected machine's file, as Herdr's remote read gives it: text, null when absent, or a rejection.
-    readTextFile: (file, { on }) => {
-      harness.reads.push(`${on}:${file}`);
-      const value = harness.files[on]?.[file];
-      if (typeof value === "function") return value();
-      return value instanceof Error ? Promise.reject(value) : Promise.resolve(value ?? null);
-    },
-    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
-    exec: (command, args) => {
-      harness.commands.push(command);
-      if (harness.missing.includes(command)) return Promise.reject(new Error("No such file or directory"));
-      harness.calls.push(args[1]);
-      if (harness.hang > 0) { harness.hang--; return stranded(); }
-      if (harness.reply[args[1]]) return Promise.resolve({ code: 0, stdout: JSON.stringify(harness.reply[args[1]]()) });
-      const step = harness.plan.shift();
-      if (typeof step === "function") return step(args[1]);
-      return Promise.resolve({ code: 0, stdout: '{"status":"unsupported"}' });
-    },
-  };
-  const Usage = loadMod("../features/koboolean-usage/mods/usage-bar/main.js", bindings);
-  harness.copy = (props) => {
-    harness.props = props;
-    const view = new Usage();
-    const tasks = [];
-    const cx = asyncCx(clock, {
-      spawn: callback => tasks.push(callback(cx)),
-      timer: { after: (_ms, callback) => once.push(() => callback(cx)), every: (_ms, callback) => every.push(() => callback(cx)) },
-    });
-    const once = [], every = [];
-    view.init({}, cx);
-    // One timer turn: pending one-shot timers, else one round of the repeating ones.
-    view.tick = async () => { for (const timer of once.length ? once.splice(0) : every) timer(); await Promise.resolve(); };
-    view.tasks = tasks;
-    view.cx = cx;
-    return view;
-  };
-  return harness;
-}
-
-test("a usage collection stranded by a closed copy does not stop that service for good", async () => {
-  const usage = usageHarness();
-  usage.hang = 3;                                     // all three services hang in copy A
-  const a = usage.copy();
-  await a.tick();
-  assert.equal(usage.calls.length, 3);
-  await a.close();                                    // layout switch: copy A goes
-  const b = usage.copy();
-  await b.tick();
-  await Promise.all(b.tasks);
-  assert.equal(usage.calls.length, 6, "copy B collects again after A was closed");
-  await b.tick();                                     // finished runs wait for their interval
-  assert.equal(usage.calls.length, 6, "no duplicate collector while results are fresh");
-});
-
-test("usage collection runs the recorded Node.js, falls back to PATH, and names a missing Node.js", async () => {
-  const usage = usageHarness();
-  const a = usage.copy();
-  await a.tick();
-  await Promise.all(a.tasks);
-  assert.deepEqual([...new Set(usage.commands)], ["/recorded/node"], "the installer's absolute path, not a bare node");
-
-  const moved = usageHarness();                       // the recorded version was removed
-  moved.missing = ["/recorded/node"];
-  const b = moved.copy();
-  await b.tick();
-  await Promise.all(b.tasks);
-  assert.equal(moved.calls.length, 3, "every service still collected through PATH");
-  assert.ok(!moved.shown(b).includes("Node.js not found"));
-
-  const none = usageHarness();                        // Herdr from the Dock, Node.js only in a shell profile
-  none.missing = ["/recorded/node", "node"];
-  const c = none.copy();
-  await c.tick();
-  await Promise.all(c.tasks);
-  assert.equal(none.calls.length, 0);
-  assert.ok(none.shown(c).includes("Node.js not found"), "the chip says what is wrong");
-});
-
-test("the details popup copies the whole command that gets a service out of its status", async () => {
-  const usage = usageHarness();
-  usage.plan = [() => Promise.resolve({ code: 0, stdout: '{"status":"link"}' })];
-  const bar = usage.copy();
-  await bar.tick();
-  await Promise.all(bar.tasks);
-  const popup = usage.copy({ role: "details" });
-  const command = "cd '/repo' && ./install.sh install claude-statusline";
-  assert.ok(usage.shown(popup).includes(command), "the command is shown whole, runnable from any folder");
-  const copied = [];
-  popup.cx.write_to_clipboard = text => copied.push(text);
-  usage.click(popup, "kb-usage-copy-claude");
-  assert.deepEqual(copied, [command]);
-  assert.ok(usage.shown(popup).includes("Copied"));
-  await popup.tick();                                 // the confirmation goes away by itself
-  assert.ok(!usage.shown(popup).includes("Copied"));
-  assert.ok(!usage.handlers["kb-usage-copy-gemini"], "no command where there is nothing to run");
-});
-
-test("the installer records this machine's Node.js in the installed Usage Bar and stays idempotent", (t) => {
-  const { home, kit: toolkit, write } = fixture(t);
-  write("fixture-source/features/koboolean-usage/mods/usage-bar/runtime.js", 'export const NODE = "node";\n');
-  toolkit.install(["usage-bar"]);
-  const runtime = path.join(home, "mods", "usage-bar", "runtime.js");
-  const recorded = /export const NODE = (".*");/.exec(fs.readFileSync(runtime, "utf8"));
-  assert.ok(recorded && path.isAbsolute(JSON.parse(recorded[1])), "an absolute path, not the repository default");
-  assert.ok(fs.readFileSync(runtime, "utf8").includes(`export const INSTALLER = ${JSON.stringify(installerCommand(toolkit.source, "darwin"))};`));
-  assert.equal(installerCommand("/Users/a b/it's", "darwin"), "cd '/Users/a b/it'\\''s' && ./install.sh");
-  assert.equal(installerCommand("C:\\Users\\a b\\kit", "win32"), "& 'C:\\Users\\a b\\kit\\install.ps1'");
-  const before = fs.statSync(runtime).mtimeMs;
-  toolkit.install(["usage-bar"]);
-  assert.equal(fs.statSync(runtime).mtimeMs, before, "a repeat install does not rewrite it");
-});
-
-test("a usage collection that never settles expires instead of blocking refresh", async () => {
-  const usage = usageHarness();
-  usage.hang = 3;
-  const a = usage.copy();
-  await a.tick();
-  assert.equal(usage.calls.length, 3);
-  await a.tick();
-  assert.equal(usage.calls.length, 3, "a live run is not duplicated");
-  usage.clock.now += 20_000;                          // past the 14 s exec timeout + margin
-  await a.tick();
-  assert.equal(usage.calls.length, 6);
-});
-
-const settled = () => new Promise(resolve => setImmediate(resolve));
-
-test("the refresh button collects every shown service now and never duplicates a live run", async () => {
-  const usage = usageHarness();
-  const bar = usage.copy();
-  await bar.tick(); await settled();                  // first automatic round
-  assert.equal(usage.calls.length, 3);
-  await bar.tick(); await settled();                  // fresh results: the timer adds nothing
-  assert.equal(usage.calls.length, 3);
-  usage.clock.now += 3_000;
-  usage.hang = 3;
-  usage.click(bar, "kb-usage-refresh"); await settled();
-  assert.deepEqual(usage.calls.slice(3), ["claude", "codex", "gemini"], "manual refresh skips the interval");
-  for (let i = 0; i < 5; i++) usage.click(bar, "kb-usage-refresh");
-  await bar.tick(); await settled();
-  assert.equal(usage.calls.length, 6, "rapid clicks and the timer never start a second collector");
-  usage.clock.now += 20_000;                          // the stranded runs expire
-  usage.click(bar, "kb-usage-refresh"); await settled();
-  assert.equal(usage.calls.length, 9, "the button works again after a hang");
-  usage.click(bar, "kb-usage-refresh"); await settled();
-  assert.equal(usage.calls.length, 9, "a click within 3 s of the last attempt is ignored");
-});
-
-test("collapsing pauses automatic refresh and expanding resumes it; hidden services are skipped", async () => {
-  const usage = usageHarness();
-  const bar = usage.copy();
-  await bar.tick(); await settled();
-  usage.click(bar, "kb-usage-toggle");
-  assert.equal(usage.sharedState.get("koboolean-usage.view").collapsed, true);
-  usage.clock.now += 3_600_000;                       // everything is due
-  await bar.tick(); await settled();
-  assert.equal(usage.calls.length, 3, "no collection while folded");
-  usage.click(bar, "kb-usage-toggle"); await settled();
-  assert.equal(usage.sharedState.get("koboolean-usage.view").collapsed, false);
-  assert.equal(usage.calls.length, 6, "expanding refreshes what is due");
-  const details = usage.copy({ role: "details" });     // the popup is another copy
-  usage.click(details, "kb-usage-show-gemini");
-  assert.equal(JSON.stringify(usage.sharedState.get("koboolean-usage.view").hidden), "[\"gemini\"]");
-  usage.clock.now += 3_600_000;
-  await bar.tick(); await settled();
-  assert.deepEqual(usage.calls.slice(6), ["claude", "codex"]);
-});
-
-test("a late result from an expired run never overwrites a newer one", async () => {
-  const usage = usageHarness();
-  let releaseOld;
-  const ok = used => ({ code: 0, stdout: JSON.stringify({ status: "ok", at: usage.clock.now, windows: [{ usedPercent: used, minutes: 300, resetsAt: null }] }) });
-  usage.sharedState.set("koboolean-usage.view", { hidden: ["codex", "gemini"] });
-  usage.plan.push(() => new Promise(resolve => { releaseOld = () => resolve(ok(10)); }));
-  const bar = usage.copy();
-  await bar.tick(); await settled();                  // claude: slow run A
-  usage.clock.now += 20_000;                          // A expires
-  usage.plan.push(() => Promise.resolve(ok(55)));
-  usage.click(bar, "kb-usage-refresh"); await settled();   // run B answers 55 %
-  releaseOld(); await settled();                      // A answers 10 % afterwards
-  const cached = JSON.parse(usage.store.get("koboolean-usage:v1:claude"));
-  assert.equal(cached.windows[0].usedPercent, 55);
-  assert.equal(usage.calls.length, 2);
-});
-
-// ---- Claude Code statusLine link ------------------------------------------------------------
-function claudeFixture(t, settings) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "herdr kit claude "));   // spaces on purpose
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const home = path.join(root, "herdr home"), claudeDir = path.join(root, ".claude"), bin = path.join(root, "bin");
-  fs.mkdirSync(path.join(home, "layouts"), { recursive: true });
-  fs.cpSync(new URL("../features/koboolean-usage/mods/usage-bar/", import.meta.url), path.join(home, "mods", "usage-bar"), { recursive: true });
-  fs.mkdirSync(bin);
-  // The fake `claude auth status`: a .cmd on Windows (found through PATH x PATHEXT, run by cmd.exe).
-  if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), '@echo {"loggedIn":true,"authMethod":"claude.ai"}\r\n');
-  else fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho \'{"loggedIn":true,"authMethod":"claude.ai"}\'\n', { mode: 0o755 });
-  if (settings !== undefined) {
-    fs.mkdirSync(claudeDir);
-    fs.writeFileSync(path.join(claudeDir, "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings, null, 2), { mode: 0o640 });
-  }
-  // One PATH key: Windows spells it Path, and a second spelling would leave which one counts open.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
-  Object.assign(env, { CLAUDE_CONFIG_DIR: claudeDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
-  const kit = new Toolkit({ home, app: false, log: () => {} });
-  const file = path.join(claudeDir, "settings.json");
-  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
-  const collect = path.join(home, "mods", "usage-bar", "collect.mjs");
-  const run = (args, input) => spawnSync(process.execPath, [collect, ...args], { input, env, encoding: "utf8" });
-  const backups = () => { const dir = path.join(home, "herdr-koboolean-toolkit", "backups", "claude"); return fs.existsSync(dir) ? fs.readdirSync(dir) : []; };
-  return { kit, env, file, read, run, backups, home, claudeDir };
-}
-/** Runs a statusLine command as Claude Code does: through sh, or on Windows through Git Bash, else PowerShell. */
-const asClaudeCode = (command, input, env) => process.platform === "win32"
-  ? spawnSync(...windowsShell(command, env, fs.existsSync), { input, env, encoding: "utf8" })
-  : spawnSync(command, { shell: true, input, env, encoding: "utf8" });
-const payload = (five, week) => JSON.stringify({ rate_limits: { five_hour: { used_percentage: five, resets_at: Math.floor(Date.now() / 1000) + 3600 },
-  seven_day: { used_percentage: week, resets_at: Math.floor(Date.now() / 1000) + 86400 } } });
-
-test("claude link: no Claude Code folder is skipped, not an error", t => {
-  const { kit, env } = claudeFixture(t);
-  assert.equal(kit.linkClaude({ env }), "skipped");
-});
-
-test("claude link adds only statusLine, keeps every other setting, backs up uniquely, is idempotent", t => {
-  const original = { model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "x" }] }] }, permissions: { allow: ["Bash(ls)"] }, mcpServers: { a: { command: "b" } } };
-  const c = claudeFixture(t, original);
-  assert.equal(c.run(["claude"]).stdout.includes('"status":"link"'), true, "not linked: says so instead of no-data");
-  // Windows keeps no POSIX permission bits (0o640 reads back as 0o666): there "kept" means unchanged.
-  const mode = fs.statSync(c.file).mode & 0o777;
-  if (process.platform !== "win32") assert.equal(mode, 0o640);
-  assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
-  const linked = c.read();
-  assert.deepEqual({ ...linked, statusLine: undefined }, { ...original, statusLine: undefined });
-  assert.match(linked.statusLine.command, /claude-statusline$/);
-  assert.equal(fs.statSync(c.file).mode & 0o777, mode, "file mode kept");
-  assert.equal(c.backups().length, 1);
-  assert.equal(c.kit.linkClaude({ env: c.env }), "unchanged");
-  assert.equal(c.backups().length, 1, "a repeat install writes no second backup");
-  assert.equal(c.run(["claude"]).stdout.includes('"status":"waiting"'), true, "linked, nothing received yet");
-  // Claude Code runs the command through a shell: exactly the string in settings.
-  const shell = asClaudeCode(linked.statusLine.command, payload(42, 7), c.env);
-  assert.equal(shell.status, 0);
-  assert.equal(shell.stdout, "", "no own output: an unlinked person's line stays as before (empty)");
-  const ok = JSON.parse(c.run(["claude"]).stdout);
-  assert.equal(ok.status, "ok");
-  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[300, 42], [10080, 7]]);
-  assert.equal(c.kit.unlinkClaude({ env: c.env }), "unlinked");
-  assert.deepEqual(c.read(), original);
-  assert.equal(c.backups().length, 2, "unlink keeps its own backup, the first one is never overwritten");
-});
-
-test("claude link wraps an existing statusLine: its output and padding stay, unlink restores it", t => {
-  // A command for the shell Claude Code will use here: sh / Git Bash, or PowerShell on a Windows without Git Bash.
-  const powershell = process.platform === "win32" && windowsShell("", process.env, fs.existsSync)[0] === "powershell.exe";
-  const mine = { type: "command", padding: 2, command: powershell
-    ? "$i = [Console]::In.ReadToEnd(); [Console]::Out.Write('MY LINE ' + $i.Substring(0, 1))"
-    : "printf 'MY LINE %s' \"$(cat | head -c 1)\"" };
-  const c = claudeFixture(t, { statusLine: mine, theme: "dark" });
-  assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
-  const linked = c.read();
-  assert.equal(linked.statusLine.padding, 2);
-  assert.equal(linked.theme, "dark");
-  const shell = asClaudeCode(linked.statusLine.command, payload(10, 20), c.env);
-  assert.equal(shell.stdout, "MY LINE {", "the person's command ran with the same input and drew the line");
-  assert.equal(JSON.parse(c.run(["claude"]).stdout).windows[0].usedPercent, 10);
-  // Changed by the person afterwards: theirs, untouched by uninstall.
-  c.kit.unlinkClaude({ env: c.env });
-  assert.deepEqual(c.read().statusLine, mine);
-  c.kit.linkClaude({ env: c.env });
-  const changed = { ...c.read(), statusLine: { type: "command", command: "echo changed" } };
-  fs.writeFileSync(c.file, JSON.stringify(changed));
-  assert.equal(c.kit.unlinkClaude({ env: c.env }), "untouched");
-  assert.deepEqual(c.read(), changed);
-});
-
-test("claude link refuses settings it cannot safely edit", t => {
-  const odd = claudeFixture(t, { statusLine: "not-a-command" });
-  assert.throws(() => odd.kit.linkClaude({ env: odd.env }), /isn't a command/);
-  assert.deepEqual(odd.read(), { statusLine: "not-a-command" });
-  const broken = claudeFixture(t, "{ not json");
-  assert.throws(() => broken.kit.linkClaude({ env: broken.env }), /JSON/);
-  assert.equal(fs.readFileSync(broken.file, "utf8"), "{ not json");
-});
-
-test("an older statusLine payload never replaces a newer one from another session", t => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const cache = path.join(c.home, "mods", "usage-bar", ".claude-quota.json");
-  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() + 30_000, windows: [{ usedPercent: 80, minutes: 300, resetsAt: null }] }));
-  c.run(["claude-statusline"], payload(5, 5));
-  assert.equal(JSON.parse(fs.readFileSync(cache, "utf8")).windows[0].usedPercent, 80);
-});
-
-test("a payload without five_hour keeps the running 5-hour window another session reported", t => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const now = Math.floor(Date.now() / 1000);
-  const weekOnly = (used) => JSON.stringify({ rate_limits: { seven_day: { used_percentage: used, resets_at: now + 86400 } } });
-  c.run(["claude-statusline"], payload(30, 60));                  // both windows
-  c.run(["claude-statusline"], weekOnly(61));                      // another session: 7-day only
-  let ok = JSON.parse(c.run(["claude"]).stdout);
-  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[300, 30], [10080, 61]], "5h kept, 7d updated");
-  // A kept window whose reset has passed is dropped, not shown.
-  const cache = path.join(c.home, "mods", "usage-bar", ".claude-quota.json");
-  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() - 1000, windows: [
-    { usedPercent: 90, minutes: 300, resetsAt: now - 60 }, { usedPercent: 61, minutes: 10080, resetsAt: now + 86400 }] }));
-  c.run(["claude-statusline"], weekOnly(62));
-  ok = JSON.parse(c.run(["claude"]).stdout);
-  assert.deepEqual(ok.windows.map(w => [w.minutes, w.usedPercent]), [[10080, 62]]);
-});
-
-test("the statusLine uses node as found on PATH, not a versioned install path", t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "node-bin-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // A link on PATH, as Homebrew's /opt/homebrew/bin/node is: its own path is kept, not what it points to.
-  // Windows makes symlinks only with Developer Mode or admin rights, so there the link case can't be
-  // set up; a plain file on PATH still checks that the PATH entry, not process.execPath, is returned.
-  try { fs.symlinkSync(process.execPath, path.join(dir, "node")); }
-  catch (error) {
-    if (error.code !== "EPERM" || process.platform !== "win32") throw error;
-    t.diagnostic("symlinks not permitted for this Windows account: link resolution NOT VERIFIED here, PATH entry checked with a file");
-    fs.writeFileSync(path.join(dir, "node"), "", { mode: 0o755 });
-  }
-  assert.equal(stableNode({ PATH: `${dir}${path.delimiter}/nonexistent` }, "darwin", "/fallback"), path.join(dir, "node"));
-  assert.equal(stableNode({ PATH: "/nonexistent" }, "darwin", "/fallback"), "/fallback");
-  // Windows looks for node.exe (or an npm-style node.cmd) on PATH.
-  fs.writeFileSync(path.join(dir, "node.exe"), "", { mode: 0o755 });   // executable on POSIX too (X_OK)
-  assert.equal(stableNode({ Path: dir }, "win32", "C:\\fallback"), path.join(dir, "node.exe"));
-});
-
-test("the statusLine command quotes paths with spaces and uses forward slashes", () => {
-  assert.equal(claudeCommand("C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\a b\\herdr-app\\mods\\usage-bar\\collect.mjs"),
-    '"C:/Program Files/nodejs/node.exe" "C:/Users/a b/herdr-app/mods/usage-bar/collect.mjs" claude-statusline');
-  assert.equal(claudeCommand("C:\\n\\node.exe", "C:\\a b\\collect.mjs", true), '& "C:/n/node.exe" "C:/a b/collect.mjs" claude-statusline',
-    "PowerShell needs its call operator before a quoted path");
-});
-
-test("windowsShell: Git Bash as Claude Code finds it, never WSL's bash, else PowerShell", () => {
-  const files = (...list) => (file) => list.map(f => f.toLowerCase()).includes(file.toLowerCase());
-  const git = "C:\\Program Files\\Git";
-  const bash = `${git}\\bin\\bash.exe`;
-  assert.deepEqual(windowsShell("x", { Path: `C:\\Windows\\System32;"${git}\\cmd\\"` }, files(`${git}\\cmd\\git.exe`, bash, "C:\\Windows\\System32\\bash.exe")),
-    [bash, ["-c", "x"]], "Git\\cmd on PATH, quoted with a trailing separator; System32's (WSL) bash.exe ignored");
-  assert.deepEqual(windowsShell("x", { PATH: `${git}\\mingw64\\bin` }, files(`${git}\\mingw64\\bin\\git.exe`, bash))[0], bash);
-  assert.deepEqual(windowsShell("x", { PATH: `${git}\\bin` }, files(`${git}\\bin\\git.exe`, bash))[0], bash, "Git\\bin itself on PATH");
-  assert.deepEqual(windowsShell("x", { Path: `${git}\\cmd`, CLAUDE_CODE_GIT_BASH_PATH: "D:\\g\\bin\\bash.exe" },
-    files(`${git}\\cmd\\git.exe`, bash, "D:\\g\\bin\\bash.exe"))[0], "D:\\g\\bin\\bash.exe", "the variable wins");
-  for (const given of ["D:\\g\\bin\\git.exe", "D:\\missing\\bash.exe"]) {
-    assert.equal(windowsShell("x", { Path: `${git}\\cmd`, CLAUDE_CODE_GIT_BASH_PATH: given }, files(`${git}\\cmd\\git.exe`, bash, "D:\\g\\bin\\git.exe"))[0],
-      bash, `ignored like Claude Code does: ${given}`);
-  }
-  assert.deepEqual(windowsShell("x", { Path: "C:\\Windows\\System32" }, files("C:\\Windows\\System32\\bash.exe")),
-    ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "x"]]);
-});
-
-test("claude link on Windows writes the form of the shell Claude Code will run it with", t => {
-  const c = claudeFixture(t, {});
-  const kit = new Toolkit({ home: c.home, app: false, platform: "win32", log: () => {} });
-  const bin = path.join(c.claudeDir, "..", "bin");
-  kit.linkClaude({ env: { Path: bin, CLAUDE_CONFIG_DIR: c.claudeDir }, node: "C:\\n\\node.exe" });
-  assert.match(c.read().statusLine.command, /^& "C:\/n\/node\.exe" ".*collect\.mjs" claude-statusline$/, "no Git Bash: PowerShell");
-  const gitBash = path.join(bin, "bash.exe");
-  fs.writeFileSync(gitBash, "");
-  assert.equal(kit.linkClaude({ env: { Path: bin, CLAUDE_CONFIG_DIR: c.claudeDir, CLAUDE_CODE_GIT_BASH_PATH: gitBash }, node: "C:\\n\\node.exe" }), "linked");
-  assert.match(c.read().statusLine.command, /^"C:\/n\/node\.exe" ".*collect\.mjs" claude-statusline$/, "Git Bash: no call operator");
-  assert.equal(kit.claudeLink({ CLAUDE_CONFIG_DIR: c.claudeDir }).kind, "toolkit", "both forms are recognised as the Toolkit's");
-});
-
-test("Windows without Git Bash: the link and a wrapped PowerShell statusLine run through PowerShell",
-  { skip: process.platform !== "win32" && "PowerShell is Claude Code's statusLine shell only on Windows" }, t => {
-  const mine = { type: "command", command: "$i = [Console]::In.ReadToEnd(); [Console]::Out.Write('PS ' + $i.Substring(0, 1))" };
-  const c = claudeFixture(t, { statusLine: mine });
-  // PATH without Git: only the fake claude, System32 and Windows PowerShell.
-  const system = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
-  const env = { ...c.env, PATH: [path.join(c.claudeDir, "..", "bin"), system, path.join(system, "WindowsPowerShell", "v1.0")].join(";"), CLAUDE_CODE_GIT_BASH_PATH: "" };
-  assert.equal(windowsShell("", env, fs.existsSync)[0], "powershell.exe");
-  assert.equal(c.kit.linkClaude({ env }), "linked");
-  const command = c.read().statusLine.command;
-  assert.match(command, /^& /);
-  const shell = asClaudeCode(command, payload(15, 25), env);
-  assert.equal(shell.status, 0, shell.stderr);
-  assert.equal(shell.stdout, "PS {", "the person's PowerShell line ran with the same input");
-  assert.equal(JSON.parse(c.run(["claude"]).stdout).windows[0].usedPercent, 15);
-});
-
 // ---- Grid drag & drop over the whole cell ---------------------------------------------------
 test("cellAt: a header's cell runs over its terminal down to the next row; empty cells are whole", () => {
   const boxes = new Map([
@@ -745,11 +324,11 @@ test("a header dragged onto another cell's terminal area swaps them; hovering wr
 });
 
 // ---- i18n ------------------------------------------------------------------------------------
-const { CATALOGS, translate, resolveLanguage, createI18n, format: i18nFormat, LANGUAGE_KEY } = i18nModule;
+const { CATALOGS, translate, resolveLanguage, createI18n, LANGUAGE_KEY } = i18nModule;
 const placeholders = (value) => new Set([...(typeof value === "string" ? [value] : Object.values(value))
   .flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))]);
 const sourceOf = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/koboolean-usage/mods/usage-bar/main.js",
+const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/terminal-grid/mods/terminal-grid/integration.js",
   "../features/machine-login/mods/machine-login/main.js", "../features/machine-login/mods/machine-login/login.js", "../install.mjs"];
 
 test("i18n: Korean has exactly the English keys with the same placeholders", () => {
@@ -761,26 +340,29 @@ test("i18n: Korean has exactly the English keys with the same placeholders", () 
       for (const text of typeof value === "string" ? [value] : Object.values(value)) assert.ok(text.trim(), `${key} is empty`);
     }
   }
-  assert.ok(en.length > 150, `catalog size ${en.length}`);
+  assert.ok(en.length > 100, `catalog size ${en.length}`);
 });
 
 test("i18n: every key the code uses exists, and feature code has no hard-coded Korean", () => {
   const used = new Set();
   for (const rel of MOD_SOURCES) {
     const source = sourceOf(rel);
-    for (const m of source.matchAll(/\b(?:tx|t|fail|translate\([^,]+,)\(?\s*"((?:common|settings|time|grid|usage|installer|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
-    for (const m of source.matchAll(/"((?:grid|usage|installer|common|settings|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
+    for (const m of source.matchAll(/\b(?:tx|t|fail|translate\([^,]+,)\(?\s*"((?:common|settings|grid|installer|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
+    for (const m of source.matchAll(/"((?:grid|installer|common|settings|machineLogin)\.[\w.]+)"/g)) used.add(m[1]);
     const code = source.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
     assert.equal(/[가-힣]/.test(code.replace(/"[^"\n]*한국어[^"\n]*"/g, "")), false, `${rel} has Korean text outside the catalog`);
   }
   // Keys built at run time.
-  for (const status of ["toolkit", "none", "user", "unsupported", "missing", "invalid"]) used.add(`installer.claude.${status}`);
-  for (const id of ["claude", "codex", "gemini"]) used.add(`usage.detail.${id}`);
-  for (const r of ["claude.link", "claude.waiting", "claude.unsupported", "gemini.unsupported"]) used.add(`usage.reason.${r}`);
+  for (const held of ["invalid", "write", "reference"]) used.add(`installer.usage.held.${held}`);
   for (const code of ["gitToolsArea", "gitToolsId", "gitToolsChanged"]) used.add(`installer.error.${code}`);
   for (const state of ["required", "running", "unknown"]) used.add(`machineLogin.status.${state}`);
   const missing = [...used].filter((key) => !Object.hasOwn(CATALOGS.en, key) && !/\.(json|js|mjs)$/.test(key));
   assert.deepEqual(missing, []);
+  // Nothing left over from removed features (D22: the Usage Bar's texts went with it).
+  const prefixes = ["grid.", "machineLogin."];   // the Mods compose some of theirs (`grid.mode.${...}`)
+  const unused = Object.keys(CATALOGS.en).filter((key) => !used.has(key) && !prefixes.some((prefix) => key.startsWith(prefix)));
+  assert.deepEqual(unused, [], "catalog keys no code uses");
+  assert.deepEqual(Object.keys(CATALOGS.en).filter((key) => /^(usage|time)\./.test(key)), []);
 });
 
 test("i18n: English fallback, unknown values and placeholders", () => {
@@ -814,30 +396,6 @@ test("i18n: one stored language, legacy key honoured only when set, no needless 
   assert.equal(i18n.language(), "en");
 });
 
-test("i18n: dates, times, durations, relative times and percentages", () => {
-  const at = new Date(2026, 11, 3, 21, 21, 5).getTime();
-  assert.equal(i18nFormat.time("en", at), "9:21 PM");
-  assert.equal(i18nFormat.time("ko", at), "21:21");
-  assert.equal(i18nFormat.time("en", at, { seconds: true }), "9:21:05 PM");
-  assert.equal(i18nFormat.time("en", new Date(2026, 0, 1, 0, 5).getTime()), "12:05 AM");
-  assert.equal(i18nFormat.dateTime("en", at), "Dec 3, 9:21 PM");
-  assert.equal(i18nFormat.dateTime("ko", at), "12월 3일 21:21");
-  assert.equal(i18nFormat.duration("en", 135), "2h 15m");
-  assert.equal(i18nFormat.duration("ko", 135), "2시간 15분");
-  assert.equal(i18nFormat.duration("en", 3 * 1440 + 125), "3d 2h");
-  assert.equal(i18nFormat.duration("ko", 9), "9분");
-  assert.equal(i18nFormat.window("en", 300), "5h");
-  assert.equal(i18nFormat.window("ko", 10080), "7일");
-  assert.equal(i18nFormat.window("en", 15), "15m");
-  assert.equal(i18nFormat.relative("en", at - 3 * 60_000, at), "3 minutes ago");
-  assert.equal(i18nFormat.relative("en", at - 60_000, at), "1 minute ago");
-  assert.equal(i18nFormat.relative("ko", at - 3 * 60_000, at), "3분 전");
-  assert.equal(i18nFormat.relative("en", at, at), "just now");
-  assert.equal(i18nFormat.relative("ko", at - 26 * 3_600_000, at), "1일 전");
-  assert.equal(i18nFormat.percent("en", 93.4), "93%");
-});
-
-/** Renders a Mod copy and returns every string it put on screen (children, tooltips, labels). */
 function renderTexts(file, role, sharedState, extra = {}) {
   const texts = [];
   const clicks = {};
@@ -875,31 +433,28 @@ function renderTexts(file, role, sharedState, extra = {}) {
   return { texts, clicks, writes, cx };
 }
 
-test("i18n: both Mods follow the one Toolkit language and never show a key or undefined", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js", USAGE = "../features/koboolean-usage/mods/usage-bar/main.js";
-  for (const [language, gridWord, usageWord] of [[undefined, "Terminal", "Usage"], ["en", "Terminal", "Usage"], ["ko", "일반 터미널", "사용량"]]) {
+test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  for (const [language, gridWord] of [[undefined, "Terminal"], ["en", "Terminal"], ["ko", "일반 터미널"]]) {
     const store = new Map(language ? [[LANGUAGE_KEY, language]] : []);
     const grid = [...renderTexts(GRID, "bar", store).texts, ...renderTexts(GRID, "picker", store).texts, ...renderTexts(GRID, "empty", store).texts, ...renderTexts(GRID, "presets", store).texts];
-    store.set("koboolean-usage.view", { collapsed: true });
-    const usage = [...renderTexts(USAGE, "bar", store).texts, ...renderTexts(USAGE, "details", store).texts];
     assert.ok(grid.includes(gridWord), `${language}: grid shows ${gridWord}`);
-    assert.ok(usage.includes(usageWord), `${language}: usage shows ${usageWord}`);
-    for (const text of [...grid, ...usage]) {
-      assert.equal(/undefined|^(grid|usage|installer|common|settings|time)\.[\w.]+$/.test(text), false, `${language}: "${text}"`);
+    for (const text of grid) {
+      assert.equal(/undefined|^(grid|machineLogin|installer|common|settings)\.[\w.]+$/.test(text), false, `${language}: "${text}"`);
     }
     assert.ok(grid.includes("English") && grid.includes("한국어"), "language names in their own language");
   }
 });
 
-test("i18n: choosing a language writes only the language key, in either Mod", () => {
-  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "presets", "tg-lang-ko"], ["../features/koboolean-usage/mods/usage-bar/main.js", "details", "kb-usage-lang-ko"]]) {
-    const store = new Map([["terminal-grid.state", "kept"], ["koboolean-usage.view", { collapsed: true, hidden: ["gemini"] }]]);
+test("i18n: choosing a language writes only the language key", () => {
+  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "presets", "tg-lang-ko"]]) {
+    const store = new Map([["terminal-grid.state", "kept"], ["other-mod.view", { collapsed: true, hidden: ["gemini"] }]]);
     const { clicks, writes, cx } = renderTexts(file, role, store);
     writes.length = 0;
     clicks[button](null, cx);
     assert.deepEqual(writes, [LANGUAGE_KEY]);
     assert.equal(store.get(LANGUAGE_KEY), "ko");
-    assert.deepEqual(store.get("koboolean-usage.view"), { collapsed: true, hidden: ["gemini"] });
+    assert.deepEqual(store.get("other-mod.view"), { collapsed: true, hidden: ["gemini"] });
   }
 });
 
@@ -919,7 +474,7 @@ test("installer: --lang picks the message language; the default is English", () 
 });
 
 test("installer: the single i18n source is installed into every Toolkit Mod and removed with it", (t) => {
-  const { kit, exists, home } = fixture(t, { usage: false });
+  const { kit, exists, home } = fixture(t);
   fs.cpSync(new URL("../shared/", import.meta.url), path.join(kit.source, "shared"), { recursive: true });
   kit.install(["git-tools"]);
   for (const file of ["i18n/index.js", "i18n/locales/en.js", "i18n/locales/ko.js"]) {
@@ -933,7 +488,7 @@ test("installer: the single i18n source is installed into every Toolkit Mod and 
   assert.equal(exists("mods/terminal-grid/i18n/index.js"), false);
 });
 
-function fixture(t, { usage = true } = {}) {
+function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-kit-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const write = (name, value) => {
@@ -945,14 +500,8 @@ function fixture(t, { usage = true } = {}) {
   const exists = (name) => fs.existsSync(path.join(home, name));
   const source = path.join(home, "fixture-source");
   fs.cpSync(new URL("../features/terminal-grid/", import.meta.url), path.join(source, "features", "terminal-grid"), { recursive: true });
-  if (usage) {
-    const prefix = "fixture-source/features/koboolean-usage/mods/usage-bar";
-    write(`${prefix}/main.js`, "// synthetic installer fixture\n");
-    write(`${prefix}/collect.py`, "# synthetic installer fixture\n");
-    write(`${prefix}/mod.json`, {});
-    write(`${prefix}/tokens.svg`, "<svg/>");
-  }
-  const kit = new Toolkit({ home, source, app: false, platform: "darwin", log: () => {} });
+  // Claude Code's settings of this fixture only: a test never reads or writes the real ones.
+  const kit = new Toolkit({ home, source, app: false, platform: "darwin", log: () => {}, env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "claude") } });
   write(gitFile, original);
   return { home, write, read, exists, kit };
 }
@@ -1045,41 +594,26 @@ test("the tab stack never nests window_drag, so a title-bar double-click maximiz
 test("full installation and repeat installation preserve user keys, status, and later edits on uninstall", (t) => {
   const { kit, write, read, exists } = fixture(t);
   write("keys.json", { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });
-  kit.install(["usage-bar", "git-tools"]);
+  kit.install(["git-tools"]);
   assert.equal(read("keys.json").global["cmd-alt-g"], "app.help");
   assert.equal(read("keys.json")["layout:git-tools"]["cmd-w"], "terminal-grid.safe-tab-close");
-  assert.equal(findNode(read(gitFile), "tg-toolkit-usage").content.mod, "usage-bar");
+  assert.equal(modReferences({ x: read(gitFile) }, "usage-bar").length, 0, "no Usage Bar (D22)");
   assert.equal(exists("layouts/terminal-grid.json"), false);
   const layout = read(gitFile);
   const keys = read("keys.json");
   const backups = kit.manifest().backups;
-  kit.install(["usage-bar", "git-tools"]);
+  kit.install(["git-tools"]);
   assert.deepEqual(read(gitFile), layout);
   assert.deepEqual(read("keys.json"), keys);
   assert.deepEqual(kit.manifest().backups, backups);
   findNode(layout, "panel").hidden = false;
   write(gitFile, layout);
-  kit.uninstall(["terminal-grid", "git-tools", "usage-bar"]);
+  kit.uninstall(["terminal-grid", "git-tools"]);
   assert.equal(findNode(read(gitFile), "panel").hidden, false);
-  assert.equal(findNode(read(gitFile), "tg-toolkit-usage"), null);
-  assert.equal(exists("mods/usage-bar/main.js"), false);
+  assert.equal(exists("mods/terminal-grid/main.js"), false);
   assert.deepEqual(read("keys.json"), { global: { "cmd-alt-g": "app.help", "cmd-w": "tab.close" } });
 });
 
-test("installer: claude-statusline with other features keeps every option value", () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-args "));
-  fs.mkdirSync(path.join(home, "layouts"));
-  try {
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "install", "terminal-grid", "claude-statusline", "--home", home, "--no-app", "--lang", "ko"],
-      { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
-    assert.equal(r.status, 0, r.stderr);
-    assert.ok(fs.existsSync(path.join(home, "mods/terminal-grid/main.js")), "installed into --home, not into a folder named --lang");
-    assert.match(r.stdout, /설치 완료/);
-    assert.match(r.stdout, /Claude Code 미설치로 연동을 건너뜁니다/);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
-});
-
-/** Every file under `home` (the fixture's source excepted) with its content. */
 const snapshot = (home) => {
   const files = {};
   const walk = (dir) => {
@@ -1102,11 +636,10 @@ test("installer: git-tools without its layout fails before writing anything; oth
   fs.writeFileSync(path.join(home, "mods", "terminal-grid", "i18n", "mine.txt"), "the person's own file");
   fs.writeFileSync(path.join(home, "keys.json"), '{"global":{"ctrl-w":"tab.close"}}');
   const before = snapshot(home);
-  // What `install all` asks for first (the Usage Bar follows in a second run).
   assert.throws(() => kit.install(["terminal-grid", "git-tools", "machine-login"]), /Install the git-tools layout first/);
   assert.deepEqual(snapshot(home), before, "no i18n copy, Mod file, manifest or backup left behind");
-  kit.install(["usage-bar"]);
-  assert.ok(exists("mods/usage-bar/i18n/locales/en.js"), "a feature that doesn't need git-tools isn't blocked");
+  kit.install(["machine-login"]);
+  assert.ok(exists("mods/machine-login/i18n/locales/en.js"), "a feature that doesn't need git-tools isn't blocked");
 });
 
 test("installer: a failure part way restores overwritten files and removes only what this run created", (t) => {
@@ -1136,36 +669,6 @@ test("installer: status tells a missing git-tools layout, a layout without the G
   assert.match(gitLine(), /installed 0\.\d+\.\d+/);
   fs.rmSync(path.join(home, gitFile));
   assert.match(gitLine(), /not installed \(no layouts\/git-tools\.json/, "a terminal-grid Mod folder alone is not git-tools");
-});
-
-test("installer and Usage Bar name the installer command of this platform, never a hard-coded ./install.sh", async () => {
-  const windows = installerCommand("C:\\Users\\a b\\kit", "win32");
-  // The hint the installer itself prints after `install usage-bar`, with this platform's command.
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-hint "));
-  fs.mkdirSync(path.join(home, "layouts"));
-  fs.mkdirSync(path.join(home, "claude"));
-  try {
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "install", "usage-bar", "--home", home, "--no-app"],
-      { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "claude") } });
-    assert.equal(r.status, 0, r.stderr);
-    const repo = path.dirname(fileURLToPath(new URL("../install.mjs", import.meta.url)));
-    assert.ok(r.stdout.includes(`: ${installerCommand(repo, process.platform)} install claude-statusline (`), r.stdout);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
-  for (const language of ["en", "ko"]) {
-    const hint = i18nModule.translate(language, "installer.install.claudeHint", { command: `${windows} install claude-statusline` });
-    assert.ok(hint.includes("& 'C:\\Users\\a b\\kit\\install.ps1' install claude-statusline"), hint);
-    for (const key of ["usage.reason.claude.link", "usage.reason.runtime", "usage.reason.error", "installer.install.claudeHint"]) {
-      assert.doesNotMatch(i18nModule.CATALOGS[language][key], /install\.(sh|ps1)/, `${language} ${key}: the command comes from installerCommand`);
-    }
-  }
-  const usage = usageHarness({ installer: windows });
-  usage.plan = [() => Promise.resolve({ code: 0, stdout: '{"status":"link"}' })];
-  const bar = usage.copy();
-  await bar.tick();
-  await Promise.all(bar.tasks);
-  const shown = usage.shown(usage.copy({ role: "details" })).join("\n");
-  assert.ok(shown.includes(`Run ${windows} install claude-statusline in a terminal`), "the reason names the PowerShell command");
-  assert.doesNotMatch(shown, /\.\/install\.sh/);
 });
 
 test("installer: the Grid's direction keys follow every pane.go binding, whatever the platform's keymap (D14)", (t) => {
@@ -1223,9 +726,9 @@ test("a failed integration rolls back copied mods while retaining the backup", (
   const { kit, write, read, exists } = fixture(t);
   const incompatible = { id: "root", type: "column", children: [] };
   write(gitFile, incompatible);
-  assert.throws(() => kit.install(["usage-bar", "git-tools"]), /active-tab block/);
+  assert.throws(() => kit.install(["machine-login", "git-tools"]), /active-tab block/);
   assert.deepEqual(read(gitFile), incompatible);
-  assert.equal(exists("mods/usage-bar/main.js"), false);
+  assert.equal(exists("mods/machine-login/main.js"), false);
   assert.equal(exists("mods/terminal-grid/main.js"), false);
   assert.equal(exists(`${project}/manifest.json`), false);
   assert.equal(kit.manifest().backups.length, 1);
@@ -1240,31 +743,6 @@ test("explicit restore rolls back existing user settings from a selected snapsho
   write("settings.json", { zoom: 1.5 });
   kit.restore(backup);
   assert.deepEqual(read("settings.json"), { zoom: 1 });
-  assert.deepEqual(read(gitFile), original);
-});
-
-test("a pre-existing installed Usage Bar is restored on feature removal", (t) => {
-  const { kit, home, write, read, exists } = fixture(t);
-  const layout = structuredClone(original);
-  findNode(layout, "status-row").children.push({ id: "user-usage", type: "block", content: { mod: "usage-bar" } });
-  write(gitFile, layout);
-  write("mods/usage-bar/main.js", "// original\n");
-  write("mods/usage-bar/collect.py", "# original\n");
-  write("mods/usage-bar/mod.json", {});
-  write("mods/usage-bar/tokens.svg", "<svg/>");
-  kit.install(["usage-bar"]);
-  kit.uninstall(["usage-bar"]);
-  assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/main.js"), "utf8"), "// original\n");
-  assert.deepEqual(read(gitFile), layout);
-});
-
-test("an explicit request for an omitted Usage Bar leaves the existing installation alone", (t) => {
-  const { kit, write, read, exists, home } = fixture(t, { usage: false });
-  const mod = "mods/usage-bar/main.js";
-  write(mod, "// local-only installer fixture\n");
-  assert.throws(() => kit.install(["usage-bar"]), /isn't part of this distribution/);
-  assert.equal(fs.readFileSync(path.join(home, mod), "utf8"), "// local-only installer fixture\n");
-  assert.equal(exists(`${project}/manifest.json`), false);
   assert.deepEqual(read(gitFile), original);
 });
 
@@ -1314,39 +792,6 @@ test("remove and restore holes without renumbering cells or dropping unrelated r
   assert.deepEqual(state.ratios["2x3"]["cell-4"], { weight: 3 });
 });
 
-test("usage windows retain their actual duration and reject malformed metrics", async () => {
-  const { codexWindows, claudeWindows } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
-  assert.deepEqual(codexWindows({ rateLimits: { limitId: "codex", primary: {
-    usedPercent: 14, windowDurationMins: 15, resetsAt: 1700000000,
-  }, secondary: { usedPercent: null, windowDurationMins: 10080 } } }),
-  [{ usedPercent: 14, minutes: 15, resetsAt: 1700000000 }]);
-  assert.deepEqual(codexWindows({ rateLimits: { limitId: "other" } }), []);
-  assert.deepEqual(claudeWindows({ rate_limits: { five_hour: { used_percentage: 0 },
-    seven_day: { used_percentage: "21" } } }), [{ usedPercent: 0, minutes: 300, resetsAt: null }]);
-});
-
-test("new Usage Bar keeps legacy helper files local and preserves the Windows integration shortcut", t => {
-  const { kit, write, read, exists, home } = fixture(t, { usage: false });
-  kit.platform = "win32";
-  fs.cpSync(new URL("../features/koboolean-usage/", import.meta.url),
-    path.join(kit.source, "features", "koboolean-usage"), { recursive: true });
-  const layout = read(gitFile);
-  findNode(layout, "status-row").children.push({ id: "user-usage", type: "block", content: { mod: "usage-bar" } });
-  write(gitFile, layout);
-  write("mods/usage-bar/main.js", "// old entry");
-  write("mods/usage-bar/mod.json", { title: "old mod" });
-  write("mods/usage-bar/collect.py", "# old helper");
-  kit.install(["usage-bar", "git-tools"]);
-  assert.equal(read("keys.json")["layout:git-tools"]["ctrl-shift-g"], "terminal-grid.toggle");
-  assert.equal(exists("mods/usage-bar/collect.mjs"), true);
-  assert.equal(exists("mods/usage-bar/gpui-kit.d.ts"), false);
-  assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/collect.py"), "utf8"), "# old helper");
-  kit.uninstall(["usage-bar"]);
-  assert.equal(exists("mods/usage-bar/collect.mjs"), false);
-  assert.equal(read("mods/usage-bar/mod.json").title, "old mod");
-  assert.equal(findNode(read(gitFile), "user-usage").content.mod, "usage-bar");
-});
-
 test("restore: repeated runs, deleted backups and named backups", (t) => {
   const { kit, write, read, home } = fixture(t);
   write("settings.json", { zoom: 1 });
@@ -1375,66 +820,6 @@ test("restore: repeated runs, deleted backups and named backups", (t) => {
   kit.backedUp = null;
   kit.restore();
   assert.deepEqual(read("settings.json"), { zoom: 2 });
-});
-
-test("--dock adds a Usage Bar row once, is recorded, and uninstall takes it out again", (t) => {
-  const { kit, write, read } = fixture(t);
-  const column = { id: "mine", type: "column", children: [{ id: "a", type: "block", content: { tab: "active" } }] };
-  const row = { id: "other", type: "row", gap: 4, children: [{ id: "b", type: "block", content: { tab: "active" } }] };
-  write("layouts/mine.json", column);
-  write("layouts/other.json", row);
-  kit.install(["usage-bar"], { dock: "mine" });
-  kit.install(["usage-bar"], { dock: "other" });
-  kit.install(["usage-bar"], { dock: "mine" });                 // already there: no second row, no second record
-  assert.equal(read("layouts/mine.json").children.filter((c) => c.content?.mod === "usage-bar").length, 1);
-  assert.deepEqual(read("layouts/other.json").children.map((c) => c.id), ["other-body", "usage-bar"]);
-  assert.deepEqual(kit.manifest().features["usage-bar"].docked, ["mine", "other"]);
-  assert.throws(() => kit.install(["usage-bar"], { dock: "main" }), /main/);
-  assert.throws(() => kit.install(["usage-bar"], { dock: "absent" }), /absent/);
-  assert.throws(() => kit.install(["usage-bar"], { dock: "../x" }));
-  kit.uninstall(["usage-bar"]);
-  assert.deepEqual(read("layouts/mine.json"), column);
-  assert.deepEqual(read("layouts/other.json"), row);
-  assert.deepEqual(read(gitFile), original);
-  assert.equal(undockUsage(row), null);
-  assert.deepEqual(undockUsage(dockUsage({ type: "block", content: { tab: "active" } })), { type: "block", content: { tab: "active" } });
-  assert.equal(parseArgs(["install", "usage-bar", "--dock", "mine"]).dock, "mine");
-  assert.throws(() => parseArgs(["install", "--usage-original", "/x"]), /--usage-original/);
-});
-
-test("collector output: only status, windows and at; a CLI that isn't installed is \"missing\"", async (t) => {
-  const { onWindowsPath } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
-  // Windows file names are case-insensitive: the stub compares them that way too.
-  const files = new Set(["c:\\program files\\nodejs\\codex.cmd", "c:\\tools\\claude.exe"]);
-  const found = { has: (file) => files.has(file.toLowerCase()) };
-  const env = { Path: '"C:\\Program Files\\nodejs\\";C:\\tools', PATHEXT: ".EXE;.CMD" };
-  assert.equal(onWindowsPath("codex", env, (file) => found.has(file)), true);
-  assert.equal(onWindowsPath("claude", env, (file) => found.has(file)), true);
-  assert.equal(onWindowsPath("gemini", env, (file) => found.has(file)), false);
-  assert.equal(onWindowsPath("claude", { PATH: "C:\\tools" }, (file) => found.has(file)), true, "default PATHEXT, PATH spelled PATH");
-  assert.equal(onWindowsPath("claude", {}, () => true), false);
-
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-nopath-"));
-  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
-  const collect = fileURLToPath(new URL("../features/koboolean-usage/mods/usage-bar/collect.mjs", import.meta.url));
-  const run = (service, extra = {}) => spawnSync(process.execPath, [collect, service],
-    { encoding: "utf8", env: { ...process.env, PATH: empty, CLAUDE_CONFIG_DIR: path.join(empty, "c"), ...extra } });
-  for (const service of ["claude", "codex", "gemini"]) {
-    const r = run(service);
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout), { status: "missing" }, service);
-  }
-  assert.equal(run("unknown").status, 2);
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  c.run(["claude-statusline"], payload(12, 34));
-  const read = c.run(["claude"]);
-  const ok = JSON.parse(read.stdout);
-  assert.deepEqual(Object.keys(ok).sort(), ["at", "status", "windows"]);
-  assert.deepEqual(Object.keys(ok.windows[0]).sort(), ["minutes", "resetsAt", "usedPercent"]);
-  // `claude auth status` really ran (through cmd.exe on Windows) without Node's DEP0190 warning
-  // for shell:true with an argument list.
-  assert.doesNotMatch(read.stderr, /DEP0190/);
 });
 
 // ---- Machine Login ---------------------------------------------------------------------------------
@@ -1777,17 +1162,17 @@ test("machine-login installs with all, adds its block once, survives update, and
   write(gitFile, layout);
   write("keys.json", { global: { "cmd-k": "app.help" } });
   // An existing install of the other features first (the update path), then machine-login with update all.
-  kit.install(["usage-bar", "terminal-grid", "git-tools"]);
+  kit.install(["terminal-grid", "git-tools"]);
   const before = { keys: read("keys.json"), backups: kit.manifest().backups.length };
-  kit.install(["usage-bar", "terminal-grid", "git-tools", "machine-login"]);
+  kit.install(["terminal-grid", "git-tools", "machine-login"]);
   const blocks = () => JSON.stringify(read(gitFile)).split(`"${ML.BLOCK_ID}"`).length - 1;
   assert.equal(blocks(), 1);
   assert.ok(exists("mods/machine-login/main.js") && exists("mods/machine-login/login.js") && exists("mods/machine-login/mod.json"));
   assert.deepEqual(read("keys.json"), before.keys);
-  assert.ok(kit.manifest().features["usage-bar"] && kit.manifest().features["terminal-grid"] && kit.manifest().features["git-tools"]);
+  assert.ok(kit.manifest().features["terminal-grid"] && kit.manifest().features["git-tools"]);
   const backups = kit.manifest().backups.length;
   kit.backedUp = null;
-  kit.install(["usage-bar", "terminal-grid", "git-tools", "machine-login"]);
+  kit.install(["terminal-grid", "git-tools", "machine-login"]);
   assert.equal(blocks(), 1, "a repeat update adds nothing");
   assert.equal(kit.manifest().backups.length, backups, "and makes no backup");
   assert.ok(backups > before.backups);
@@ -1796,7 +1181,7 @@ test("machine-login installs with all, adds its block once, survives update, and
   assert.equal(blocks(), 0);
   assert.equal(exists("mods/machine-login/main.js"), false);
   assert.ok(findNode(read(gitFile), "tg-git-terminal-mode"), "the Grid integration stays");
-  assert.ok(exists("mods/terminal-grid/main.js") && exists("mods/usage-bar/main.js"));
+  assert.ok(exists("mods/terminal-grid/main.js"));
   // herdr-git's git-tools without the Toolkit's integration is not touched (S4).
   const plain = fixture(t);
   fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(plain.kit.source, "features", "machine-login"), { recursive: true });
@@ -1861,246 +1246,6 @@ test("machine login Mod: a late answer never overrides a newer check; unanswered
   assert.deepEqual(h.render(fresh).filter((text) => ["m3-max", "box"].includes(text)), ["m3-max"]);
 });
 
-// ---- Claude Code usage from other computers (D8) -------------------------------------------------
-
-const DIR = ".config/herdr-app/mods/usage-bar";
-async function claudeAcross({ account = "acct-a" } = {}) {
-  const usage = usageHarness();
-  const minute = 60_000;
-  usage.local = { at: usage.clock.now - minute, five: 40, week: 60 };
-  usage.reply.claude = () => usage.local === null ? { status: "waiting", ...(account && { account }) }
-    : { status: "ok", at: usage.local.at, ...(account && { account }),
-      windows: [{ usedPercent: usage.local.five, minutes: 300, resetsAt: null }, { usedPercent: usage.local.week, minutes: 10080, resetsAt: null }] };
-  usage.reply.codex = usage.reply.gemini = () => ({ status: "unsupported" });
-  usage.machines = [{ name: null, layout: "ready" }, { name: "m3-max", layout: "ready" }];
-  usage.remote = (machine, { at, five, week = 70, who = account, dir = DIR }) => {
-    usage.files[machine] = {
-      [`${dir}/.claude-account.json`]: JSON.stringify({ account: who }),
-      [`${dir}/.claude-quota.json`]: JSON.stringify({ at, windows: [{ usedPercent: five, minutes: 300, resetsAt: null }, { usedPercent: week, minutes: 10080, resetsAt: null }] }),
-    };
-  };
-  usage.bar = usage.copy();
-  // One automatic round a minute later: the collector and the remote reads, all settled.
-  usage.round = async () => { usage.clock.now += minute; await usage.bar.tick(); await settled(); await settled(); };
-  usage.claude = () => usage.shown(usage.bar).filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
-  usage.tip = () => { usage.shown(usage.bar); return usage.tips.find((tip) => tip?.startsWith("Claude Code")) ?? ""; };
-  // The account comes with the first local answer; remote reads start from the next round.
-  await usage.round();
-  return usage;
-}
-
-test("Claude usage: the newest cache of the same account wins, from this computer or a connected one", async () => {
-  const u = await claudeAcross();
-  await u.round();
-  assert.deepEqual(u.claude(), ["40%", "60%"], "this computer only");
-  assert.doesNotMatch(u.tip(), / from /);
-  u.remote("m3-max", { at: u.clock.now - 1_000, five: 55 });          // Claude Code runs over there
-  await u.round();
-  assert.deepEqual(u.claude(), ["55%", "70%"], "the newer remote cache, whole");
-  assert.match(u.tip(), /Received .* from m3-max/);
-  u.remote("m3-max", { at: u.clock.now, five: 75 });
-  await u.round();
-  assert.deepEqual(u.claude(), ["75%", "70%"], "follows it without a reload");
-  u.remote("m3-max", { at: u.clock.now, five: 3, week: 1 });           // the window reset: lower is newer
-  await u.round();
-  assert.deepEqual(u.claude(), ["3%", "1%"], "newest, never the highest");
-  u.local = { at: u.clock.now + 30_000 - 60_000, five: 12, week: 2 };   // this computer is newer again
-  await u.round();
-  assert.deepEqual(u.claude(), ["12%", "2%"]);
-  assert.doesNotMatch(u.tip(), / from /);
-});
-
-test("Claude usage: other accounts, bad files, unreachable or disconnected machines are never used", async () => {
-  const u = await claudeAcross();
-  u.machines.push({ name: "other", layout: "ready" }, { name: "away", layout: "unavailable" }, { name: "broken", layout: "ready" },
-    { name: "future", layout: "ready" }, { name: "gone", layout: "ready" }, { name: "win", layout: "ready" });
-  u.remote("other", { at: u.clock.now + 50_000, five: 99, who: "acct-b" });
-  u.remote("away", { at: u.clock.now + 50_000, five: 98 });
-  u.files.broken = { [`${DIR}/.claude-account.json`]: JSON.stringify({ account: "acct-a" }), [`${DIR}/.claude-quota.json`]: "{ not json" };
-  u.remote("future", { at: u.clock.now + 3_600_000, five: 97 });       // a clock far ahead
-  u.files.gone = { [`${DIR}/.claude-account.json`]: new Error("machine unreachable") };
-  await u.round();
-  assert.deepEqual(u.claude(), ["40%", "60%"], "only this computer's own");
-  assert.equal(u.reads.some((r) => r.startsWith("away:")), false, "a machine that isn't connected is not read");
-  // A Windows machine keeps the Toolkit under AppData\Roaming: found there.
-  u.remote("win", { at: u.clock.now + 30_000, five: 44, dir: "AppData/Roaming/herdr-app/mods/usage-bar" });
-  await u.round();
-  assert.deepEqual(u.claude(), ["44%", "70%"]);
-  assert.match(u.tip(), /from win/);
-  // Without an account from this computer's own `claude auth status`, nothing remote is read at all.
-  const blind = await claudeAcross({ account: null });
-  blind.remote("m3-max", { at: blind.clock.now + 30_000, five: 90 });
-  await blind.round(); await blind.round();
-  assert.equal(blind.reads.length, 0);
-  assert.deepEqual(blind.claude(), ["40%", "60%"]);
-});
-
-test("Claude usage: one read per machine, late answers never win, a hung machine never blocks the bar", async () => {
-  const u = await claudeAcross();
-  let first;
-  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { first = resolve; }) };
-  const reads = () => u.reads.filter((r) => r.startsWith("m3-max:")).length;
-  await u.round();                                                      // read 1 hangs
-  u.local = { at: u.clock.now, five: 41, week: 60 };
-  await u.round();
-  assert.equal(reads(), 1, "still waiting (60 s): no second read");
-  assert.deepEqual(u.claude(), ["41%", "60%"], "this computer keeps updating meanwhile");
-  u.remote("m3-max", { at: u.clock.now + 60_000, five: 80 });
-  await u.round();                                                      // read 1 is 120 s old: read 2
-  assert.equal(reads(), 3, "a second read (its two files)");
-  assert.deepEqual(u.claude(), ["80%", "70%"], "the newer read decides");
-  u.files["m3-max"][`${DIR}/.claude-quota.json`] = JSON.stringify({ at: u.clock.now - 600_000,
-    windows: [{ usedPercent: 20, minutes: 300, resetsAt: null }] });
-  first(JSON.stringify({ account: "acct-a" }));                         // read 1 answers late
-  await settled(); await settled();
-  assert.deepEqual(u.claude(), ["80%", "70%"], "and its late answer is dropped");
-  // Never more than two unanswered reads to one machine.
-  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise(() => {}) };
-  const before = reads();
-  for (let i = 0; i < 8; i++) await u.round();
-  assert.equal(reads() - before, 2, "two hung reads, then none until one answers");
-});
-
-test("Claude usage: old values say so plainly, in the bar and the tooltip, with their source", async () => {
-  const u = await claudeAcross();
-  u.remote("m3-max", { at: u.clock.now, five: 66 });
-  await u.round();
-  assert.deepEqual(u.claude(), ["66%", "70%"]);
-  u.clock.now += 20 * 60_000;                                           // nothing new for 20 minutes
-  u.local = { at: u.clock.now - 3_600_000, five: 40, week: 60 };
-  await u.round();
-  assert.deepEqual(u.claude(), ["66%*", "70%*"]);
-  assert.match(u.tip(), /Received .* from m3-max\nStale data \(received 2\d minutes ago\)/);
-});
-
-test("collector: the account is kept only as a one-way key, next to the cache, rewritten only when it changes", async (t) => {
-  const { accountKey } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-123", email: "Person@Example.com" };
-  const bin = c.env.PATH.split(path.delimiter)[0];
-  if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
-  else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
-  c.run(["claude-statusline"], payload(40, 60));
-  const out = JSON.parse(c.run(["claude"]).stdout);
-  const key = accountKey(auth);
-  assert.match(key, /^[0-9a-f]{32}$/);
-  assert.equal(key, accountKey({ ...auth, email: "person@example.com" }), "the same account however the email is cased");
-  assert.notEqual(key, accountKey({ ...auth, orgId: "org-456" }));
-  assert.equal(accountKey({ loggedIn: true }), null);
-  assert.deepEqual(Object.keys(out).sort(), ["account", "at", "status", "windows"]);
-  assert.equal(out.account, key);
-  const file = path.join(c.home, "mods", "usage-bar", ".claude-account.json");
-  const text = fs.readFileSync(file, "utf8");
-  assert.deepEqual(JSON.parse(text), { account: key });
-  assert.equal(/example|org-123/i.test(text), false, "neither the email nor the org id is written");
-  const mtime = fs.statSync(file).mtimeMs;
-  c.run(["claude"]);
-  assert.equal(fs.statSync(file).mtimeMs, mtime, "unchanged: not rewritten");
-});
-
-test("Claude usage: refresh reads this computer and the other machines at once, within the same guards", async () => {
-  const u = await claudeAcross();
-  u.remote("m3-max", { at: u.clock.now, five: 50 });
-  await u.round();
-  assert.deepEqual(u.claude(), ["50%", "70%"]);
-  const reads = () => u.reads.filter((r) => r.startsWith("m3-max:")).length;
-  u.clock.now += 5_000;                                                 // long before the next minute
-  u.remote("m3-max", { at: u.clock.now, five: 62 });
-  const before = { reads: reads(), calls: u.calls.length };
-  u.click(u.bar, "kb-usage-refresh");
-  await settled(); await settled();
-  assert.deepEqual(u.claude(), ["62%", "70%"], "the newer remote cache shows at once");
-  assert.match(u.tip(), /from m3-max/);
-  assert.deepEqual(u.calls.slice(before.calls).sort(), ["claude", "codex", "gemini"], "Codex and Gemini refresh as before");
-  for (let i = 0; i < 5; i++) u.click(u.bar, "kb-usage-refresh");     // a burst of clicks
-  await settled(); await settled();
-  assert.equal(reads() - before.reads, 2, "one read (two files), not one per click");
-  // A read still waiting: another click doesn't start a second one to that machine.
-  let answer;
-  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { answer = resolve; }) };
-  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled();
-  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled();
-  assert.equal(reads() - before.reads, 3);
-  // This computer newer: a refresh shows it, and the tooltip says so.
-  u.local = { at: u.clock.now, five: 64, week: 71 };
-  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled(); await settled();
-  assert.deepEqual(u.claude(), ["64%", "71%"]);
-  assert.doesNotMatch(u.tip(), / from /);
-  answer(JSON.stringify({ account: "acct-a" }));
-  // The remote cache is old: a refresh can't make it newer, and says it is stale.
-  u.remote("m3-max", { at: u.clock.now - 3_600_000, five: 90 });
-  u.local = { at: u.clock.now - 3_600_000, five: 64, week: 71 };
-  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled(); await settled();
-  assert.deepEqual(u.claude(), ["64%*", "71%*"]);
-});
-
-test("Claude usage: signing out, another account or no account stops remote values at once", async () => {
-  const u = await claudeAcross();
-  u.remote("m3-max", { at: u.clock.now + 30_000, five: 80 });
-  await u.round();
-  assert.deepEqual(u.claude(), ["80%", "70%"]);
-  const old = u.reply.claude;
-  // Another account signs in here: the cache read for the earlier one is not shown.
-  u.reply.claude = () => ({ ...old(), account: "acct-b" });
-  await u.round();
-  assert.deepEqual(u.claude(), ["40%", "60%"], "only this computer's own");
-  // A read started for acct-a that answers after the change is not shown either.
-  u.reply.claude = old;
-  await u.round();
-  let answer;
-  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { answer = resolve; }),
-    [`${DIR}/.claude-quota.json`]: JSON.stringify({ at: u.clock.now + 50_000, windows: [{ usedPercent: 95, minutes: 300, resetsAt: null }] }) };
-  u.clock.now += 120_000; await u.round();
-  u.reply.claude = () => ({ ...old(), account: "acct-b" });
-  await u.round();
-  answer(JSON.stringify({ account: "acct-a" })); await settled(); await settled();
-  assert.deepEqual(u.claude(), ["40%", "60%"]);
-  // Signed out, or the collector failed: no account, nothing remote, nothing read.
-  for (const reply of [() => ({ status: "auth" }), () => ({ status: "error" })]) {
-    const s = await claudeAcross();
-    s.remote("m3-max", { at: s.clock.now + 30_000, five: 80 });
-    await s.round();
-    s.reply.claude = reply;
-    await s.round();                                                    // this reply clears the account
-    assert.equal(s.claude().includes("80%"), false, "nothing remote shown without an account");
-    const before = s.reads.length;
-    await s.round(); await s.round();
-    assert.equal(s.reads.length, before, "and nothing read any more");
-  }
-  // A remote cache older than its machine's account change belongs to the earlier account.
-  const w = await claudeAcross();
-  w.remote("m3-max", { at: w.clock.now + 30_000, five: 77 });
-  w.files["m3-max"][`${DIR}/.claude-account.json`] = JSON.stringify({ account: "acct-a", since: w.clock.now + 40_000 });
-  await w.round();
-  assert.deepEqual(w.claude(), ["40%", "60%"]);
-});
-
-test("collector: after another account signs in, the earlier account's cache is not reported as this one's", async (t) => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const bin = c.env.PATH.split(path.delimiter)[0];
-  const signIn = (email) => {
-    const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-1", email };
-    if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
-    else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
-  };
-  signIn("a@example.com");
-  c.run(["claude-statusline"], payload(40, 60));
-  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "ok", "the first record keeps the cache it finds");
-  const file = path.join(c.home, "mods", "usage-bar", ".claude-account.json");
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).since, undefined);
-  signIn("b@example.com");
-  const switched = JSON.parse(c.run(["claude"]).stdout);
-  assert.equal(switched.status, "waiting", "the 40% was the other account's");
-  assert.ok(Number.isSafeInteger(JSON.parse(fs.readFileSync(file, "utf8")).since));
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  c.run(["claude-statusline"], payload(7, 8));                          // the new account's first reply
-  const fresh = JSON.parse(c.run(["claude"]).stdout);
-  assert.equal(fresh.status, "ok");
-  assert.equal(fresh.windows[0].usedPercent, 7);
-});
-
 // ---- Standalone install and sheet layouts (D7) ---------------------------------------------------
 // Real Herdr 0.1.20 layouts from Windows, used as they are. Herdr 0.1.20's main.json has the same
 // content on macOS (content SHA-256 checked against a macOS install), so main.json stands for both.
@@ -2110,12 +1255,63 @@ const contentHash = (value) => require256(JSON.stringify(value));
 function require256(text) { return crypto.createHash("sha256").update(text).digest("hex"); }
 const idsIn = (node, out = new Set()) => { if (node?.id) out.add(node.id); for (const c of node?.children ?? []) idsIn(c, out); return out; };
 
+/** What an install before D22 left in `home` (`install usage-bar`, `--dock`, `install claude-statusline`):
+ *  the Usage Bar's files, recorded by hash in the manifest; `originals`: { rel: content } of an earlier
+ *  Usage Mod those replaced, kept in a backup and recorded; its slot in the `slots` layouts (`place`:
+ *  added here too) and the `docked` layouts; the statusLine (`line`: toolkit | wrapped | none) in
+ *  `claude`; the collector's caches. Returns its paths. */
+function preD22Usage(home, { originals = {}, slots = [], docked = [], place = true, line = "toolkit", claude = path.join(home, "claude"), caches = true } = {}) {
+  const put = (rel, data) => { const file = path.join(home, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); };
+  const digest = (data) => crypto.createHash("sha256").update(data).digest("hex").slice(0, 16);
+  const files = {}, kept = {};
+  for (const rel of ["main.js", "mod.json", "collect.mjs", "protocol.mjs", "runtime.js", "icons/refresh.svg", "i18n/index.js", "i18n/locales/en.js", "i18n/locales/ko.js"]) {
+    const data = originals[rel] !== undefined ? `// the Toolkit's ${rel}, over an earlier one\n` : `// the Toolkit's Usage Bar before D22: ${rel}\n`;
+    put(`mods/usage-bar/${rel}`, data);
+    files[rel] = digest(data);
+  }
+  for (const [rel, data] of Object.entries(originals)) {
+    const at = `herdr-koboolean-toolkit/backups/20261203-172525/mods/usage-bar/${rel}`;
+    put(at, data);
+    if (files[rel]) kept[rel] = at; else put(`mods/usage-bar/${rel}`, data);   // not replaced: the Mod's own file, left there
+  }
+  if (caches) {
+    put("mods/usage-bar/.claude-quota.json", '{"windows":[]}');
+    put("mods/usage-bar/.claude-account.json", '{"key":"k"}');
+  }
+  if (place) for (const name of slots) put(`layouts/${name}.json`, JSON.stringify(oldUsageSlot(JSON.parse(fs.readFileSync(path.join(home, "layouts", `${name}.json`), "utf8"))), null, 2));
+  const manifestFile = path.join(home, "herdr-koboolean-toolkit", "manifest.json");
+  const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, "utf8")) : { version: "0.3.0", features: {}, backups: [] };
+  manifest.features["usage-bar"] = { files, originals: kept, version: "0.3.0", slots, ...(docked.length && { docked }) };
+  put("herdr-koboolean-toolkit/manifest.json", JSON.stringify(manifest, null, 2));
+  const collect = path.join(home, "mods", "usage-bar", "collect.mjs").replace(/\\/g, "/");
+  const command = `"/usr/local/bin/node" "${collect}" claude-statusline`;
+  const mine = { type: "command", command: "echo mine", padding: 1 };
+  const settings = path.join(claude, "settings.json");
+  if (line !== "none") {
+    fs.mkdirSync(claude, { recursive: true });
+    fs.writeFileSync(settings, JSON.stringify({ theme: "dark", model: "opus", statusLine: { type: "command", command, padding: 0 } }, null, 2));
+  }
+  if (line === "wrapped") put("herdr-koboolean-toolkit/claude-statusline.json", JSON.stringify({ original: mine, settings }));
+  return { settings, command, mine, files };
+}
+
+/** The Usage Bar slot installs before D22 added (`usageSlot()` as it was), to build their layouts:
+ *  first in herdr-git's `status-row`, else first in the Toolkit's bottom row `toolkit-status`. */
+function oldUsageSlot(tree) {
+  const next = structuredClone(tree);
+  const block = { id: "tg-toolkit-usage", type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } };
+  const row = findNode(next, "status-row") ?? findNode(next, "toolkit-status");
+  if (row?.type !== "row") throw new Error("no bottom row to put the slot in");
+  row.children.unshift(block);
+  return next;
+}
+
 test("windows fixtures are the originals (content SHA-256)", () => {
   assert.equal(contentHash(WINDOWS("main.json")), "c0588fbf1c2e4f88a37bf5b0c208b9b5eb6d7417fc3142f2a49e2c7d3d0c6570");
   assert.equal(contentHash(WINDOWS("git-tools.json")), "dc77cfa33aa630ff7000c369caf79ca776d70425fbe04774f1e7ae1c6313f1d0");
   assert.equal(contentHash(WINDOWS("git-tools.pre-dock.json")), "bc9da81c02768a46f6f10e2026673e6dd09ba661ad7f2b84b9a82b6835e62f57");
-  // The Usage Bar dock on Windows is exactly what --dock makes of herdr-git's git-tools.
-  assert.deepEqual(dockUsage(WINDOWS("git-tools.pre-dock.json")), WINDOWS("git-tools.json"));
+  // The Usage Bar dock on Windows (before D22) comes out to exactly the git-tools it was made from.
+  assert.deepEqual(undockUsage(WINDOWS("git-tools.json")), WINDOWS("git-tools.pre-dock.json"));
 });
 
 test("sheet layout: the Grid wraps main where it is and leaves the tab bar, window buttons and options alone", () => {
@@ -2182,19 +1378,18 @@ test("sheet layout: a Grid installed with the toolbar inside it moves it to the 
   assert.deepEqual(removeGrid(left, "x"), { ...WINDOWS("main.json"), font_size: 12 });
 });
 
-test("sheet layout: Usage Bar and Grid share the bottom row, and each leaves without the other", async () => {
-  const { usageSlot, removeUsageSlot } = await import("../install.mjs");
+test("sheet layout (D22): the earlier Usage Bar slot leaves the bottom row as it was; the Grid's button stays", () => {
   const before = WINDOWS("git-tools.pre-dock.json");
-  const both = usageSlot(installGrid(before, "x"));
+  const grid = installGrid(before, "x");
+  const both = oldUsageSlot(grid);
   assert.deepEqual(findNode(both, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-bar"]);
+  assert.deepEqual(removeUsageSlot(both), grid, "the Grid's row and button stay");
   const usageOnly = removeGrid(both, "x");
   assert.deepEqual(findNode(usageOnly, "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage"]);
   assert.deepEqual(removeUsageSlot(usageOnly), before, "the row goes with its last block");
-  const gridOnly = removeUsageSlot(both);
-  assert.deepEqual(findNode(gridOnly, "toolkit-status").children.map((c) => c.id), ["tg-bar"]);
-  assert.deepEqual(removeGrid(gridOnly, "x"), before);
-  // A layout that already shows a Usage Bar (the root dock) gets no second one.
-  assert.equal(usageSlot(WINDOWS("git-tools.json")), null);
+  assert.equal(removeUsageSlot(grid), null, "nothing to take out");
+  // A usage-bar block under another id (the --dock row, a person's own) is no slot of the Toolkit's.
+  assert.equal(removeUsageSlot(WINDOWS("git-tools.json")), null);
   // Machine Login goes under sheet-side's Spaces list.
   const ml = ML.addBlock(before);
   assert.deepEqual(findNode(ml, "sidebar-lists").children.map((c) => c.id), ["spaces", ML.BLOCK_ID, "agents"]);
@@ -2223,7 +1418,7 @@ function standalone(t, { main = WINDOWS("main.json"), git = null } = {}) {
   if (git) fs.writeFileSync(path.join(home, "layouts", "git-tools.json"), JSON.stringify(git, null, 2));
   fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ global: { [ARROW]: "pane.go:left", "cmd-w": "tab.close" } }));
   const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), ...args, "--home", home, "--no-app"],
-    { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
+    { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "claude") } });
   const read = (name) => JSON.parse(fs.readFileSync(path.join(home, name), "utf8"));
   const has = (name) => fs.existsSync(path.join(home, name));
   const snapshot = () => Object.fromEntries(fs.readdirSync(path.join(home, "layouts")).filter((f) => f.endsWith(".json"))
@@ -2245,7 +1440,7 @@ test("S1: with only Herdr, install all builds the Toolkit layout in its own desi
   assert.ok(gridIntegration.isIntegrated(tree));
   assert.deepEqual(findNode(tree, "toolkit-top").children.map((c) => c.id), sided(["tg-bar"]), "mode buttons beside the tab bar, on this OS's side");
   assert.ok(findNode(tree, "tg-top-meter"), "the row meter (D19)");
-  assert.deepEqual(findNode(tree, "status-row").children.map((c) => c.id), ["tg-toolkit-usage", "status"], "Usage Bar left, Herdr's status right");
+  assert.deepEqual(findNode(tree, "status-row").children.map((c) => c.id), ["status"], "Herdr's status alone (D22: no Usage Bar)");
   assert.equal(findNode(tree, "toolkit-status"), null);
   assert.equal(s.manifest().features["toolkit-layout"].design, 18);
   assert.ok(findNode(tree, ML.BLOCK_ID));
@@ -2253,7 +1448,8 @@ test("S1: with only Herdr, install all builds the Toolkit layout in its own desi
   assert.equal(keys["layout:koboolean-toolkit"][ARROW], "terminal-grid.direction-left-pane");
   assert.equal(keys["layout:koboolean-toolkit"]["cmd-w"], "terminal-grid.safe-tab-close");
   assert.equal(keys.global["cmd-w"], "tab.close", "global keys stay");
-  assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout", "usage-bar"]);
+  assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout"]);
+  assert.equal(s.has("mods/usage-bar"), false, "no Usage Bar Mod (D22)");
   assert.match(r.stdout, /not switched to/);
   const backupDirs = () => fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups")).length;
   const before = s.snapshot(), backups = backupDirs();
@@ -2266,7 +1462,7 @@ test("S1: with only Herdr, install all builds the Toolkit layout in its own desi
 
 test("S2: an existing git-tools setup updates without a new layout, and gains one only when asked", (t) => {
   const s = standalone(t, { git: original });
-  assert.equal(s.run("install", "usage-bar", "terminal-grid", "git-tools", "machine-login").status, 0);
+  assert.equal(s.run("install", "terminal-grid", "git-tools", "machine-login").status, 0);
   const keysBefore = s.read("keys.json");
   let r = s.run("update", "all");
   assert.equal(r.status, 0, r.stderr);
@@ -2276,21 +1472,26 @@ test("S2: an existing git-tools setup updates without a new layout, and gains on
   r = s.run("install", "toolkit-layout");
   assert.equal(r.status, 0, r.stderr);
   const tree = s.read("layouts/koboolean-toolkit.json");
-  assert.ok(findNode(tree, "tg-toolkit-usage") && findNode(tree, ML.BLOCK_ID), "installed features join the new layout");
+  assert.ok(findNode(tree, ML.BLOCK_ID), "installed features join the new layout");
   assert.ok(gridIntegration.isIntegrated(s.read("layouts/git-tools.json")), "and git-tools keeps its own");
-  assert.deepEqual(s.manifest().features["usage-bar"].slots.sort(), ["git-tools", "koboolean-toolkit"]);
+  assert.ok(s.manifest().features["machine-login"].slots.includes("koboolean-toolkit"));
 });
 
-test("S3/S4: a docked Windows git-tools and a bare herdr-git layout are left as they are", (t) => {
+test("S3/S4: a bare herdr-git layout is left as it is; a Windows git-tools docked before D22 gets its file back", (t) => {
   const s = standalone(t, { git: WINDOWS("git-tools.pre-dock.json") });
-  assert.equal(s.run("install", "usage-bar", "--dock", "git-tools").status, 0);
-  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"), "the Windows dock, as on the real machine");
-  const r = s.run("install", "all");
+  let r = s.run("install", "all");
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"), "not moved, no second bar, no Grid");
-  assert.equal(modReferencesCount(s.read("layouts/koboolean-toolkit.json"), "usage-bar"), 1, "the new layout has its own one");
-  assert.equal(s.run("update", "all").status, 0);
-  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.json"));
+  assert.deepEqual(s.read("layouts/git-tools.json"), WINDOWS("git-tools.pre-dock.json"), "not integrated, not touched");
+  assert.equal(modReferencesCount(s.read("layouts/koboolean-toolkit.json"), "usage-bar"), 0);
+  // The Windows machine's own state before D22: herdr-git's git-tools with the Usage Bar row `--dock` added.
+  const docked = standalone(t, { git: WINDOWS("git-tools.json") });
+  assert.equal(docked.run("install", "all").status, 0);
+  preD22Usage(docked.home, { docked: ["git-tools"], slots: ["koboolean-toolkit"] });
+  r = docked.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(docked.read("layouts/git-tools.json"), WINDOWS("git-tools.pre-dock.json"), "the dock row out, the root as it was");
+  assert.equal(modReferencesCount(docked.read("layouts/koboolean-toolkit.json"), "usage-bar"), 0);
+  assert.equal(docked.manifest().features["usage-bar"], undefined);
 });
 const modReferencesCount = (tree, mod) => JSON.stringify(tree).split(`"mod":"${mod}"`).length - 1;
 
@@ -2317,7 +1518,7 @@ test("toolkit-layout: rebuild, hand edits, the shown layout and failures", (t) =
   assert.match(r.stdout, /rebuilt/);
   const rebuilt = s.read("layouts/koboolean-toolkit.json");
   assert.equal(findNode(rebuilt, "my-notes"), null);
-  assert.ok(findNode(rebuilt, "tg-toolkit-usage") && findNode(rebuilt, ML.BLOCK_ID) && gridIntegration.isIntegrated(rebuilt));
+  assert.ok(findNode(rebuilt, ML.BLOCK_ID) && gridIntegration.isIntegrated(rebuilt));
   // Clicks only: removal works and takes only the Toolkit's keys.
   findNode(rebuilt, "sidebar").size = { px: 320 };
   fs.writeFileSync(file, JSON.stringify(rebuilt));
@@ -2326,7 +1527,7 @@ test("toolkit-layout: rebuild, hand edits, the shown layout and failures", (t) =
   assert.equal(fs.existsSync(file), false);
   assert.equal(s.read("keys.json")["layout:koboolean-toolkit"], undefined);
   assert.equal(s.read("keys.json").global["cmd-w"], "tab.close");
-  assert.deepEqual(s.manifest().features["usage-bar"].slots, []);
+  assert.deepEqual(s.manifest().features["machine-login"].slots, []);
   // D18: the layout no longer comes from main, so a main.json the Toolkit couldn't use changes nothing.
   const bad = WINDOWS("main.json");
   findNode(bad, "sheet").children.push({ id: "again", type: "block", content: { tab: "active" } });
@@ -2390,12 +1591,12 @@ test("toolkit-layout: a layout Herdr wrote back after Grid use is removed; a han
 
 /** Turns an installed `standalone` home into one from before D18: the Toolkit layout as the installer
  *  then built it (Herdr's sheet main copied, Grid, Usage Bar and Machine Login in its bottom row and
- *  sidebar), with its manifest entry of that time. `raw`: the shape as 0.3.0 first recorded it. */
+ *  sidebar), with its manifest entry of that time (the Usage Bar's too, D22). `raw`: the shape as 0.3.0
+ *  first recorded it. */
 async function preD18(s, { raw = false, git = null } = {}) {
-  const { usageSlot } = await import("../install.mjs");
   const main = s.read("layouts/main.json");
   const base = { ...main, title: "Koboolean Toolkit", cloned_from: { name: "main", version: "0.1.20" } };
-  let tree = ML.addBlock(usageSlot(installGrid(base, "koboolean-toolkit")));
+  let tree = ML.addBlock(oldUsageSlot(installGrid(base, "koboolean-toolkit")));
   const manifest = s.manifest();
   const own = manifest.features["toolkit-layout"];
   delete own.design; delete own.git;
@@ -2407,6 +1608,7 @@ async function preD18(s, { raw = false, git = null } = {}) {
   }
   fs.writeFileSync(path.join(s.home, "layouts", "koboolean-toolkit.json"), JSON.stringify(tree, null, 2));
   fs.writeFileSync(path.join(s.home, "herdr-koboolean-toolkit", "manifest.json"), JSON.stringify(manifest, null, 2));
+  preD22Usage(s.home, { slots: ["koboolean-toolkit"], place: false });
   return tree;
 }
 
@@ -2419,7 +1621,6 @@ const ids = (tree, id) => findNode(tree, id)?.children?.map((c) => c.id) ?? null
 const modsOf = (tree) => [...new Set(JSON.stringify(tree).match(/"mod":"[^"]+"/g).map((m) => m.slice(7, -1)))].sort();
 
 test("D18: the Toolkit's own design: Herdr's shipped Mods placed as macOS git-tools shows them, the same buttons in the same place in both modes", async () => {
-  const { usageSlot } = await import("../install.mjs");
   const base = gridIntegration.toolkitBase();
   assert.deepEqual(modsOf(base), ["agents", "changes", "files", "pane", "spaces", "tabs", "workspace-chrome", "workspace-status"],
     "only Herdr's shipped Mods, none of herdr-git's");
@@ -2429,12 +1630,12 @@ test("D18: the Toolkit's own design: Herdr's shipped Mods placed as macOS git-to
   assert.equal(findNode(base, "sidebar-footer").content.props.footer, true);
   assert.deepEqual([base.titlebar, base.traffic_lights], ["none", [12, 16]], "macOS draws its traffic lights in the brand row");
   assert.deepEqual(gridIntegration.toolkitBase(), base, "the same every time, on every OS");
-  // Everything in: Grid, Usage Bar, Machine Login.
-  const tree = ML.addBlock(usageSlot(installGrid(base, "koboolean-toolkit")));
+  // Everything in: Grid, Machine Login.
+  const tree = ML.addBlock(installGrid(base, "koboolean-toolkit"));
   assert.deepEqual(ids(tree, "toolkit-top"), ["tg-bar", "tg-tab-mode"]);
   assert.equal(findNode(tree, "tg-bar").window_drag, true, "the top row drags the window around its buttons");
   assert.deepEqual(ids(tree, "tg-tab-mode"), ["tabs", "tg-grid-toolbar"]);
-  assert.deepEqual(ids(tree, "status-row"), ["tg-toolkit-usage", "status"]);
+  assert.deepEqual(ids(tree, "status-row"), ["status"], "Herdr's status row as it is (D22: no Usage Bar)");
   assert.deepEqual(ids(tree, "sidebar-lists"), ["spaces", ML.BLOCK_ID, "agents"]);
   assert.equal(findNode(tree, "toolkit-status"), null, "no second bottom row");
   // Grid mode: the toolbar takes the tab bar's place (D9-2); the Toolkit's buttons don't move.
@@ -2544,18 +1745,21 @@ test("D18: update all moves a pre-D18 Toolkit layout to the new design once, kee
   const file = path.join(s.home, "layouts", "koboolean-toolkit.json");
   fs.writeFileSync(file, JSON.stringify(used, null, 2));
   const keys = s.read("keys.json"), git = fs.readFileSync(path.join(s.home, "layouts", "git-tools.json"), "utf8");
-  const backups = () => fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups"));
+  // Herdr backups by time stamp (Claude Code's settings, backed up when D22 takes the statusLine out, go in claude/).
+  const backups = () => fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups")).filter((name) => name !== "claude");
   const before = backups();
   let r = s.run("update", "all");
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /new design/);
+  assert.equal(s.read("claude/settings.json").statusLine, undefined, "the earlier statusLine went with the Usage Bar");
   const tree = s.read("layouts/koboolean-toolkit.json");
   assert.ok(gridIntegration.toolkitDesign(tree));
   assert.deepEqual(ids(tree, "toolkit-top"), sided(["git-vcs-widget", "tg-git-buttons", "tg-bar"]), "Git and mode buttons moved to the top");
   assert.equal(findNode(tree, "toolkit-status"), null, "and not left at the bottom");
-  assert.equal(modReferencesCount(tree, "usage-bar"), 1);
+  assert.equal(modReferencesCount(tree, "usage-bar"), 0, "the earlier Usage Bar went first (D22)");
+  assert.equal(s.manifest().features["usage-bar"], undefined);
   assert.equal(JSON.stringify(tree).split('"role":"git"').length - 1, 1, "one set of Git buttons");
-  assert.deepEqual(ids(tree, "status-row"), ["tg-toolkit-usage", "status"]);
+  assert.deepEqual(ids(tree, "status-row"), ["status"]);
   assert.ok(findNode(tree, ML.BLOCK_ID));
   assert.deepEqual(findNode(tree, "sidebar").size, { px: 301 });
   assert.deepEqual([Boolean(findNode(tree, "panel").hidden), findNode(tree, "panel").size, findNode(tree, "panel-body").active], [false, { px: 410 }, "changes"]);
@@ -2598,13 +1802,15 @@ test("D18: a pre-D18 Toolkit layout edited by hand is kept as it is, and the mig
   const r = s.run("update", "all");
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /changed by hand.*--rebuild/);
-  assert.deepEqual(s.snapshot(), before, "nothing rewritten");
+  assert.deepEqual(s.read("layouts/koboolean-toolkit.json"), removeUsageSlot(old), "only the Toolkit's Usage Bar slot went (D22), nothing else");
+  delete before["koboolean-toolkit.json"];
+  assert.deepEqual(Object.fromEntries(Object.entries(s.snapshot()).filter(([name]) => name !== "koboolean-toolkit.json")), before, "no other layout rewritten");
 
   // Herdr running and showing the layout: an error it reports after the move puts every file back.
   const h = standalone(t);
   assert.equal(h.run("install", "all").status, 0);
   await preD18(h);
-  const kit = new Toolkit({ home: h.home, log: () => {} });
+  const kit = new Toolkit({ home: h.home, log: () => {}, env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(h.home, "claude") } });
   let loaded = false;
   kit.herdr = ([command, ...rest]) => {
     if (command === "--version") return { code: 0, out: "herdr-app 0.1.20" };
@@ -2617,7 +1823,7 @@ test("D18: a pre-D18 Toolkit layout edited by hand is kept as it is, and the mig
     return { code: 0, out: "" };
   };
   const all = h.snapshot(), manifest = h.manifest();
-  assert.throws(() => kit.install(["toolkit-layout", "terminal-grid", "usage-bar", "machine-login"]), /put back|되돌/);
+  assert.throws(() => kit.install(["toolkit-layout", "terminal-grid", "machine-login"]), /put back|되돌/);
   assert.ok(loaded, "the new design was written and read");
   assert.deepEqual(h.snapshot(), all, "every layout back as it was");
   assert.deepEqual(h.manifest(), manifest);
@@ -2629,7 +1835,6 @@ test("D18: a pre-D18 Toolkit layout edited by hand is kept as it is, and the mig
 const gitSourceOf = (tree) => ({ log: findNode(tree, "git-log"), changes: findNode(tree, "changes").content, files: findNode(tree, "files").content });
 
 test("D17: herdr-git's own panels go into the Toolkit layout hidden, the Git buttons left of the Grid's mode buttons, and come out exactly", async () => {
-  const { usageSlot } = await import("../install.mjs");
   const source = gitSourceOf(WINDOWS("git-tools.pre-dock.json"));
   const base = WINDOWS("main.json");
   const added = gridIntegration.addGitPanels(installGrid(base, "x"), source);
@@ -2647,7 +1852,7 @@ test("D17: herdr-git's own panels go into the Toolkit layout hidden, the Git but
   assert.ok(findNode(grid, "tg-git-buttons"));
   const normal = setIntegratedMode(grid, normalize(), false);
   assert.equal(findNode(normal, "tg-tab-mode").active, "tabs");
-  assert.deepEqual(findNode(usageSlot(normal), "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "git-vcs-widget", "tg-git-buttons", "tg-bar"]);
+  assert.deepEqual(removeUsageSlot(oldUsageSlot(normal)), normal, "an earlier Usage Bar slot comes out from beside the Git buttons (D22)");
   // Out again, in either order: the layout as it was.
   assert.deepEqual(removeGrid(gridIntegration.removeGitPanels(normal, added.original), "x"), base);
   assert.deepEqual(gridIntegration.removeGitPanels(removeGrid(normal, "x"), added.original), base);
@@ -2800,6 +2005,8 @@ test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) 
   assert.throws(() => kit.uninstall(["terminal-grid"]), /toolkit-layout/);
 });
 
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
 // ---- D9: picking a target outside the Grid leaves it ------------------------------------------------
 
 test("Grid: a space, tab or agent picked elsewhere leaves the Grid; cells, re-picks and other changes don't", async () => {
@@ -2872,8 +2079,7 @@ test("--force only lets a hand-edited Toolkit layout go: every other protection 
   assert.throws(() => kit.install(["toolkit-layout"], { rebuild: true }), /shown now/);
   assert.throws(() => kit.uninstall(["toolkit-layout"]), /shown now/);
   assert.ok(exists("layouts/koboolean-toolkit.json"));
-  // Herdr's own layouts are never docked into; a Mod file the person edited is never overwritten.
-  assert.throws(() => kit.install(["usage-bar"], { dock: "main" }), /main/);
+  // A Mod file the person edited is never overwritten.
   kit.appState = () => ({ version: "0.1.20", running: true, layout: "git-tools" });
   fs.appendFileSync(path.join(kit.home, "mods", "terminal-grid", "core.js"), "\n// my change\n");
   fs.appendFileSync(path.join(kit.source, "features", "terminal-grid", "mods", "terminal-grid", "core.js"), "\n// a new version\n");
@@ -2902,196 +2108,6 @@ test("machine login Mod: in a sidebar folded to a rail each machine is its butto
   assert.equal(texts.includes("Login required") || texts.includes("m3-max"), false, "no text to cut off");
   view.login(h.row(view), h.cx); await h.settle();
   assert.equal(h.named("tab.new").length, 1);
-});
-
-test("Usage Bar: a popup in its own module scope shows what the bar checked, and the bar what the popup checked (D13)", async () => {
-  // Seen on Windows: the details popup ran with neither the bar's module state nor its localStorage, so it
-  // said "Not checked yet" for services the bar had checked and showed a value the bar had long replaced.
-  // Here the popup is a second load of the Mod (its own `states`, its own storage); only shared state is common.
-  const a = await claudeAcross();
-  a.reply.codex = () => ({ status: "missing" });
-  a.clock.now += 6 * 60_000; await a.bar.tick(); await settled(); await settled();   // codex checked by the bar
-  const b = usageHarness();
-  b.sharedState = a.sharedState;
-  b.clock.now = a.clock.now;
-  b.store.set("koboolean-usage:v1:claude", JSON.stringify({ at: a.clock.now - 3 * 3600_000, windows: [{ usedPercent: 74, minutes: 10080, resetsAt: null }] }));
-  b.reply.claude = a.reply.claude; b.reply.codex = () => ({ status: "timeout" }); b.reply.gemini = a.reply.gemini;
-  const popup = b.copy({ role: "details" });
-  const shown = () => b.shown(popup);
-  const percents = () => shown().filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
-  assert.deepEqual(percents(), a.claude(), "the bar's values, not the popup's own old cache");
-  assert.deepEqual(a.claude(), ["40%", "60%"]);
-  assert.ok(shown().includes("Not installed"), "codex as the bar checked it");
-  assert.ok(!shown().includes("Not checked yet"), "nothing the bar checked is shown as unchecked");
-  assert.ok(!shown().some((text) => text.startsWith("74%")));
-
-  // The popup's refresh: newer values and a failed check reach the bar the same way.
-  a.local = { at: a.clock.now, five: 13, week: 61 };
-  b.clock.now += 5_000;
-  b.click(popup, "kb-usage-details-refresh"); await settled(); await settled();
-  assert.deepEqual(percents(), ["13%", "61%"]);
-  assert.deepEqual(a.claude(), ["13%", "61%"], "the bar shows what the popup's refresh brought in");
-  const barTexts = a.shown(a.bar);
-  assert.ok(barTexts.includes("Request timed out") && !barTexts.includes("Not installed"), "a failed check stays a failure in the bar, never Not installed");
-
-  // An older answer never replaces a newer published one.
-  const before = JSON.stringify(a.sharedState.get("koboolean-usage.states"));
-  const stale = usageHarness();
-  stale.sharedState = a.sharedState;
-  stale.clock.now = b.clock.now - 120_000;   // a copy whose answer is two minutes older
-  stale.reply.claude = () => ({ status: "ok", at: stale.clock.now - 60_000, account: "acct-a", windows: [{ usedPercent: 99, minutes: 300, resetsAt: null }] });
-  const old = stale.copy();
-  await old.tick(); await settled(); await settled();
-  assert.equal(JSON.stringify(a.sharedState.get("koboolean-usage.states")), before);
-  assert.deepEqual(percents(), ["13%", "61%"]);
-});
-
-test("Usage Bar: what the popup's refresh brings in redraws the bar too, so both show the same values (D12)", async () => {
-  const u = await claudeAcross();
-  const details = u.copy({ role: "details" });
-  let barDrawn = 0;
-  u.bar.cx.notify = () => { barDrawn++; };
-  // Herdr redraws every Mod when shared state changes: count that as the bar being drawn.
-  const set = u.sharedState.set.bind(u.sharedState);
-  u.sharedState.set = (key, value) => { if (key !== "koboolean-usage.view") barDrawn++; return set(key, value); };
-  const bar = () => u.claude();
-  const popup = () => u.shown(details).filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
-  assert.deepEqual(bar(), popup(), "the same at first");
-  // New values arrive; the popup's own refresh fetches them before the bar's next minute.
-  u.local = { at: u.clock.now, five: 13, week: 61 };
-  u.clock.now += 5_000;
-  barDrawn = 0;
-  u.click(details, "kb-usage-details-refresh"); await settled(); await settled();
-  assert.deepEqual(popup(), ["13%", "61%"]);
-  assert.ok(barDrawn > 0, "the bar is redrawn, not left on the old values");
-  assert.deepEqual(bar(), popup());
-  // The same for a remote cache read by the popup's refresh, and for a per-service refresh.
-  u.remote("m3-max", { at: u.clock.now + 30_000, five: 20 });
-  u.clock.now += 5_000; barDrawn = 0;
-  u.click(details, "kb-usage-refresh-claude"); await settled(); await settled();
-  assert.deepEqual(popup(), ["20%", "70%"]);
-  assert.ok(barDrawn > 0);
-  assert.deepEqual(bar(), popup());
-  // The bar's own runs still redraw only through its own notify (no shared-state write each minute).
-  const writes = [];
-  u.sharedState.set = (key, value) => { writes.push(key); return set(key, value); };
-  await u.round();
-  assert.deepEqual(writes.filter((key) => key !== "koboolean-usage.view"), []);
-});
-
-// ---- D20: several Claude Code sessions on one computer --------------------------------------------
-// Every session's statusLine writes the one cache, and Claude Code also runs it when a session only
-// redraws (a resize), handing over that session's last rate_limits, possibly hours old.
-
-const RESET = { five: Math.floor(Date.now() / 1000) + 7_200, week: Math.floor(Date.now() / 1000) + 3 * 86_400 };
-const sessionPayload = (session, five, week, { fiveReset = RESET.five, weekReset = RESET.week } = {}) => JSON.stringify({
-  session_id: session, rate_limits: {
-    ...(five !== null && { five_hour: { used_percentage: five, resets_at: fiveReset } }),
-    ...(week !== null && { seven_day: { used_percentage: week, resets_at: weekReset } }) } });
-const cacheOf = (c) => JSON.parse(fs.readFileSync(path.join(c.home, "mods", "usage-bar", ".claude-quota.json"), "utf8"));
-const percents = (c) => Object.fromEntries(cacheOf(c).windows.map((w) => [w.minutes, w.usedPercent]));
-const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
-
-test("D20: an idle session's redraw with its old values never overwrites newer usage", async (t) => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  c.run(["claude-statusline"], sessionPayload("active", 45, 82)); await tick();  // the session in use
-  c.run(["claude-statusline"], sessionPayload("active", 46, 82)); await tick();  // its next reply
-  c.run(["claude-statusline"], sessionPayload("idle", 7, 75)); await tick();     // first seen: when it came is unknown
-  assert.deepEqual(percents(c), { 300: 46, 10080: 82 }, "a session seen for the first time doesn't replace what is shown");
-  for (let i = 0; i < 3; i++) { c.run(["claude-statusline"], sessionPayload("idle", 7, 75)); await tick(); }  // redraws
-  assert.deepEqual(percents(c), { 300: 46, 10080: 82 }, "the same old values again are no news");
-  c.run(["claude-statusline"], sessionPayload("active", 47, 82)); await tick();
-  assert.deepEqual(percents(c), { 300: 47, 10080: 82 }, "real increases apply");
-  c.run(["claude-statusline"], sessionPayload("idle", 9, 76)); await tick();     // the idle session replied: new values
-  assert.deepEqual(percents(c), { 300: 9, 10080: 76 }, "a session's new values apply at once, lower or not (no max, no monotonic rule)");
-  c.run(["claude-statusline"], sessionPayload("active", 2, 76, { fiveReset: RESET.five + 18_000 })); await tick();  // a new 5-hour window
-  assert.deepEqual(percents(c), { 300: 2, 10080: 76 }, "a reset shows");
-});
-
-test("D20: windows are fresh on their own; a missing window is kept, not refreshed", async (t) => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
-  c.run(["claude-statusline"], sessionPayload("b", 40, 60)); await tick();       // b first seen
-  c.run(["claude-statusline"], sessionPayload("b", 41, 60)); await tick();       // only 5h moved in b
-  c.run(["claude-statusline"], sessionPayload("a", 40, 61)); await tick();       // a: 5h repeated (old), 7d new
-  assert.deepEqual(percents(c), { 300: 41, 10080: 61 }, "a's repeated 5h doesn't come back over b's newer 5h");
-  c.run(["claude-statusline"], sessionPayload("c", null, 61)); await tick();     // 7d only, first seen
-  c.run(["claude-statusline"], sessionPayload("c", null, 62)); await tick();     // then it moves
-  assert.deepEqual(percents(c), { 300: 41, 10080: 62 });
-});
-
-test("D20: several statusLines at once keep every session's record and the newest values", async (t) => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const collect = path.join(c.home, "mods", "usage-bar", "collect.mjs");
-  const { spawn } = await import("node:child_process");
-  const one = (input) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [collect, "claude-statusline"], { env: c.env, stdio: ["pipe", "ignore", "ignore"] });
-    child.on("close", resolve); child.stdin.end(input);
-  });
-  await Promise.all(Array.from({ length: 8 }, (_, i) => one(sessionPayload(`s${i}`, 10 + i, 50))));   // a redraw of every session
-  const cache = cacheOf(c);
-  assert.equal(Object.keys(cache.sessions ?? {}).length, 8, "no session's record is lost to another's write");
-  // Every one of them repeating its values now changes nothing.
-  const before = JSON.stringify(cache.windows);
-  await Promise.all(Array.from({ length: 8 }, (_, i) => one(sessionPayload(`s${i}`, 10 + i, 50))));
-  assert.equal(JSON.stringify(cacheOf(c).windows), before);
-});
-
-test("D20: observeClaude — old caches, missing ids, pruning, no needless writes", async () => {
-  const { observeClaude } = await import("../features/koboolean-usage/mods/usage-bar/protocol.mjs");
-  const now = 2_000_000_000_000, r5 = now / 1000 + 3600, r7 = now / 1000 + 86_400;
-  const w = (five, week) => [{ usedPercent: five, minutes: 300, resetsAt: r5 }, { usedPercent: week, minutes: 10080, resetsAt: r7 }];
-  // A cache from before D20 keeps its values, each window at the cache's time; nothing is reset.
-  const old = { at: now - 60_000, windows: w(46, 82) };
-  const first = observeClaude(old, w(46, 82), "s1", now);
-  assert.deepEqual(first.windows.map((x) => [x.usedPercent, x.at]), [[46, now - 60_000], [82, now - 60_000]], "kept as they were, with their time");
-  const idle = observeClaude(old, w(7, 75), "idle", now);
-  assert.deepEqual(idle.windows.map((x) => x.usedPercent), [46, 82], "a session's first payload has no known time: it never replaces");
-  assert.deepEqual(observeClaude({ windows: [] }, w(7, 75), "idle", now).windows.map((x) => [x.usedPercent, x.at]), [[7, 0], [75, 0]], "it only fills what nothing else has");
-  const moved = observeClaude(idle, w(8, 75), "idle", now + 1_000);
-  assert.deepEqual(moved.windows.map((x) => x.usedPercent), [8, 82], "its next change counts from then (5h); its unchanged 7d still doesn't");
-  // Repeats change nothing a reader sees and write nothing (within the hour).
-  assert.equal(observeClaude(first, w(46, 82), "s1", now + 5_000), null);
-  // No session id: like before D20, every payload is new.
-  assert.deepEqual(observeClaude(first, w(7, 75), undefined, now + 1).windows.map((x) => x.usedPercent), [7, 75]);
-  assert.equal(Object.keys(observeClaude(first, w(7, 75), "../../x", now + 1).sessions).includes("../../x"), false, "an odd id isn't stored");
-  // Bounded: a week's silence or beyond 32 sessions goes.
-  let cache = first;
-  for (let i = 0; i < 40; i++) cache = observeClaude(cache, w(46, 82), `t${i}`, now + i) ?? cache;
-  assert.equal(Object.keys(cache.sessions).length, 32);
-  const later = observeClaude(cache, w(47, 82), "new", now + 8 * 86_400_000);
-  assert.deepEqual(Object.keys(later.sessions), ["new"], "everyone silent for a week is dropped");
-  // Expired windows go; a reset window comes in fresh.
-  const afterReset = observeClaude(first, [{ usedPercent: 1, minutes: 300, resetsAt: r5 + 18_000 }], "s1", r5 * 1000 + 1);
-  assert.deepEqual(afterReset.windows.map((x) => [x.minutes, x.usedPercent]), [[300, 1], [10080, 82]]);
-});
-
-test("D20: the collector reports windows by their own time, and an account change still hides older ones", async (t) => {
-  const c = claudeFixture(t, {});
-  c.kit.linkClaude({ env: c.env });
-  const bin = c.env.PATH.split(path.delimiter)[0];
-  const signIn = (email) => {
-    const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-1", email };
-    if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
-    else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
-  };
-  signIn("a@example.com");
-  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
-  assert.deepEqual(JSON.parse(c.run(["claude"]).stdout).windows.map((x) => x.usedPercent), [40, 60]);
-  signIn("b@example.com");
-  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "waiting", "the other account's windows aren't shown");
-  await tick();
-  c.run(["claude-statusline"], sessionPayload("b1", 4, null)); await tick();     // the new account's session, first seen
-  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "waiting", "no time known for it yet");
-  c.run(["claude-statusline"], sessionPayload("b1", 5, null)); await tick();     // its next reply moves it
-  const ok = JSON.parse(c.run(["claude"]).stdout);
-  assert.deepEqual(ok.windows.map((x) => [x.minutes, x.usedPercent]), [[300, 5]], "its own window, not the earlier account's 7d");
-  // Repeats of a's old session don't come back for b either.
-  c.run(["claude-statusline"], sessionPayload("a", 40, 60)); await tick();
-  assert.deepEqual(JSON.parse(c.run(["claude"]).stdout).windows.map((x) => [x.minutes, x.usedPercent]), [[300, 5]]);
 });
 
 // ---- D21: herdr-git's branch widget in the Toolkit layout ------------------------------------------
@@ -3190,4 +2206,241 @@ test("D21: update adds only the branch widget to a Toolkit layout that has herdr
   // Still the Toolkit's own layout: removable without --force.
   r = s.run("uninstall", "toolkit-layout");
   assert.equal(r.status, 0, r.stderr);
+});
+
+// ---- D22: the Toolkit's own Usage Bar is gone; earlier installs are taken out ----------------------
+
+/** Every file and folder under `home` but the Toolkit's backups, with its content (the manifest without
+ *  its list of backups, which a run after one that made a backup brings up to date). */
+const homeState = (home) => Object.fromEntries(Object.entries(snapshot(home))
+  .filter(([name]) => !name.startsWith(path.join("herdr-koboolean-toolkit", "backups")))
+  .map(([name, data]) => [name, name === path.join("herdr-koboolean-toolkit", "manifest.json") ? JSON.stringify({ ...JSON.parse(data), backups: null }) : data]));
+const herdrBackups = (home) => fs.readdirSync(path.join(home, "herdr-koboolean-toolkit", "backups")).filter((name) => name !== "claude");
+
+test("D22: update all takes an earlier install's Usage Bar out: statusLine first, the Toolkit's blocks, files and caches; a repeat changes nothing", (t) => {
+  const s = standalone(t, { git: original });
+  assert.equal(s.run("install", "all").status, 0);
+  // A usage-bar block the person put in git-tools themselves: not the Toolkit's.
+  const git = s.read("layouts/git-tools.json");
+  findNode(git, "status-row").children.push({ id: "usage-bar", type: "block", content: { mod: "usage-bar" } });
+  fs.writeFileSync(path.join(s.home, "layouts", "git-tools.json"), JSON.stringify(git));
+  const usage = preD22Usage(s.home, { slots: ["koboolean-toolkit"] });
+  const toolkit = s.read("layouts/koboolean-toolkit.json");
+  assert.deepEqual(ids(toolkit, "status-row"), ["tg-toolkit-usage", "status"], "as installs before D22 had it");
+  assert.match(s.run("status").stdout, /usage-bar\s+an earlier install's Usage Bar is still here: .* update all/);
+  const backups = herdrBackups(s.home).length;
+
+  let r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  // Claude Code: the Toolkit's statusLine gone, every other setting kept, the file backed up first.
+  const settings = s.read("claude/settings.json");
+  assert.deepEqual(settings, { theme: "dark", model: "opus" });
+  const claudeBackups = fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups", "claude"));
+  assert.equal(claudeBackups.length, 1);
+  assert.equal(s.read(`herdr-koboolean-toolkit/backups/claude/${claudeBackups[0]}`).statusLine.command, usage.command);
+  // Layouts: only the Toolkit's slot out; the person's own block, the Grid and the rest stay.
+  assert.deepEqual(s.read("layouts/koboolean-toolkit.json"), removeUsageSlot(toolkit));
+  assert.deepEqual(ids(s.read("layouts/koboolean-toolkit.json"), "status-row"), ["status"], "Herdr's status alone, no empty slot");
+  assert.deepEqual(s.read("layouts/git-tools.json"), git);
+  // Files and caches: the Mod folder held only the Toolkit's, so it is gone; a backup keeps it all.
+  assert.equal(s.has("mods/usage-bar"), false);
+  assert.equal(herdrBackups(s.home).length, backups + 1);
+  const saved = path.join("herdr-koboolean-toolkit", "backups", herdrBackups(s.home).sort().at(-1), "installed-mods", "usage-bar");
+  assert.ok(s.has(path.join(saved, "collect.mjs")) && s.has(path.join(saved, ".claude-quota.json")), "the backup has the Mod and its caches");
+  assert.equal(s.manifest().features["usage-bar"], undefined);
+  assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout"]);
+  assert.match(r.stdout, /no longer part of the Toolkit and was taken out \(9 files\)/);
+  assert.match(r.stdout, /removed 2 usage cache files/);
+  assert.match(r.stdout, /layouts git-tools still have a usage-bar block the Toolkit didn't add/);
+  assert.doesNotMatch(s.run("status").stdout, /usage-bar/);
+  // Again: nothing to do, nothing written, no backup.
+  const after = homeState(s.home), count = herdrBackups(s.home).length;
+  r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(homeState(s.home), after);
+  assert.equal(herdrBackups(s.home).length, count);
+  assert.equal(fs.readdirSync(path.join(s.home, "herdr-koboolean-toolkit", "backups", "claude")).length, 1, "statusLine not touched again");
+  assert.doesNotMatch(r.stdout, /Usage Bar/);
+});
+
+test("D22 (U1): an earlier Usage Mod's files the Toolkit replaced come back; its other files and files changed since stay", (t) => {
+  const { kit, home, write, read, exists } = fixture(t);
+  kit.install(["git-tools"]);
+  const layout = read(gitFile);
+  findNode(layout, "status-row").children.push({ id: "usage-bar", type: "block", content: { mod: "usage-bar" } });
+  write(gitFile, layout);
+  const earlier = { "main.js": "// the earlier Usage Mod\n", "mod.json": '{"title":"Usage Bar"}', "collect.py": "# its helper\n" };
+  preD22Usage(home, { originals: earlier, line: "none" });
+  fs.appendFileSync(path.join(home, "mods/usage-bar/protocol.mjs"), "// changed by someone\n");
+  const lines = [];
+  kit.log = (line) => lines.push(line);
+  // Herdr checks the Mod put back; a failure there is reported, not ours to fix or roll back.
+  kit.app = true;
+  kit.herdr = ([command, ...rest]) => command === "--version" ? { code: 0, out: "herdr-app 0.1.20" }
+    : command === "check" ? { code: rest[0].endsWith("usage-bar") ? 1 : 0, out: "error: something", err: "" } : { code: 1, out: "", err: "No such file or directory" };
+  kit.install([]);
+  for (const [rel, data] of Object.entries(earlier)) assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar", rel), "utf8"), data, rel);
+  assert.match(fs.readFileSync(path.join(home, "mods/usage-bar/protocol.mjs"), "utf8"), /changed by someone/, "a file changed since is left");
+  for (const rel of ["collect.mjs", "runtime.js", "icons", "i18n", ".claude-quota.json", ".claude-account.json"]) assert.equal(exists(`mods/usage-bar/${rel}`), false, rel);
+  assert.ok(exists("herdr-koboolean-toolkit/backups/20261203-172525/mods/usage-bar/main.js"), "the backup of the original stays");
+  assert.deepEqual(read(gitFile), layout, "its block stays, and shows it again");
+  assert.equal(kit.manifest().features["usage-bar"], undefined);
+  const said = lines.join("\n");
+  assert.match(said, /put back: main\.js, mod\.json/);
+  assert.match(said, /protocol\.mjs was changed since the Toolkit wrote it/);
+  assert.match(said, /doesn't pass herdr-app check[\s\S]*error: something/);
+  assert.doesNotMatch(said, /still have a usage-bar block/, "a Mod is there for it again");
+});
+
+test("D22: Claude Code's statusLine: the Toolkit's alone goes, one it ran alongside comes back, anything else stays", (t) => {
+  const run = (setup) => {
+    const fx = fixture(t);
+    const usage = preD22Usage(fx.home, { line: setup.line ?? "toolkit" });
+    if (setup.settings) fs.writeFileSync(usage.settings, JSON.stringify(setup.settings(usage)));
+    const before = fs.existsSync(usage.settings) ? fs.readFileSync(usage.settings, "utf8") : null;
+    fx.kit.install([]);
+    return { ...fx, usage, before, now: fs.existsSync(usage.settings) ? fs.readFileSync(usage.settings, "utf8") : null };
+  };
+  let c = run({});
+  assert.deepEqual(JSON.parse(c.now), { theme: "dark", model: "opus" }, "the Toolkit's alone: no statusLine, as before it");
+  assert.equal(c.exists("mods/usage-bar"), false);
+  c = run({ line: "wrapped" });
+  assert.deepEqual(JSON.parse(c.now).statusLine, c.usage.mine, "the one it ran alongside is back");
+  assert.equal(c.exists("herdr-koboolean-toolkit/claude-statusline.json"), false);
+  // The person's own now, with the Toolkit's note of an earlier one still there: theirs stays, the note goes.
+  c = run({ line: "wrapped", settings: () => ({ statusLine: { type: "command", command: "my-line" } }) });
+  assert.equal(c.now, c.before);
+  assert.equal(c.exists("herdr-koboolean-toolkit/claude-statusline.json"), false);
+  assert.equal(c.exists("mods/usage-bar"), false);
+  // Another Herdr home's collector: not this install's, left; this one's files go.
+  c = run({ settings: () => ({ statusLine: { type: "command", command: '"/usr/local/bin/node" "/elsewhere/mods/usage-bar/collect.mjs" claude-statusline' } }) });
+  assert.equal(c.now, c.before);
+  assert.equal(c.exists("mods/usage-bar"), false);
+  // No Claude Code here at all.
+  c = run({ line: "none" });
+  assert.equal(c.now, null);
+  assert.equal(c.exists("mods/usage-bar"), false);
+  assert.equal(linkedCollector('& "C:/node.exe" "C:/h/mods/usage-bar/collect.mjs" claude-statusline'), "C:/h/mods/usage-bar/collect.mjs", "the PowerShell form");
+  assert.equal(linkedCollector('sh -c \'"node" "/h/mods/usage-bar/collect.mjs" claude-statusline; echo x\''), null, "a command built around it isn't the Toolkit's");
+});
+
+test("D22: while some statusLine may still run the collector, its files and caches stay recorded, and a later update finishes", (t) => {
+  const { kit, home, exists, read } = fixture(t);
+  kit.install(["git-tools"]);
+  const lines = [];
+  kit.log = (line) => lines.push(line);
+  const usage = preD22Usage(home, { slots: ["git-tools"] });
+  const left = () => fs.readdirSync(path.join(home, "mods/usage-bar")).sort();
+  const held = [".claude-account.json", ".claude-quota.json", "collect.mjs", "protocol.mjs"];
+
+  // Settings that aren't JSON: whether the Toolkit's line is in there can't be told.
+  fs.writeFileSync(usage.settings, `{ "statusLine": { "command": ${JSON.stringify(usage.command)} `);
+  const broken = fs.readFileSync(usage.settings, "utf8");
+  kit.install(["git-tools"]);
+  assert.equal(fs.readFileSync(usage.settings, "utf8"), broken, "never rewritten");
+  assert.deepEqual(left(), held, "what the statusLine runs and writes stays; the rest went");
+  assert.equal(findNode(read(gitFile), "tg-toolkit-usage"), null, "the slot went anyway");
+  assert.deepEqual(Object.keys(kit.manifest().features["usage-bar"].files).sort(), ["collect.mjs", "protocol.mjs"]);
+  assert.equal(kit.manifest().features["usage-bar"].pending, "invalid");
+  assert.match(lines.join("\n"), /isn't valid JSON[\s\S]*collect\.mjs, protocol\.mjs stay/);
+  const state = homeState(home), backups = herdrBackups(home).length;
+  kit.backedUp = null;
+  kit.install(["git-tools"]);
+  assert.deepEqual(homeState(home), state, "while it stays so: nothing changes");
+  assert.equal(herdrBackups(home).length, backups, "and no backup");
+
+  // A command of the person's own that calls the collector: theirs, and it keeps working.
+  fs.writeFileSync(usage.settings, JSON.stringify({ statusLine: { type: "command", command: `sh -c '${usage.command}; echo mine'` } }));
+  const own = fs.readFileSync(usage.settings, "utf8");
+  kit.install(["git-tools"]);
+  assert.equal(fs.readFileSync(usage.settings, "utf8"), own);
+  assert.deepEqual(left(), held);
+  assert.equal(kit.manifest().features["usage-bar"].pending, "reference");
+
+  // The Toolkit's own line again, in a folder that can't be written (not on Windows, nor as root).
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    fs.writeFileSync(usage.settings, JSON.stringify({ statusLine: { type: "command", command: usage.command } }));
+    fs.chmodSync(path.dirname(usage.settings), 0o500);
+    try { kit.install(["git-tools"]); } finally { fs.chmodSync(path.dirname(usage.settings), 0o700); }
+    assert.deepEqual(left(), held);
+    assert.equal(kit.manifest().features["usage-bar"].pending, "write");
+    assert.equal(read("claude/settings.json").statusLine.command, usage.command);
+  }
+  // Fixed: the next update finishes.
+  fs.writeFileSync(usage.settings, JSON.stringify({ theme: "light", statusLine: { type: "command", command: usage.command } }));
+  kit.install(["git-tools"]);
+  assert.deepEqual(read("claude/settings.json"), { theme: "light" });
+  assert.equal(exists("mods/usage-bar"), false);
+  assert.equal(kit.manifest().features["usage-bar"], undefined);
+});
+
+test("D22: a collector lock in use is never taken; an abandoned one goes with the caches", (t) => {
+  const { kit, home, exists } = fixture(t);
+  const lines = [];
+  kit.log = (line) => lines.push(line);
+  preD22Usage(home, { line: "none" });
+  const dir = path.join(home, "mods/usage-bar");
+  fs.writeFileSync(path.join(dir, ".claude-quota.json.lock"), "");
+  fs.writeFileSync(path.join(dir, ".claude-quota.json.5f0c"), "{}");   // a temporary the collector left
+  kit.install([]);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [".claude-account.json", ".claude-quota.json", ".claude-quota.json.5f0c", ".claude-quota.json.lock"]);
+  assert.equal(kit.manifest().features["usage-bar"].pending, "cache");
+  assert.match(lines.join("\n"), /being written right now/);
+  const old = (Date.now() - 10_000) / 1000;
+  fs.utimesSync(path.join(dir, ".claude-quota.json.lock"), old, old);
+  kit.backedUp = null;
+  kit.install([]);
+  assert.equal(exists("mods/usage-bar"), false);
+  assert.equal(kit.manifest().features["usage-bar"], undefined);
+});
+
+test("D22: a failure part way puts every file back, Claude Code's settings and the caches included", (t) => {
+  const { kit, home, write } = fixture(t);
+  kit.install(["git-tools"]);
+  preD22Usage(home, { slots: ["git-tools"], line: "wrapped", originals: { "main.js": "// earlier\n" } });
+  write("keys.json", "{ not json");   // the Grid's step after the Usage Bar's fails on it
+  const before = snapshot(home);
+  assert.throws(() => kit.install(["git-tools"]), /JSON/);
+  const after = snapshot(home);
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], name);
+  for (const name of Object.keys(after)) assert.ok(name in before || name.startsWith(path.join("herdr-koboolean-toolkit", "backups")), `only backups are new: ${name}`);
+});
+
+test("D22: removed commands say so and change nothing; uninstall usage-bar and claude-statusline only take an earlier install out", (t) => {
+  const empty = standalone(t);
+  for (const args of [["install", "usage-bar"], ["update", "usage-bar"], ["install", "claude-statusline"], ["install", "all", "--dock", "git-tools"]]) {
+    const r = empty.run(...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.match(r.stderr, /Usage Bar support has been removed from Koboolean Toolkit\. Install an external Usage Mod separately\./);
+    assert.ok(r.stderr.includes(`${installerCommand(path.dirname(fileURLToPath(new URL("../install.mjs", import.meta.url))), process.platform)} update all`), "with this platform's command");
+  }
+  assert.match(empty.run("install", "usage-bar", "--lang", "ko").stderr, /Usage Bar 지원이 제거되었습니다\. 외부 Usage Mod를 별도로 설치하세요\./);
+  assert.equal(empty.has("herdr-koboolean-toolkit"), false, "nothing written");
+  for (const name of ["usage-bar", "claude-statusline"]) assert.equal(empty.run("uninstall", name).status, 0, `${name} with nothing to take out`);
+  assert.equal(empty.has("herdr-koboolean-toolkit"), false, "still nothing written");
+  assert.match(empty.run("uninstall").stderr, /Name what to uninstall: terminal-grid, toolkit-layout, git-tools, machine-login or all/);
+
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preD22Usage(s.home, { slots: ["koboolean-toolkit"] });
+  let r = s.run("uninstall", "claude-statusline");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(s.read("claude/settings.json").statusLine, undefined);
+  assert.equal(s.has("mods/usage-bar"), false, "the files it ran go too: no Usage Bar is left to link");
+  assert.ok(gridIntegration.isIntegrated(s.read("layouts/koboolean-toolkit.json")), "nothing else is uninstalled");
+  assert.deepEqual(Object.keys(s.manifest().features).sort(), ["machine-login", "terminal-grid", "toolkit-layout"]);
+  const state = homeState(s.home);
+  r = s.run("uninstall", "usage-bar");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(homeState(s.home), state, "a repeat changes nothing");
+  // uninstall all: the earlier Usage Bar goes with everything else.
+  const u = standalone(t);
+  assert.equal(u.run("install", "all").status, 0);
+  preD22Usage(u.home, { slots: ["koboolean-toolkit"] });
+  r = u.run("uninstall", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(u.has("mods/usage-bar"), false);
+  assert.equal(u.read("claude/settings.json").statusLine, undefined);
+  assert.equal(u.has("layouts/koboolean-toolkit.json"), false);
+  assert.deepEqual(u.manifest().features, {});
 });

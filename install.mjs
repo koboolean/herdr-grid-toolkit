@@ -11,8 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addGitWidget, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
-import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addGitWidget, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -33,38 +32,38 @@ export const MIN_APP = "0.1.18";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
 const LAYOUT_NAME = /^[a-zA-Z0-9_-]+$/;
-/** Personal layouts `install --dock` gave a Usage Bar row (names checked again: the manifest is a file). */
+/** Personal layouts `install --dock` gave a Usage Bar row before D22 (names checked again: the manifest is a file). */
 const dockedLayouts = (manifest) => (manifest.features["usage-bar"]?.docked ?? []).filter((name) => LAYOUT_NAME.test(name));
 /** The layouts a feature put its block in (`gitSlot`: git-tools, as manifests before 0.3.x said). */
 const slotsOf = (entry) => [...new Set([...(entry?.slots ?? []), ...(entry?.gitSlot ? ["git-tools"] : [])])].filter((name) => LAYOUT_NAME.test(name));
 // Written into mod folders by the app itself: never ours to copy or delete.
 const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 
-/** Mod files written per machine instead of copied: the repository's copy is only the default. */
-const GENERATED = {
-  "usage-bar": {
-    "runtime.js": (kit) => `// Written by the ${PROJECT} installer for this machine. Run the installer's update to refresh it.\n`
-      + `export const NODE = ${JSON.stringify(stableNode())};\n`
-      + `export const INSTALLER = ${JSON.stringify(installerCommand(kit.source, kit.platform))};\n`,
-  },
-};
-
 export const FEATURES = {
-  "usage-bar": { mod: "usage-bar", source: "koboolean-usage" },
   "terminal-grid": { mod: "terminal-grid" },
   "git-tools": { mod: "terminal-grid" },
   "toolkit-layout": { mod: "terminal-grid" },
   "machine-login": { mod: "machine-login" },
 };
 /** What `all` installs: everything but the optional herdr-git integration (kept once installed). */
-const CORE = ["usage-bar", "terminal-grid", "toolkit-layout", "machine-login"];
+const CORE = ["terminal-grid", "toolkit-layout", "machine-login"];
 /** The layouts the Toolkit integrates with, by the feature that owns each. */
 const LAYOUT_OF = { [GIT_LAYOUT]: GIT_LAYOUT, "toolkit-layout": TOOLKIT_LAYOUT };
+/** D22: the Toolkit's own Usage Bar (Mod `usage-bar`) is gone; Usage is a separate Mod's job. What an
+ *  earlier install put in is taken out again (`retireUsage`): these names are kept for that only. */
+const RETIRED = "usage-bar";
 const USAGE_SLOT = "tg-toolkit-usage";
+/** The files the Toolkit's statusLine command ran: kept while some statusLine may still run them. */
+const STATUSLINE_FILES = ["collect.mjs", "protocol.mjs"];
+/** What its collector wrote next to itself (`.claude-quota.json.<id>` temporaries too). */
+const USAGE_CACHES = [".claude-quota.json", ".claude-account.json"];
+const CACHE_LOCK = ".claude-quota.json.lock";
+/** The collector took a lock this old as abandoned; a younger one may be in use. */
+const LOCK_STALE = 5_000;
 /** The Toolkit layout's design (D18: the macOS git-tools look on every OS, `toolkitBase()`). */
 const DESIGN = 18;
 /** The features that are a Mod folder of their own. */
-const MODS = ["usage-bar", "terminal-grid", "machine-login"];
+const MODS = ["terminal-grid", "machine-login"];
 
 // ---- small pure helpers --------------------------------------------------------------------
 
@@ -129,27 +128,8 @@ export function modReferences(layouts, mod) {
   return hits;
 }
 
-/** `tree` (a personal layout) with a Usage Bar row under everything else. Root-only fields
- *  stay on the root. Null when it already shows the bar. */
-export function dockUsage(tree) {
-  if (modReferences({ x: tree }, "usage-bar").length) return null;
-  const next = structuredClone(tree);
-  const bar = { id: "usage-bar", type: "block", size: { px: 28 }, content: { mod: "usage-bar" } };
-  if (next.type === "column") {
-    next.children = [...(next.children ?? []), bar];
-    return next;
-  }
-  const inner = { id: `${next.id ?? "root"}-body`, type: next.type };
-  for (const field of ["children", "content", "gap", "divider", "resizable", "padding", "active", "header"]) {
-    if (next[field] !== undefined) { inner[field] = next[field]; delete next[field]; }
-  }
-  next.type = "column";
-  next.children = [inner, bar];
-  return next;
-}
-
-/** `tree` without the Usage Bar row `dockUsage` added, unwrapped again when dockUsage wrapped it.
- *  Null when there is no such row. */
+/** `tree` without the Usage Bar row `install --dock` added before D22 (a root child `usage-bar`), unwrapped
+ *  again when that wrapped the root in a column. Null when there is no such row. */
 export function undockUsage(tree) {
   const at = (tree.children ?? []).findIndex((child) => child.id === "usage-bar" && child.content?.mod === "usage-bar");
   if (at < 0) return null;
@@ -164,20 +144,8 @@ export function undockUsage(tree) {
   return next;
 }
 
-/** Layout `tree` with a Usage Bar slot: in herdr-git's `status-row` (layouts from Herdr 0.1.18),
- *  else in the Toolkit's bottom row (sheet layouts). Null when the layout already shows a Usage Bar
- *  anywhere (a `--dock` row included: one bar per layout) or has no place for one. */
-export function usageSlot(tree) {
-  if (modReferences({ x: tree }, "usage-bar").length) return null;
-  if (findNode(tree, USAGE_SLOT)) throw fail("installer.error.usageIdConflict");
-  const next = structuredClone(tree);
-  const block = { id: USAGE_SLOT, type: "block", size: { weight: 1.35 }, content: { mod: "usage-bar" } };
-  const row = findNode(next, "status-row");
-  if (row?.type === "row") { row.children.unshift(block); return next; }
-  return addToStatusRow(next, block, { first: true }) ? next : null;
-}
-
-/** `tree` without the Usage Bar slot `usageSlot` added (null when there is none). */
+/** `tree` without the Usage Bar slot the Toolkit added before D22 (`tg-toolkit-usage`, in `status-row` or
+ *  `toolkit-status`), or null when there is none. A usage-bar block under any other id isn't the Toolkit's. */
 export function removeUsageSlot(tree) {
   const next = structuredClone(tree);
   const row = findNode(next, "status-row");
@@ -289,45 +257,27 @@ export function resolveHome(options = {}, env = process.env) {
 }
 
 
-// ---- Claude Code statusLine link ------------------------------------------------------------------
-// Claude.ai plan limits reach a program only through the statusLine command's stdin. Linking edits
-// one key of the person's Claude Code settings, so it runs only when asked by name
-// (`install claude-statusline`), keeps a unique backup each time, and wraps a statusLine that is
-// already there instead of replacing it: that command still runs and still draws the line.
+// ---- the Claude Code statusLine of earlier versions (D22: only taken out) ---------------------------
+// Before D22, `install claude-statusline` set Claude Code's statusLine to the Usage Bar's collector,
+// keeping a statusLine that was there in claude-statusline.json and running it alongside.
 
-export const CLAUDE_LINK = STATUSLINE_MARKER;
+export const CLAUDE_LINK = "claude-statusline";
 
 export function claudeSettingsFile(env = process.env) {
   return path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
 }
 
-/** The statusLine command: absolute node and collect.mjs, quoted (spaces), forward slashes
- *  (Claude Code runs it through Git Bash or PowerShell on Windows, through sh elsewhere). */
-export function claudeCommand(node, collect, powershell = false) {
-  const slash = (p) => p.replace(/\\/g, "/");
-  // PowerShell (Windows without Git Bash) runs a quoted path only after its call operator `&`,
-  // which Git Bash and sh reject: the form follows the shell Claude Code will use.
-  return `${powershell ? "& " : ""}"${slash(node)}" "${slash(collect)}" ${CLAUDE_LINK}`;
+/** The collector a statusLine `command` runs when it is exactly what `install claude-statusline` wrote
+ *  (`"node" "…/collect.mjs" claude-statusline`, after `& ` for PowerShell), else null. */
+export function linkedCollector(command) {
+  return /^(?:& )?"[^"]+" "([^"]+)" claude-statusline$/.exec(String(command).trim())?.[1] ?? null;
 }
 
-/** The installer as a command that works from any folder, for the Usage Bar's copy buttons:
- *  PowerShell on Windows, sh elsewhere. Single quotes, so nothing in the path is expanded. */
+/** The installer as a command that works from any folder, for messages: PowerShell on Windows, sh
+ *  elsewhere. Single quotes, so nothing in the path is expanded. */
 export function installerCommand(source, platform = process.platform) {
   if (platform === "win32") return `& '${path.win32.join(source, "install.ps1").replace(/'/g, "''")}'`;
   return `cd '${source.replace(/'/g, "'\\''")}' && ./install.sh`;
-}
-
-/** `node` as the shell finds it (a stable link such as /opt/homebrew/bin/node), not the versioned
- *  path the running process resolved to, which a package upgrade removes. */
-export function stableNode(env = process.env, platform = process.platform, fallback = process.execPath) {
-  const names = platform === "win32" ? ["node.exe", "node.cmd"] : ["node"];
-  for (const dir of String(env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean)) {
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      try { fs.accessSync(candidate, fs.constants.X_OK); if (fs.statSync(candidate).isFile()) return candidate; } catch { /* next */ }
-    }
-  }
-  return fallback;
 }
 
 function writeJsonAtomic(file, value) {
@@ -354,8 +304,8 @@ function localized(step) {
 // ---- the installer -------------------------------------------------------------------------------
 
 export class Toolkit {
-  constructor({ home, source = HERE, app = true, force = false, keys = true, log = console.log, platform = process.platform } = {}) {
-    Object.assign(this, { home, source, app, force, keys, log, platform });
+  constructor({ home, source = HERE, app = true, force = false, keys = true, log = console.log, platform = process.platform, env = process.env } = {}) {
+    Object.assign(this, { home, source, app, force, keys, log, platform, env });
     this.own = path.join(home, PROJECT);
     this.legacy = path.join(home, "herdr-toolkit");
     this.manifestFile = path.join(this.own, "manifest.json");
@@ -378,64 +328,47 @@ export class Toolkit {
   }
   saveManifest(manifest) { writeJson(this.manifestFile, { ...manifest, version: VERSION }); }
 
-  claudePaths(env = process.env) {
+  claudePaths(env = this.env) {
     return {
       settings: claudeSettingsFile(env),
       wrap: path.join(this.own, "claude-statusline.json"),
-      collect: path.join(this.home, "mods", "usage-bar", "collect.mjs"),
+      collect: path.join(this.home, "mods", RETIRED, "collect.mjs"),
     };
   }
 
-  /** none | toolkit | user | unsupported | missing (no Claude Code settings folder) | invalid */
-  claudeLink(env = process.env) {
-    const { settings } = this.claudePaths(env);
+  /** none | toolkit | user | unsupported | missing (no Claude Code settings folder) | invalid.
+   *  `toolkit` only for the statusLine that runs this home's collector: another home's isn't ours. */
+  claudeLink(env = this.env) {
+    const { settings, collect } = this.claudePaths(env);
     if (!exists(path.dirname(settings))) return { kind: "missing", settings };
     if (!exists(settings)) return { kind: "none", settings, value: {} };
     let value;
     try { value = readJson(settings); } catch { return { kind: "invalid", settings }; }
-    return { kind: statusLineKind(value), settings, value };
+    const line = value?.statusLine;
+    const kind = line === undefined || line === null ? "none"
+      : typeof line !== "object" || line.type !== "command" || typeof line.command !== "string" ? "unsupported"
+      // Only the command as the Toolkit wrote it, for this home: one the person built around it is theirs.
+      : this.fold(linkedCollector(line.command) ?? "") === this.fold(collect) ? "toolkit" : "user";
+    return { kind, settings, value };
   }
 
-  linkClaude({ env = process.env, node = stableNode(env) } = {}) {
-    const paths = this.claudePaths(env);
-    const state = this.claudeLink(env);
-    if (state.kind === "missing") { this.log(`  ${t("installer.claude.skipped", { folder: path.dirname(paths.settings) })}`); return "skipped"; }
-    if (state.kind === "invalid") throw fail("installer.claude.invalidJson", { path: paths.settings });
-    if (state.kind === "unsupported") throw fail("installer.claude.unsupportedLine");
-    if (!exists(paths.collect)) throw fail("installer.claude.needUsage");
-    const powershell = this.platform === "win32" && windowsShell("", env, exists)[0] === "powershell.exe";
-    const command = claudeCommand(node, paths.collect, powershell);
-    const next = structuredClone(state.value);
-    if (state.kind === "toolkit" && next.statusLine.command === command) { this.log(`  ${t("installer.claude.upToDate")}`); return "unchanged"; }
-    const backup = this.claudeBackup(paths.settings);
-    if (state.kind === "user") {
-      // Keep the person's line: collect.mjs runs it with the same input and passes its output on.
-      writeJsonAtomic(paths.wrap, { original: state.value.statusLine, settings: paths.settings, at: new Date().toISOString() });
-      this.log(`  ${t("installer.claude.wrapping", { command: state.value.statusLine.command })}`);
-    }
-    next.statusLine = { ...(state.kind === "toolkit" ? next.statusLine : state.value.statusLine ?? {}), type: "command", command };
-    writeJsonAtomic(paths.settings, next);
-    this.log(`  ${t("installer.claude.linked", { backup: backup ?? t("installer.claude.noFile") })}`);
-    return "linked";
-  }
+  /** A path as compared here: forward slashes (JSON-escaped backslashes too), any case on Windows. */
+  fold(value) { return (this.platform === "win32" ? String(value).toLowerCase() : String(value)).replace(/\\\\|\\/g, "/"); }
 
-  unlinkClaude({ env = process.env } = {}) {
-    const paths = this.claudePaths(env);
-    const state = this.claudeLink(env);
-    const wrapped = exists(paths.wrap) ? readJson(paths.wrap).original : null;
-    if (state.kind !== "toolkit") {
-      // The person changed it since: theirs now, nothing of ours to take out.
-      if (exists(paths.wrap)) fs.rmSync(paths.wrap);
-      if (state.kind !== "missing") this.log(`  ${t("installer.claude.notOurs")}`);
-      return "untouched";
-    }
-    const backup = this.claudeBackup(paths.settings);
-    const next = structuredClone(state.value);
+  /** True when `text` (a whole settings file) names this home's collector anywhere. */
+  runsCollector(text) { return this.fold(text).includes(this.fold(this.claudePaths().collect)); }
+
+  /** Puts back the statusLine Claude Code had before the Toolkit's (`link`: a `toolkit` claudeLink()): the
+   *  one it ran alongside, else none. Every other setting stays; the file is backed up first. */
+  unlinkClaude(link) {
+    const { wrap } = this.claudePaths();
+    const wrapped = exists(wrap) ? readJson(wrap).original ?? null : null;
+    const backup = this.claudeBackup(link.settings);
+    const next = structuredClone(link.value);
     if (wrapped) next.statusLine = wrapped; else delete next.statusLine;
-    writeJsonAtomic(paths.settings, next);
-    if (exists(paths.wrap)) fs.rmSync(paths.wrap);
+    writeJsonAtomic(link.settings, next);
+    if (exists(wrap)) fs.rmSync(wrap);
     this.log(`  ${t(wrapped ? "installer.claude.unlinkedRestored" : "installer.claude.unlinked", { backup })}`);
-    return "unlinked";
   }
 
   claudeBackup(settings) {
@@ -499,7 +432,7 @@ export class Toolkit {
     for (const name of fs.readdirSync(path.join(this.home, "layouts"))) {
       if (name.endsWith(".json")) fs.copyFileSync(path.join(this.home, "layouts", name), path.join(dir, "layouts", name));
     }
-    for (const mod of MODS) {
+    for (const mod of [...MODS, RETIRED]) {
       const source = path.join(this.home, "mods", mod);
       if (exists(source)) {
         fs.cpSync(source, path.join(dir, "installed-mods", mod), { recursive: true, verbatimSymlinks: true });
@@ -516,7 +449,7 @@ export class Toolkit {
     return (this.backedUp = dir);
   }
 
-  transaction(operation, { dock, restore = false } = {}) {
+  transaction(operation, { restore = false } = {}) {
     const ownCreated = !exists(this.own);
     fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
     const lock = path.join(this.own, "install.lock");
@@ -527,9 +460,7 @@ export class Toolkit {
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
         path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)]);
-      if (dock && !LAYOUT_NAME.test(dock)) throw fail("installer.error.invalidLayout");
-      if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
-      for (const name of dockedLayouts(manifest)) targets.add(path.join(this.home, "layouts", `${name}.json`));
+      for (const name of [...dockedLayouts(manifest), ...slotsOf(manifest.features[RETIRED])]) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       const i18n = listFiles(path.join(this.source, "shared", "i18n")).map((rel) => `i18n/${rel}`);
       for (const name of MODS) {
@@ -539,6 +470,19 @@ export class Toolkit {
           if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(this.home, "mods", mod, file));
         }
+      }
+      const retired = manifest.features[RETIRED];
+      if (retired) {
+        // Its files (and earlier ones put back over them), its caches and lock, Claude Code's settings.
+        const dir = path.join(this.home, "mods", RETIRED);
+        for (const file of Object.keys(retired.files ?? {})) {
+          if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
+          targets.add(path.join(dir, file));
+        }
+        for (const name of [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()]) targets.add(path.join(dir, name));
+        const claude = this.claudePaths();
+        targets.add(claude.settings);
+        targets.add(claude.wrap);
       }
       const before = new Map([...targets].map((file) => [file, exists(file) ? fs.readFileSync(file) : null]));
       // Folders a failed run created for those files go too, deepest first; earlier ones stay.
@@ -591,12 +535,10 @@ export class Toolkit {
     this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
   }
 
-  /** The Usage Bar and Machine Login slots of the Toolkit layout forgotten: they go in again below. */
+  /** The Machine Login slot of the Toolkit layout forgotten: it goes in again below. */
   unslot(manifest) {
-    for (const name of ["usage-bar", "machine-login"]) {
-      const slots = manifest.features[name]?.slots;
-      if (slots) manifest.features[name].slots = slots.filter((layout) => layout !== TOOLKIT_LAYOUT);
-    }
+    const slots = manifest.features["machine-login"]?.slots;
+    if (slots) manifest.features["machine-login"].slots = slots.filter((layout) => layout !== TOOLKIT_LAYOUT);
   }
 
   /** D18: the Toolkit layout of the earlier design into this one, once (explicitly approved for D18
@@ -718,7 +660,7 @@ export class Toolkit {
   /** Copies a feature's mod folder. Files of an earlier install that the source no longer has
    *  are removed; files the toolkit never wrote are left. Returns { changed, files }. */
   copyMod(feature, previous = {}, originals = {}) {
-    const from = path.join(this.source, "features", FEATURES[feature].source ?? feature, "mods", FEATURES[feature].mod);
+    const from = path.join(this.source, "features", feature, "mods", FEATURES[feature].mod);
     const to = path.join(this.home, "mods", FEATURES[feature].mod);
     const files = {};
     let changed = 0;
@@ -727,8 +669,7 @@ export class Toolkit {
     const sources = [...listFiles(from).map((rel) => [rel, path.join(from, rel)]),
       ...listFiles(shared).map((rel) => [`i18n/${rel}`, path.join(shared, rel)])];
     for (const [rel, file] of sources) {
-      const generated = GENERATED[feature]?.[rel];
-      const data = generated ? Buffer.from(generated(this)) : fs.readFileSync(file);
+      const data = fs.readFileSync(file);
       files[rel] = hash(data);
       const target = path.join(to, rel);
       if (exists(target)) {
@@ -760,9 +701,8 @@ export class Toolkit {
     return { changed, files };
   }
 
-  hasUsageSource() { return exists(path.join(this.source, "features", FEATURES["usage-bar"].source, "mods", "usage-bar", "main.js")); }
-
-  hasUsageBar() { return exists(path.join(this.home, "mods", "usage-bar", "main.js")); }
+  /** A usage-bar Mod is installed here (another one: the Toolkit's own is gone since D22). */
+  hasUsageBar() { return exists(path.join(this.home, "mods", RETIRED, "main.js")); }
 
   check(feature) {
     if (!this.app) return null;
@@ -773,12 +713,12 @@ export class Toolkit {
     return true;
   }
 
-  /** Adds `feature`'s block (Usage Bar or Machine Login) to `layoutName` once, recorded in its slots. */
+  /** Adds `feature`'s block (Machine Login) to `layoutName` once, recorded in its slots. */
   slot(manifest, feature, layoutName) {
     const file = path.join(this.home, "layouts", `${layoutName}.json`);
     if (!exists(file)) return;
     const tree = readJson(file);
-    const next = feature === "usage-bar" ? usageSlot(tree) : addBlock(tree);
+    const next = addBlock(tree);
     if (!next) {
       if (!modReferences({ x: tree }, FEATURES[feature].mod).length) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
       return;
@@ -790,13 +730,12 @@ export class Toolkit {
     delete entry.gitSlot;
   }
 
-  install(names, { dock = null, rebuild = false } = {}) {
-    if (names.includes("usage-bar") && !this.hasUsageSource()) {
-      throw fail("installer.error.usageSource");
-    }
+  install(names, { rebuild = false } = {}) {
     return this.transaction(() => {
       this.preflight();
       const manifest = this.manifest();
+      // D22: whatever is asked, an earlier install's Usage Bar goes first.
+      this.retireUsage(manifest);
       const configured = new Set(names);
       // Checked before any file is written: the integration needs the layout, other features don't.
       if (configured.has(GIT_LAYOUT) && !exists(path.join(this.home, "layouts", `${GIT_LAYOUT}.json`))) {
@@ -816,19 +755,17 @@ export class Toolkit {
       this.migrated = null;
       if (configured.has("toolkit-layout")) this.toolkitLayout(manifest, { rebuild });
       for (const feature of [GIT_LAYOUT, "toolkit-layout"]) if (configured.has(feature)) this.integrateGrid(manifest, feature);
-      // The Usage Bar and Machine Login go into every layout the Toolkit integrates with, also
-      // when that layout comes later. Other layouts (herdr-git's git-tools unless integrated) are left.
+      // Machine Login goes into every layout the Toolkit integrates with, also when that layout comes
+      // later. Other layouts (herdr-git's git-tools unless integrated) are left.
       const layouts = Object.keys(LAYOUT_OF).filter((feature) => manifest.features[feature]).map((feature) => LAYOUT_OF[feature]);
-      for (const feature of ["usage-bar", "machine-login"]) {
-        if (!configured.has(feature) && !manifest.features[feature]) continue;
-        for (const layoutName of layouts) this.slot(manifest, feature, layoutName);
+      if (configured.has("machine-login") || manifest.features["machine-login"]) {
+        for (const layoutName of layouts) this.slot(manifest, "machine-login", layoutName);
       }
       if (manifest.features["toolkit-layout"]) this.gitPanels(manifest);
       if (this.migrated) this.settleMigration(errorsBefore);
-      if (dock) this.dock(dock, manifest);
       this.saveManifest(manifest);
       return manifest;
-    }, { dock });
+    });
   }
 
   /** herdr-git, when it is usable here (D17): its installed Mod, which loads (`herdr-app check`), and
@@ -881,22 +818,140 @@ export class Toolkit {
     }
   }
 
-  dock(layoutName, manifest) {
-    const file = path.join(this.home, "layouts", `${layoutName}.json`);
-    if (SHIPPED_LAYOUTS.includes(layoutName)) throw fail("installer.error.shippedLayout", { layout: layoutName });
-    if (!exists(file)) throw fail("installer.error.noLayoutFile", { layout: layoutName });
-    const next = dockUsage(readJson(file));
-    if (!next) { this.log(`  ${t("installer.dock.already", { layout: layoutName })}`); return; }
-    this.backup();
-    writeJson(file, next);
-    const docked = ((manifest.features["usage-bar"] ??= {}).docked ??= []);
-    if (!docked.includes(layoutName)) docked.push(layoutName);
-    this.log(`  ${t("installer.dock.added", { layout: layoutName })}`);
-  }
-
-  uninstall(names) {
+  /** `uninstall usage-bar` / `uninstall claude-statusline` alone (D22): only the earlier Usage Bar goes. */
+  retire() {
     return this.transaction(() => {
       const manifest = this.manifest();
+      const before = JSON.stringify(manifest.features);
+      this.retireUsage(manifest);
+      if (JSON.stringify(manifest.features) !== before) this.saveManifest(manifest);
+      return manifest;
+    });
+  }
+
+  /** `.claude-quota.json.<id>`: what the collector was writing when it stopped (it renames them in). */
+  cacheTemporaries() {
+    const dir = path.join(this.home, "mods", RETIRED);
+    try { return fs.readdirSync(dir).filter((name) => name.startsWith(`${USAGE_CACHES[0]}.`) && name !== CACHE_LOCK); }
+    catch { return []; }
+  }
+
+  /** D22: takes out what an earlier install's Usage Bar put in, the Toolkit's own and nothing else, in
+   *  this order: Claude Code's statusLine (Claude Code reads its settings again at once, verified on
+   *  2.x: no session runs the collector after this), the Usage Bar blocks the Toolkit added and its
+   *  `--dock` rows, its Mod files (files of an earlier Usage Mod it had replaced go back), the caches
+   *  its collector wrote. A statusLine the person set, another Usage Mod's blocks and files, and files
+   *  changed since the Toolkit wrote them are left. While some statusLine may still run the collector
+   *  (settings that aren't JSON or can't be written, a command of the person's own calling it), the
+   *  files it runs and its caches stay, still recorded (`pending`), and the next run tries again. */
+  retireUsage(manifest) {
+    const entry = manifest.features[RETIRED];
+    if (!entry) return;
+    const held = this.releaseStatusLine();
+    for (const layoutName of slotsOf(entry)) {
+      const file = path.join(this.home, "layouts", `${layoutName}.json`);
+      const next = exists(file) ? removeUsageSlot(readJson(file)) : null;
+      if (!next) continue;
+      this.backup();
+      writeJson(file, next);
+      this.log(`  ${t("installer.usage.blockRemoved", { layout: layoutName })}`);
+    }
+    for (const layoutName of dockedLayouts(manifest)) {
+      const file = path.join(this.home, "layouts", `${layoutName}.json`);
+      const next = exists(file) ? undockUsage(readJson(file)) : null;
+      if (!next) continue;
+      this.backup();
+      writeJson(file, next);
+      this.log(`  ${t("installer.usage.blockRemoved", { layout: layoutName })}`);
+    }
+    delete entry.slots; delete entry.gitSlot; delete entry.docked;
+
+    const dir = path.join(this.home, "mods", RETIRED);
+    const kept = {}, restored = [];
+    let removed = 0;
+    for (const [rel, owned] of Object.entries(entry.files ?? {})) {
+      const file = path.join(dir, rel);
+      if (!exists(file)) continue;
+      if (held && STATUSLINE_FILES.includes(rel)) { kept[rel] = owned; continue; }
+      if (hash(fs.readFileSync(file)) !== owned) {
+        // Changed since the Toolkit wrote it (by the person or another installer): theirs now.
+        this.log(`  ${t("installer.usage.edited", { path: file })}`);
+        continue;
+      }
+      this.backup();
+      const original = entry.originals?.[rel] ? path.join(this.home, entry.originals[rel]) : null;
+      if (original && exists(original)) { writeWhole(file, fs.readFileSync(original)); restored.push(rel); continue; }
+      if (original) this.log(`  ${t("installer.usage.originalMissing", { path: original })}`);
+      fs.rmSync(file);
+      removed++;
+    }
+    // Folders its files were in, now empty (i18n/, icons/); the Mod folder itself only when nothing but
+    // what herdr-app check writes is left there.
+    for (const rel of Object.keys(entry.files ?? {})) {
+      for (let sub = path.dirname(path.join(dir, rel)); sub.startsWith(dir + path.sep); sub = path.dirname(sub)) {
+        if (exists(sub) && !fs.readdirSync(sub).length) fs.rmdirSync(sub);
+      }
+    }
+
+    let cachesLeft = false;
+    if (!held && exists(dir)) {
+      const lock = path.join(dir, CACHE_LOCK);
+      if (exists(lock) && Date.now() - fs.statSync(lock).mtimeMs < LOCK_STALE) {
+        cachesLeft = true;   // a collector is writing right now: never take a live lock
+        this.log(`  ${t("installer.usage.cacheBusy")}`);
+      } else {
+        const caches = [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()].filter((name) => exists(path.join(dir, name)));
+        if (caches.length) {
+          this.backup();
+          for (const name of caches) fs.rmSync(path.join(dir, name));
+          this.log(`  ${t("installer.usage.cachesRemoved", { count: caches.length })}`);
+        }
+      }
+    }
+    if (exists(dir) && !restored.length && !Object.keys(kept).length && !cachesLeft
+        && fs.readdirSync(dir).every((name) => APP_WRITTEN.has(name))) {
+      fs.rmSync(dir, { recursive: true });
+    }
+
+    if (removed || restored.length) this.log(`  ${t("installer.usage.removed", { count: removed + restored.length })}`);
+    if (restored.length) {
+      this.log(`  ${t("installer.usage.restored", { files: restored.join(", ") })}`);
+      const check = this.app ? this.herdr(["check", dir]) : null;
+      if (check && check.code !== 0) this.log(`  ${t("installer.usage.checkFailed", { output: `${check.out}${check.err}`.trim() })}`);
+    }
+    const placed = modReferences(this.layouts(), RETIRED).map((ref) => ref.layout);
+    if (placed.length && !this.hasUsageBar()) this.log(`  ${t("installer.usage.stillPlaced", { layouts: [...new Set(placed)].join(", ") })}`);
+    if (held || cachesLeft) {
+      manifest.features[RETIRED] = { files: kept, pending: held ?? "cache", version: entry.version };
+      if (held) this.log(`  ${t(`installer.usage.held.${held}`, { path: this.claudePaths().settings, files: Object.keys(kept).join(", ") || "-", command: `${installerCommand(this.source, this.platform)} update all`, error: this.claudeError ?? "" })}`);
+    } else {
+      delete manifest.features[RETIRED];
+    }
+  }
+
+  /** Takes the Toolkit's statusLine out of Claude Code's settings (backed up; a statusLine it ran
+   *  alongside goes back). Returns null when nothing there runs this home's collector any more, else
+   *  why something may: invalid | write | reference. */
+  releaseStatusLine() {
+    const link = this.claudeLink();
+    if (link.kind === "missing") return null;
+    if (link.kind === "invalid") return "invalid";
+    if (link.kind === "toolkit") {
+      this.backup();
+      try { this.unlinkClaude(link); } catch (error) { this.claudeError = error.message; return "write"; }
+    } else if (exists(this.claudePaths().wrap)) {
+      fs.rmSync(this.claudePaths().wrap);   // the person changed it since: nothing of ours to put back
+    }
+    let raw = "";
+    try { raw = fs.readFileSync(link.settings, "utf8"); } catch { /* none */ }
+    return this.runsCollector(raw) ? "reference" : null;
+  }
+
+  /** `retire`: an earlier install's Usage Bar goes too, first (`uninstall all`, `uninstall usage-bar`). */
+  uninstall(names, { retire = false } = {}) {
+    return this.transaction(() => {
+      const manifest = this.manifest();
+      if (retire) this.retireUsage(manifest);
       const selected = new Set(names);
       if (selected.has("terminal-grid") && manifest.features[GIT_LAYOUT] && !selected.has(GIT_LAYOUT)) {
         throw fail("installer.error.removeGitToolsFirst");
@@ -936,11 +991,9 @@ export class Toolkit {
         if (exists(ownFile)) fs.rmSync(ownFile);   // the backup above keeps it
         if (keys) keys = removeKeys(keys, own.keys).keys;
         delete manifest.features["toolkit-layout"];
-        for (const name of ["usage-bar", "machine-login"]) {
-          if (manifest.features[name]) manifest.features[name].slots = slotsOf(manifest.features[name]).filter((layout) => layout !== TOOLKIT_LAYOUT);
-        }
+        if (manifest.features["machine-login"]) manifest.features["machine-login"].slots = slotsOf(manifest.features["machine-login"]).filter((layout) => layout !== TOOLKIT_LAYOUT);
       }
-      for (const name of ["terminal-grid", "usage-bar", "machine-login"]) {
+      for (const name of ["terminal-grid", "machine-login"]) {
         const feature = manifest.features[name];
         if (!selected.has(name) || !feature) continue;
         if (name === "terminal-grid") {
@@ -957,21 +1010,11 @@ export class Toolkit {
           const file = path.join(this.home, "layouts", `${layoutName}.json`);
           if (!exists(file)) continue;
           const tree = readJson(file);
-          const next = name === "machine-login" ? removeBlock(tree) : removeUsageSlot(tree);
-          if (next) writeJson(file, next);
-        }
-        for (const docked of name === "usage-bar" ? dockedLayouts(manifest) : []) {
-          const file = path.join(this.home, "layouts", `${docked}.json`);
-          const next = exists(file) ? undockUsage(readJson(file)) : null;
+          const next = removeBlock(tree);
           if (next) writeJson(file, next);
         }
         const references = modReferences(this.layouts(), FEATURES[name].mod);
-        if (references.length && name === "usage-bar") {
-          // Claim of ownership starts with the toolkit's installation. Mounted slots may
-          // belong to the user. Restore the pre-update Mod where one was captured.
-          const completeOriginal = ["main.js", "mod.json"].every((rel) => feature.originals?.[rel]);
-          if (!completeOriginal) throw fail("installer.error.usageLinked");
-        } else if (references.length) {
+        if (references.length) {
           throw fail("installer.error.modLinked", { layouts: references.map((ref) => ref.layout).join(", ") });
         }
         for (const [rel, ownedHash] of Object.entries(feature.files ?? {})) {
@@ -1048,6 +1091,8 @@ export class Toolkit {
     try { panels = hasGitPanels(readJson(ownFile)); } catch { /* no Toolkit layout */ }
     const usable = exists(path.join(this.home, "mods", "git-tools", "main.js"));
     this.log(`${"herdr-git".padEnd(14)} ${t(panels ? "installer.status.gitIn" : usable ? "installer.status.gitUpdate" : "installer.status.gitNone", { layout: TOOLKIT_LAYOUT })}`);
+    // D22: an earlier install's Usage Bar, until an update has taken it out.
+    if (manifest.features[RETIRED]) this.log(`${RETIRED.padEnd(14)} ${t("installer.status.usageRetired", { command: `${installerCommand(this.source, this.platform)} update all` })}`);
     this.log(t("installer.status.backups", { list: (manifest.backups ?? []).length ? manifest.backups.join(", ") : t("installer.status.none") }));
     return manifest;
   }
@@ -1063,7 +1108,7 @@ export function parseArgs(argv) {
     else if (arg === "--no-app") options.app = false;
     else if (arg === "--no-keys") options.keys = false;
     else if (arg === "--home") options.home = argv[++i];
-    else if (arg === "--dock") options.dock = argv[++i];
+    else if (arg === "--dock") options.dock = argv[++i] ?? "";   // removed in D22: only to say so
     else if (arg === "--rebuild") options.rebuild = true;
     else if (arg === "--lang") options.lang = argv[++i];
     else if (arg.startsWith("--")) throw fail("installer.error.unknownOption", { option: arg });
@@ -1082,7 +1127,6 @@ export function featureNames(names, fallbackAll, installed = []) {
   }
   if (names.includes("all")) return all;
   for (const name of names) if (!FEATURES[name]) throw fail("installer.error.unknownFeature", { name, list: Object.keys(FEATURES).join(", ") });
-  // usage-bar first, so a grid installed in the same run finds it.
   return Object.keys(FEATURES).filter((name) => names.includes(name));
 }
 
@@ -1091,40 +1135,34 @@ export function main(argv, env = process.env) {
   const at = argv.indexOf("--lang");
   if (at >= 0) setInstallerLanguage(argv[at + 1]);
   const options = parseArgs(argv);
-  const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys });
+  const kit = new Toolkit({ home: resolveHome(options, env), app: options.app, force: options.force, keys: options.keys, env });
   switch (options.command) {
     case "install":
     case "update": {
-      if (options.names.includes(CLAUDE_LINK)) {
-        options.names = options.names.filter(name => name !== CLAUDE_LINK);
-        // The other features first, with every option and its value as given.
-        if (options.names.length) main(argv.filter((arg) => arg !== CLAUDE_LINK), env);
-        kit.linkClaude({ env });
-        break;
+      // D22: the Toolkit no longer has a Usage Bar or a Claude Code statusLine of its own.
+      if (options.names.includes(RETIRED) || options.names.includes(CLAUDE_LINK) || options.dock !== undefined) {
+        throw fail("installer.usage.gone", { command: `${installerCommand(kit.source, kit.platform)} update all` });
       }
-      const installed = Object.keys(kit.manifest().features).filter((name) => FEATURES[name]);
+      const known = Object.keys(kit.manifest().features);
+      const installed = known.filter((name) => FEATURES[name]);
       const bulk = !options.names.length || options.names.includes("all");
-      // `update all` updates what is installed: it never adds a new layout to an existing setup.
-      const requested = bulk && options.command === "update" && installed.length
+      // `update all` updates what is installed: it never adds a new layout to an existing setup (one
+      // with only an earlier Usage Bar included: that is taken out, nothing is added).
+      const names = bulk && options.command === "update" && known.length
         ? Object.keys(FEATURES).filter((name) => installed.includes(name)) : featureNames(options.names, true, installed);
-      const names = bulk && !kit.hasUsageSource() ? requested.filter(name => name !== "usage-bar") : requested;
-      if (bulk && names.includes("usage-bar")) {
-        kit.install(names.filter(name => name !== "usage-bar"), { rebuild: options.rebuild });
-        try { kit.install(["usage-bar"], { dock: options.dock ?? null }); }
-        catch (error) { throw fail("installer.install.usageFailed", { error: error.message }); }
-      } else kit.install(names, { dock: options.dock ?? null, rebuild: options.rebuild });
+      kit.install(names, { rebuild: options.rebuild });
       console.log(t("installer.install.success"));
-      if (names.includes("usage-bar") && kit.claudeLink(env).kind !== "toolkit" && kit.claudeLink(env).kind !== "missing") {
-        console.log(t("installer.install.claudeHint", { command: `${installerCommand(kit.source, kit.platform)} install ${CLAUDE_LINK}` }));
-      }
       break;
     }
     case "uninstall": {
+      // `usage-bar` and `claude-statusline` stay as names here only to take an earlier install's out.
+      const aliases = [RETIRED, CLAUDE_LINK];
       const all = options.names.includes("all");
-      // Removing the Usage Bar removes the collect.mjs the statusLine runs: take the link out first.
-      if (all || options.names.includes(CLAUDE_LINK) || options.names.includes("usage-bar")) kit.unlinkClaude({ env });
-      const names = options.names.filter(name => name !== CLAUDE_LINK);
-      if (names.length) kit.uninstall(featureNames(names, false, Object.keys(kit.manifest().features)));
+      const names = options.names.filter((name) => !aliases.includes(name));
+      const retire = all || names.length < options.names.length;
+      if (names.length) kit.uninstall(featureNames(names, false, Object.keys(kit.manifest().features)), { retire });
+      else if (retire) kit.retire();
+      else featureNames(names, false);   // names nothing: says what can be named
       break;
     }
     case "restore":
@@ -1133,12 +1171,9 @@ export function main(argv, env = process.env) {
     case "backup":
       kit.transaction(() => kit.backup());
       break;
-    case "status": {
+    case "status":
       kit.status();
-      const link = kit.claudeLink(env).kind;
-      console.log(`  ${t("installer.status.claude", { state: t(`installer.claude.${link}`) })}`);
       break;
-    }
     default:
       throw fail("installer.error.unknownCommand", { command: options.command });
   }

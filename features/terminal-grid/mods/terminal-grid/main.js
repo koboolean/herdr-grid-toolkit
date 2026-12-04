@@ -28,7 +28,7 @@ import {
 import { GIT_BUTTONS, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
-// One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
+// One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
 const i18n = createI18n({
   read: () => shared(LANGUAGE_KEY),
   write: (code) => setShared(LANGUAGE_KEY, code),

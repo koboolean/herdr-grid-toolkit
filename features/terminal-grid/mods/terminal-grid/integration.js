@@ -56,7 +56,7 @@ export function addRowMeter(tree) {
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
 
-/** The Koboolean Toolkit layout before the Grid, Usage Bar, Machine Login and herdr-git go in (D18):
+/** The Koboolean Toolkit layout before the Grid, Machine Login and herdr-git go in (D18):
  *  one design on every OS, the one macOS git-tools shows, made of Herdr's shipped Mods (workspace-chrome,
  *  spaces, agents, tabs, pane, files, changes, workspace-status) as Herdr 0.1.18's `main` placed them.
  *  Only the window's own controls differ by OS, and those Mods draw them (traffic lights on macOS, the
@@ -279,7 +279,7 @@ export const hasGitPanels = (tree) => Boolean(findNode(tree, GIT_BUTTONS));
 
 /** Adds `block` to the Toolkit's bottom row, making the row (above Herdr's `work-bottom` margin)
  *  when it isn't there. False when the layout has no place for it. Changes `tree`. */
-export function addToStatusRow(tree, block, { first = false } = {}) {
+function addToStatusRow(tree, block) {
   let row = findNode(tree, STATUS_ROW_ID);
   if (!row) {
     const home = statusHome(tree);
@@ -288,7 +288,7 @@ export function addToStatusRow(tree, block, { first = false } = {}) {
     const at = home.children.findIndex((child) => child.id === "work-bottom");
     home.children.splice(at < 0 ? home.children.length : at, 0, row);
   }
-  if (first) row.children.unshift(block); else row.children.push(block);
+  row.children.push(block);
   return true;
 }
 
