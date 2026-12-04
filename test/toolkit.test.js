@@ -6,7 +6,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit, claudeCommand, stableNode, parseArgs, dockUsage, undockUsage } from "../install.mjs";
+import { Toolkit, claudeCommand, installerCommand, stableNode, parseArgs, dockUsage, undockUsage } from "../install.mjs";
 import { spawnSync } from "node:child_process";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
@@ -233,7 +233,8 @@ function usageHarness() {
   harness.shown = (view) => { harness.texts = []; view.render(view.cx); return harness.texts; };
   harness.handlers = {};
   const button = id => {
-    const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; } : () => el });
+    const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; }
+      : (...args) => { if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]); return el; } });
     return el;
   };
   // A real click path: render the copy, then call the handler its button registered.
@@ -246,7 +247,7 @@ function usageHarness() {
     Button: { new: button }, theme: () => ({}), props: () => harness.props ?? {},
     shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
     openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
-    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node",
+    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node", INSTALLER: "cd '/repo' && ./install.sh",
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     exec: (command, args) => {
       harness.commands.push(command);
@@ -317,6 +318,25 @@ test("usage collection runs the recorded Node.js, falls back to PATH, and names 
   assert.ok(none.shown(c).includes("Node.js not found"), "the chip says what is wrong");
 });
 
+test("the details popup copies the whole command that gets a service out of its status", async () => {
+  const usage = usageHarness();
+  usage.plan = [() => Promise.resolve({ code: 0, stdout: '{"status":"link"}' })];
+  const bar = usage.copy();
+  await bar.tick();
+  await Promise.all(bar.tasks);
+  const popup = usage.copy({ role: "details" });
+  const command = "cd '/repo' && ./install.sh install claude-statusline";
+  assert.ok(usage.shown(popup).includes(command), "the command is shown whole, runnable from any folder");
+  const copied = [];
+  popup.cx.write_to_clipboard = text => copied.push(text);
+  usage.click(popup, "kb-usage-copy-claude");
+  assert.deepEqual(copied, [command]);
+  assert.ok(usage.shown(popup).includes("Copied"));
+  await popup.tick();                                 // the confirmation goes away by itself
+  assert.ok(!usage.shown(popup).includes("Copied"));
+  assert.ok(!usage.handlers["kb-usage-copy-gemini"], "no command where there is nothing to run");
+});
+
 test("the installer records this machine's Node.js in the installed Usage Bar and stays idempotent", (t) => {
   const { home, kit: toolkit, write } = fixture(t);
   write("fixture-source/features/koboolean-usage/mods/usage-bar/runtime.js", 'export const NODE = "node";\n');
@@ -324,6 +344,9 @@ test("the installer records this machine's Node.js in the installed Usage Bar an
   const runtime = path.join(home, "mods", "usage-bar", "runtime.js");
   const recorded = /export const NODE = (".*");/.exec(fs.readFileSync(runtime, "utf8"));
   assert.ok(recorded && path.isAbsolute(JSON.parse(recorded[1])), "an absolute path, not the repository default");
+  assert.ok(fs.readFileSync(runtime, "utf8").includes(`export const INSTALLER = ${JSON.stringify(installerCommand(toolkit.source, "darwin"))};`));
+  assert.equal(installerCommand("/Users/a b/it's", "darwin"), "cd '/Users/a b/it'\\''s' && ./install.sh");
+  assert.equal(installerCommand("C:\\Users\\a b\\kit", "win32"), "& 'C:\\Users\\a b\\kit\\install.ps1'");
   const before = fs.statSync(runtime).mtimeMs;
   toolkit.install(["usage-bar"]);
   assert.equal(fs.statSync(runtime).mtimeMs, before, "a repeat install does not rewrite it");

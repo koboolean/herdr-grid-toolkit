@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, openOverlay, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
-import { NODE } from "./runtime.js";
+import { INSTALLER, NODE } from "./runtime.js";
 
 // One Toolkit-wide language, the same shared key Terminal Grid reads.
 const i18n = createI18n({
@@ -32,6 +32,12 @@ const REASONS = { claude: ["link", "waiting", "unsupported"], gemini: ["unsuppor
 const FAILED = ["error", "timeout", "runtime"];
 const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`)
   : ["error", "runtime"].includes(status) ? tx(`usage.reason.${status}`) : null;
+// What to run in a terminal to get out of a status. The popup shows it whole, with a copy button.
+const FIXES = { "claude:link": "install claude-statusline", runtime: "update usage-bar", error: "update usage-bar" };
+const fix = (service, status) => {
+  const args = FIXES[`${service.id}:${status}`] ?? FIXES[status];
+  return args ? `${INSTALLER} ${args}` : null;
+};
 const detail = service => tx(`usage.detail.${service.id}`);
 const remainingMinutes = seconds => (seconds * 1000 - Date.now()) / 60_000;
 const remaining = seconds => fmt.duration(remainingMinutes(seconds));
@@ -179,6 +185,8 @@ export default class KobooleanUsage extends View {
         running: null, next: 0, failures: 0, status: "loading", success: readCache(service.id),
       });
     }
+    // Only the bar collects, and its notify redraws only the bar: an open popup follows by itself.
+    if (this.role === "details") cx.timer.every(1_000, cx => cx.notify());
     if (this.role !== "bar") return;
     cx.timer.after(100, cx => refresh(cx, this, false));
     cx.timer.every(15_000, cx => refresh(cx, this, false));
@@ -289,6 +297,24 @@ export default class KobooleanUsage extends View {
       }
       const note = reason(service, state?.status) ?? (!windows.length && detail(service));
       if (note) block.child(div().text_size(11).text_color(t.dim).child(note));
+      const command = fix(service, state?.status);
+      if (command) {
+        const copied = this.copied === command;
+        block.child(h_flex().items_center().gap(6)
+          .child(div().flex_1().min_w(0).px(6).py(3).rounded(4).bg(t.border).text_size(11).text_color(t.foreground).child(command))
+          .child(Button.new(`kb-usage-copy-${service.id}`).h(22).px(8).flex_none().flex().items_center().rounded(4).cursor_pointer()
+            .border(1).border_color(copied ? t.accent : t.border).text_size(11).text_color(copied ? t.accent : t.muted)
+            .hover(s => s.bg(t.hover).text_color(t.foreground))
+            .tooltip(tx("usage.copy.how")).accessibility_label(tx("usage.copy"))
+            .on_click((_e, cx) => {
+              cx.stop_propagation?.();
+              cx.write_to_clipboard(command);
+              this.copied = command;
+              cx.notify();
+              cx.timer.after(2_000, cx => { if (this.copied === command) { this.copied = null; cx.notify(); } });
+            })
+            .child(tx(copied ? "usage.copied" : "usage.copy"))));
+      }
       block.child(div().text_size(10.5).text_color(t.dim).child([
         state?.success ? tx(service.cacheOnly ? "usage.lastReceived" : "usage.lastUpdated", { time: fmt.dateTime(state.success.at) })
           : tx(service.cacheOnly ? "usage.nothingReceived" : "usage.noSuccess"),

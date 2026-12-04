@@ -40,7 +40,9 @@ const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 /** Mod files written per machine instead of copied: the repository's copy is only the default. */
 const GENERATED = {
   "usage-bar": {
-    "runtime.js": () => `// Written by the ${PROJECT} installer for this machine. Run the installer's update to refresh it.\nexport const NODE = ${JSON.stringify(stableNode())};\n`,
+    "runtime.js": (kit) => `// Written by the ${PROJECT} installer for this machine. Run the installer's update to refresh it.\n`
+      + `export const NODE = ${JSON.stringify(stableNode())};\n`
+      + `export const INSTALLER = ${JSON.stringify(installerCommand(kit.source, kit.platform))};\n`,
   },
 };
 
@@ -199,6 +201,13 @@ export function claudeSettingsFile(env = process.env) {
 export function claudeCommand(node, collect) {
   const slash = (p) => p.replace(/\\/g, "/");
   return `"${slash(node)}" "${slash(collect)}" ${CLAUDE_LINK}`;
+}
+
+/** The installer as a command that works from any folder, for the Usage Bar's copy buttons:
+ *  PowerShell on Windows, sh elsewhere. Single quotes, so nothing in the path is expanded. */
+export function installerCommand(source, platform = process.platform) {
+  if (platform === "win32") return `& '${path.win32.join(source, "install.ps1").replace(/'/g, "''")}'`;
+  return `cd '${source.replace(/'/g, "'\\''")}' && ./install.sh`;
 }
 
 /** `node` as the shell finds it (a stable link such as /opt/homebrew/bin/node), not the versioned
@@ -502,7 +511,7 @@ export class Toolkit {
       ...listFiles(shared).map((rel) => [`i18n/${rel}`, path.join(shared, rel)])];
     for (const [rel, file] of sources) {
       const generated = GENERATED[feature]?.[rel];
-      const data = generated ? Buffer.from(generated()) : fs.readFileSync(file);
+      const data = generated ? Buffer.from(generated(this)) : fs.readFileSync(file);
       files[rel] = hash(data);
       const target = path.join(to, rel);
       if (exists(target)) {
