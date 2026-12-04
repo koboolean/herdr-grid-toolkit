@@ -2138,15 +2138,48 @@ test("sheet layout: the Grid wraps main where it is and leaves the tab bar, wind
     const at = work.children.findIndex((c) => c.id === "toolkit-status");
     assert.equal(work.children[at + 1].id, "work-bottom");
     assert.deepEqual(work.children[at].children.map((c) => c.id), ["tg-bar"]);
-    // Grid mode: the tab bar (and its window buttons) stays; the toolbar heads the Grid.
+    // D9-2 (replaces D-U3): normal tabs and the Grid toolbar never show together. Herdr's tab bar block
+    // itself is kept as it is, in stack tg-tab-mode with the toolbar, which drags the window like it.
+    const stackOf = (t) => findNode(t, "tg-tab-mode");
+    assert.equal(stackOf(tree).active, "tabs", "normal mode: Herdr's tab bar");
+    assert.deepEqual(findNode(tree, "tabs"), findNode(before, "tabs"));
+    assert.equal(stackOf(tree).window_drag, undefined, "only the blocks inside drag (no double maximize)");
+    assert.deepEqual(stackOf(tree).size, findNode(before, "tabs").size);
     const grid = setIntegratedMode(tree, normalize(), true, 13);
-    assert.deepEqual(findNode(grid, "tabs"), findNode(before, "tabs"));
-    const toolbar = findNode(grid, "tg-grid").children[0].content.props;
-    assert.deepEqual([toolbar.role, toolbar.inline], ["controls", true]);
+    assert.equal(stackOf(grid).active, "tg-grid-toolbar", "Grid mode: the toolbar in the tab bar's place");
+    const toolbar = findNode(grid, "tg-grid-toolbar");
+    assert.deepEqual([toolbar.content.props.role, toolbar.window_drag], ["controls", true]);
+    assert.equal(findNode(grid, "tg-grid").type, "row", "no toolbar row inside the Grid");
     assert.equal(gridActive(grid), true);
+    const normal = setIntegratedMode(grid, normalize(), false);
+    assert.equal(stackOf(normal).active, "tabs", "leaving brings the tabs back");
     // And out again: the layout as it was.
-    assert.deepEqual(removeGrid(setIntegratedMode(grid, normalize(), false), "x"), before);
+    assert.deepEqual(removeGrid(normal, "x"), before);
   }
+});
+
+test("sheet layout: a Grid installed with the toolbar inside it moves it to the top row, font kept (D9-2)", () => {
+  // The shape 0.3.0 wrote for sheet layouts: the toolbar heading the Grid, the tab bar untouched.
+  const old = installGrid(WINDOWS("main.json"), "x");
+  const top = findNode(old, "tg-tab-mode");
+  findNode(old, "work").children[findNode(old, "work").children.indexOf(top)] = top.children[0];
+  const gridNode = findNode(old, "tg-grid");
+  gridNode.type = "column";
+  gridNode.children = [
+    { id: "tg-grid-toolbar", type: "block", size: { px: 40 }, content: { mod: "terminal-grid", props: { role: "controls", inline: true, normalFont: 12 } } },
+    { id: "tg-grid-body", type: "row", resizable: false, children: gridNode.children },
+  ];
+  findNode(old, "tg-git-terminal-mode").active = "tg-grid";
+  old.font_size = 15;
+  const now = applyIntegratedGrid(old, normalize(), 15);   // the bar's next sync, still in Grid mode
+  assert.equal(findNode(now, "tg-tab-mode").active, "tg-grid-toolbar");
+  assert.deepEqual(findNode(now, "tg-grid-toolbar").content.props, { normalFont: 12, role: "controls" }, "the font to go back to is kept");
+  assert.equal(findNode(now, "tg-grid").type, "row");
+  assert.equal(findNode(now, "tg-grid-body"), null);
+  const left = setIntegratedMode(now, normalize(), false);
+  assert.equal(left.font_size, 12, "leaving puts the earlier font back");
+  assert.equal(findNode(left, "tg-tab-mode").active, "tabs");
+  assert.deepEqual(removeGrid(left, "x"), { ...WINDOWS("main.json"), font_size: 12 });
 });
 
 test("sheet layout: Usage Bar and Grid share the bottom row, and each leaves without the other", async () => {

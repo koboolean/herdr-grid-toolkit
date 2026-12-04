@@ -15,24 +15,51 @@ const TAB_STACK = "tg-tab-mode";
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
 
+/** The tab bar block and the node holding it: herdr-git's `git-tabs` row (Herdr 0.1.18 `main`), or the
+ *  one `sheet-tabs` block (Herdr 0.1.20 `main`). Null when there is neither. */
+function tabBar(tree) {
+  const legacy = legacyTabs(tree);
+  if (legacy) return { holder: legacy, isTabs: (node) => node.id === "tabs" };
+  const hit = only(tree, (node) => node.id === TAB_STACK) ?? only(tree, (node) => node.content?.mod === "sheet-tabs");
+  return hit?.parent ? { holder: hit.parent, isTabs: (node) => node.content?.mod === "sheet-tabs" } : null;
+}
+
+/** Sheet layouts integrated before the Grid toolbar moved to the top row carried it inline, heading
+ *  the Grid: take it out (the Grid becomes a row again) and hand back its props. */
+function takeInlineToolbar(tree) {
+  const grid = findNode(tree, GRID_ID);
+  const toolbar = grid?.children?.find(child => child.id === TOOLBAR);
+  const body = grid?.children?.find(child => child.id === "tg-grid-body");
+  if (!toolbar || !body) return null;
+  grid.type = "row";
+  grid.children = body.children;
+  return toolbar.content?.props ?? {};
+}
+
+/** In Grid mode the tab bar gives its place to the Grid toolbar (stack `tg-tab-mode`), in both layout
+ *  shapes: normal tabs and the Grid toolbar never show together. The toolbar draws the window buttons
+ *  where the system doesn't (`window().buttons`) and drags the window like the tab bar. */
 function configureToolbar(tree, active) {
-  const tabs = findNode(tree, "git-tabs");
-  let stack = tabs?.children.find(child => child.id === TAB_STACK);
+  const inline = takeInlineToolbar(tree);
+  const bar = tabBar(tree);
+  if (!bar) return;
+  let stack = bar.holder.children.find(child => child.id === TAB_STACK);
   if (!stack) {
-    const index = tabs?.children.findIndex(child => child.id === "tabs") ?? -1;
+    const index = bar.holder.children.findIndex(bar.isTabs);
     if (index < 0) return;
-    const original = tabs.children[index];
+    const original = bar.holder.children[index];
+    const { inline: _inline, ...kept } = inline ?? {};
     stack = { id: TAB_STACK, type: "stack",
       ...(original.size && { size: original.size }), children: [
         original,
-        { id: TOOLBAR, type: "block", window_drag: true, content: { mod: MOD, props: { role: "controls" } } },
+        { id: TOOLBAR, type: "block", window_drag: true, content: { mod: MOD, props: { ...kept, role: "controls" } } },
       ] };
-    tabs.children[index] = stack;
+    bar.holder.children[index] = stack;
   }
   // Only the blocks inside drag the window. A window_drag stack around window_drag blocks made a
   // title-bar double-click maximize twice (once per node), so the window snapped back.
   delete stack.window_drag;
-  stack.active = active ? TOOLBAR : "tabs";
+  stack.active = active ? TOOLBAR : stack.children.find(child => child.id !== TOOLBAR)?.id;
 }
 
 /** Migrate layouts written before the fix above: no window_drag on the tab stack. */
@@ -56,18 +83,9 @@ function configureGrid(tree) {
     { id: METER, type: "block", size: { px: 1 }, content: { mod: MOD, props: { role: "measure", axis: "height" } } },
   ];
   grid.resizable = false;
-  if (legacyTabs(tree)) {
-    grid.type = "row";
-    grid.children = measured;
-    return;
-  }
-  // Sheet layouts keep Herdr's tab bar (and the window buttons in it): the toolbar heads the Grid
-  // itself, so it shows only in Grid mode.
-  grid.type = "column";
-  grid.children = [
-    { id: TOOLBAR, type: "block", size: { px: 40 }, content: { mod: MOD, props: { role: "controls", inline: true } } },
-    { id: "tg-grid-body", type: "row", resizable: false, children: measured },
-  ];
+  // The Grid toolbar is in the top row (configureToolbar), in every layout shape.
+  grid.type = "row";
+  grid.children = measured;
 }
 
 /** herdr-git's `git-tabs` row holding Herdr's `tabs` block (layouts built from Herdr 0.1.18's
@@ -155,13 +173,10 @@ export function installGrid(tree, layout = GIT_LAYOUT) {
     children: [original, { id: GRID_ID, type: "column", gap: 0, children: gridChildren() }],
   };
   const bar = { id: BAR_ID, type: "block", size: { px: 60 }, content: { mod: MOD, props: { role: "bar", integrated: true } } };
-  if (tabs) {
-    tabs.children.push(bar);
-    configureToolbar(next, false);
-  } else {
-    addToStatusRow(next, bar);
-  }
+  if (tabs) tabs.children.push(bar);
+  else addToStatusRow(next, bar);
   configureGrid(next);
+  configureToolbar(next, false);
   return next;
 }
 
@@ -174,14 +189,15 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
   if (!original || !bar) {
     throw integrationError("gitToolsChanged", `${layout}: the integrated area was changed. Compare the backup with the current layout.`, { layout });
   }
-  stack.parent.children[stack.parent.children.indexOf(stack.node)] = original;
   restoreFont(next, findNode(next, TOOLBAR)?.content.props.normalFont);
-  if (tabs) {
-    tabs.children = tabs.children.filter(child => child.id !== BAR_ID)
-      .map(child => child.id === TAB_STACK ? child.children.find(node => node.id === "tabs") : child);
-  } else {
-    removeFromStatusRow(next, BAR_ID);
+  stack.parent.children[stack.parent.children.indexOf(stack.node)] = original;
+  // The tab bar out of its stack again, in either layout shape.
+  const tabStack = only(next, (node) => node.id === TAB_STACK);
+  if (tabStack) {
+    tabStack.parent.children[tabStack.parent.children.indexOf(tabStack.node)] = tabStack.node.children.find(node => node.id !== TOOLBAR);
   }
+  if (tabs) tabs.children = tabs.children.filter(child => child.id !== BAR_ID);
+  else removeFromStatusRow(next, BAR_ID);
   return next;
 }
 
