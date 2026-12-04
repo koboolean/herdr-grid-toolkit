@@ -494,6 +494,7 @@ export default class TerminalGrid extends View {
     openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
   }
 
+
   /** D19: the top row's width (window px) decides what the Toolkit's blocks there show (`topRoom`), so
    *  Herdr's tab bar or the Grid toolbar keeps the window buttons whole. Acts only when that changes:
    *  the mode buttons' block resized (0 px or its width), the Git buttons told through shared state. */
@@ -586,15 +587,20 @@ export default class TerminalGrid extends View {
    *  D9-1: picking the agent already shown keeps the space and tab but moves the keyboard from a Grid
    *  cell to that agent's pane, so that leaves too, while the cell's terminal is still there (one that
    *  closed isn't a pick). Re-picking the space already shown moves nothing at all: no signal.
-   *  A moment without focus (focused() null) is skipped, never compared (D16). */
+   *  A moment without focus (focused() null) is skipped, never compared (D16).
+   *  D23: only a change seen while the Grid shows counts. The bar renders when Herdr redraws it, so the
+   *  selection it last saw may be from before the Grid was entered (another space picked meanwhile with
+   *  no frame between: a locked screen, a hidden window, a command): the first look in Grid mode only
+   *  takes the selection as it is. */
   followSelection(cx) {
     const now = focused();
     if (!now) return;
     const selection = `${now.space}\n${now.tab}`;
-    const before = this.selection, cell = this.cellFocus;
+    const before = this.selection, cell = this.cellFocus, seenOnGrid = this.selectionOnGrid;
     this.selection = selection;
+    this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid() || before === undefined || !now.pane) return;
+    if (!onGrid() || before === undefined || !seenOnGrid || !now.pane) return;
     if (before === selection && !(cell && shells().some((shell) => shell.address === cell))) return;
     cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
   }
