@@ -85,5 +85,15 @@
   - 일반·Grid 모드: 오른쪽에 Files, Changes, 브랜치 선택기, Git, 터미널, Grid. 모든 셀 초기화 지우개 표시. Grid 버튼과 Cmd+Option+G 진입·종료, 저장된 Grid 즉시 복귀. 방향키 셀 이동, 좁은 창, 창 드래그, Machine Login 행, 외부 Usage Bar.
   - Grid Toolkit 표시 중이고 이전 레이아웃이 복사 후 그대로인 상태에서 `update all`이 `koboolean-toolkit.json`과 그 섹션의 Toolkit 단축키 7개(모두 `layout:grid-toolkit`에도 있음)를 제거하고 매니페스트 기록을 지웠으며, Herdr의 `layouts/.state/`는 건드리지 않았습니다. 두 번째 실행부터는 레이아웃, 단축키, 매니페스트, 백업 수, Grid 상태, 언어, 외부 Mod 모두 변경이 없었습니다.
   - 2×3 Grid(셀 4개, 비율, 글자 크기 9), 터미널과 Agent 9개, Machine(`needs_login`, 건드리지 않음), 설정과 Claude Code 설정이 유지됐습니다. 여기서 확인하지 않음: Windows와 M1(각자 진행).
+- Windows 11 (26300), Herdr 0.1.20, hc 0.1.23, Node.js 26, PowerShell 5.1, Git 2.45, Herdr Grid Toolkit 리브랜딩(`19019e6`, 버전 0.1.0 유지), 사용 중인 환경(로컬 저장소 폴더는 `herdr-koboolean-toolkit` 그대로, `origin`은 `herdr-grid-toolkit`, 로컬·원격 `v0.1.0` 태그 없음):
+  - `npm test` 91건 중 90건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트).
+  - 실제 설정 폴더의 복사본에서 25개 항목 확인: 폴더 통째 이동(백업 29개 내용 그대로), 매니페스트 참조 갱신(절대 경로·`\` 없음), 제목만 바꾼 `grid-toolkit` 복사, 표시 중인 이전 레이아웃과 단축키 유지, 직접 수정한 이전 레이아웃 유지, 데이터 폴더 두 개나 사용자의 `grid-toolkit.json`이 있으면 병합·덮어쓰기 없이 중단, 데이터 폴더만 옮겨지고 레이아웃은 거부된 경우(이전 레이아웃은 계속 사용 가능, 재실행 시 완료), 이동 전 백업으로 이름 지정 복원, 이동 후 `uninstall`, 반복 실행.
+  - 이전 폴더의 파일을 공유 없이 연 상태: 이동이 중단되고(`EBUSY`, Node 원문) 아무것도 바뀌지 않으며, 파일이 풀린 뒤 재실행하면 완료됩니다.
+  - 실제 환경: `update all`이 `herdr-koboolean-toolkit/`을 옮겼고(백업 29개, 내용 비교), `koboolean-toolkit`을 제목만 바꿔 `grid-toolkit`으로 복사하고(노드와 값 동일) 단축키 9개도 복사했습니다. 다른 단축키 섹션, `git-tools`, `main`, 설정, 창, Claude Code 설정은 그대로입니다. 언어는 `grid-toolkit.language`(`ko`)로 옮겨졌고 이전 키는 유지됐습니다.
+  - 이어서 `herdr-app do layout.switch`로 Grid Toolkit을 표시했습니다(설치기는 전환하지 않음). 그 상태에서 `update all`이 `koboolean-toolkit.json`과 그 안의 Toolkit 단축키를 제거했고, Herdr의 `layouts/.state/`와 설정의 레이아웃별 항목은 건드리지 않았습니다. 두 번째 실행부터는 변경도 백업도 없었습니다(첫 반복 실행은 이전처럼 매니페스트의 백업 목록만 갱신).
+  - 실제 입력: 저장소 Space에서 상단 행 `Changes · main · Git · >_ · ⊞`, `tools`(저장소 아님)에서는 빈 공간 없이 `Changes · Git`. Grid 버튼과 `Ctrl+Shift+G`로 저장된 Grid 즉시 복귀, `Alt+→`·`Alt+H` 셀 이동. 브랜치 팝업, 크기 선택 창, 사이드바 접기·펼치기는 Grid를 유지했고 다른 Space 선택은 종료했습니다. 지우개 표시. 1600~800 px에서 Toolkit이 먼저 자리를 내주고 두 모드 모두 최소화·최대화·닫기가 온전했습니다. 창 끌기, 탭 바의 최대화·복원, 창 위치 정확히 원복.
+  - 2×3 Grid(셀 3개), 터미널 3개, Machine 연결, herdr-git이 유지됐습니다.
+  - 이 환경의 `Ctrl+Shift+L`은 목록이 아니라 다음 레이아웃으로 바로 전환합니다(`terminals`가 표시되어 즉시 되돌림). 그래서 Grid Toolkit 이름은 레이아웃 파일에서만 확인했습니다.
+  - 미검증: 로그인이 필요한 Machine의 Machine Login, 실제 Grid의 모든 셀 초기화(복사본과 이전 실행에서 확인), Light 테마.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
