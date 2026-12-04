@@ -60,8 +60,7 @@ const USAGE_CACHES = [".claude-quota.json", ".claude-account.json"];
 const CACHE_LOCK = ".claude-quota.json.lock";
 /** The collector took a lock this old as abandoned; a younger one may be in use. */
 const LOCK_STALE = 5_000;
-/** How long after the migration a collector that was already running may still write its cache. Later
- *  files of those names in mods/usage-bar may be another Usage Mod's own (same folder, same names). */
+/** How long after the migration the marker for a collector that was already running stays. */
 const LATE_WRITES = 10 * 60_000;
 /** The Toolkit layout's design (D18: the macOS git-tools look on every OS, `toolkitBase()`). */
 const DESIGN = 18;
@@ -924,15 +923,26 @@ export class Toolkit {
     }
   }
 
-  /** After the migration: the caches written from it (`usageRetired`, a time) until LATE_WRITES later, by
-   *  a collector that was already running. Files of those names written after that are left: the names
-   *  alone don't make them the Toolkit's (another Usage Mod may use the folder and the names). Once that
-   *  time is over and swept, the marker goes. A marker without a time (`true`, from before) has nothing
-   *  to go by, so it just goes. */
+  /** After the migration (`usageRetired`: when it ran): caches a collector that was already running wrote
+   *  since. Neither a file's name nor its time makes it the Toolkit's, so they are taken out only while
+   *  mods/usage-bar holds nothing but such files (no Mod there that could own them). With another Mod's
+   *  files there, everything stays: its caches may have the same names, and its data comes first. The
+   *  marker goes then, or once LATE_WRITES is over; a marker without a time (`true`) just goes. */
   sweepLate(manifest) {
     const at = manifest.usageRetired;
     if (typeof at !== "number") { delete manifest.usageRetired; return; }
-    if (this.sweepCaches({ from: at, to: at + LATE_WRITES }) && Date.now() > at + LATE_WRITES) delete manifest.usageRetired;
+    if (this.otherModFiles()) { delete manifest.usageRetired; return; }
+    if (this.sweepCaches({ from: at }) && Date.now() > at + LATE_WRITES) delete manifest.usageRetired;
+  }
+
+  /** True when mods/usage-bar holds a file that is neither a collector cache (or its lock or temporary)
+   *  nor one Herdr writes itself: another Mod is there. */
+  otherModFiles() {
+    const dir = path.join(this.home, "mods", RETIRED);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { return false; }
+    const caches = new Set([...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()]);
+    return names.some((name) => !caches.has(name) && !APP_WRITTEN.has(name));
   }
 
   /** Removes the caches the Toolkit's collector writes in mods/usage-bar (and a lock it left); with

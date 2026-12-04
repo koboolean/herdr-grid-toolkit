@@ -2491,50 +2491,87 @@ test("D22 (U1): an earlier Usage Mod's files the Toolkit replaced come back; its
   assert.match(said, /protocol\.mjs was changed since the Toolkit wrote it/);
   assert.match(said, /doesn't pass herdr-app check[\s\S]*error: something/);
   assert.doesNotMatch(said, /still have a usage-bar block/, "a Mod is there for it again");
-  // A collector already running during that update finishes after it (reproduced with the old
-  // collect.mjs): its cache comes back into the folder the earlier Mod keeps. The next run takes it out.
+  // A collector already running during that update can still write its cache after it (reproduced with
+  // the old collect.mjs), here into the folder the earlier Mod keeps. Nothing tells that file from the
+  // earlier Mod's own cache of the same name, so it stays (the other Mod's data comes first), and the
+  // marker goes: later runs never look at that folder again.
   assert.equal(typeof kit.manifest().usageRetired, "number", "when the migration ran");
   fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), '{"windows":[]}');
-  lines.length = 0;
-  kit.backedUp = null;
-  kit.install([]);
-  assert.equal(exists("mods/usage-bar/.claude-quota.json"), false, "a cache written after the migration goes on the next run");
-  assert.match(lines.join("\n"), /removed 1 usage cache file/);
-  for (const [rel, data] of Object.entries(earlier)) assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar", rel), "utf8"), data, `${rel} untouched`);
-  const state = homeState(home), backups = herdrBackups(home).length;
-  kit.backedUp = null;
-  kit.install([]);
-  assert.deepEqual(homeState(home), state, "then nothing to do");
-  assert.equal(herdrBackups(home).length, backups);
-  // One written while a collector holds its lock stays for a later run.
-  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), "{}");
-  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json.lock"), "");
-  kit.backedUp = null;
-  kit.install([]);
-  assert.equal(exists("mods/usage-bar/.claude-quota.json"), true);
-  // Once a running collector's time is over, files of those names are no longer taken for the Toolkit's:
-  // an external Usage Mod in that folder may write the same names (reproduced on Windows: before this,
-  // every update deleted such a cache and called it the Toolkit collector's). The marker then goes.
-  fs.rmSync(path.join(home, "mods/usage-bar/.claude-quota.json.lock"));
-  const manifestFile = path.join(home, "herdr-koboolean-toolkit/manifest.json");
-  const aged = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-  aged.usageRetired -= 11 * 60_000;
-  fs.writeFileSync(manifestFile, JSON.stringify(aged));
-  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), '{"external":true}');
   for (let run = 0; run < 2; run++) {
     kit.backedUp = null;
     kit.install([]);
-    assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), "utf8"), '{"external":true}', "another Mod's cache stays");
+    assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), "utf8"), '{"windows":[]}', "kept: the folder is another Mod's");
   }
-  assert.equal(kit.manifest().usageRetired, undefined, "and the marker is gone");
-  // A marker from before it carried a time (true): nothing to go by, nothing taken out.
-  const old = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-  old.usageRetired = true;
-  fs.writeFileSync(manifestFile, JSON.stringify(old));
-  kit.backedUp = null;
-  kit.install([]);
-  assert.equal(exists("mods/usage-bar/.claude-quota.json"), true);
   assert.equal(kit.manifest().usageRetired, undefined);
+  for (const [rel, data] of Object.entries(earlier)) assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar", rel), "utf8"), data, `${rel} untouched`);
+});
+
+test("D22: caches written after the migration go only from a folder no other Mod holds; time and names alone never decide", (t) => {
+  // A migrated home: the Toolkit's Usage Bar gone with its folder, the marker set.
+  const setup = (minutesAgo) => {
+    const { kit, home } = fixture(t);
+    kit.app = false;
+    fs.mkdirSync(path.join(home, "herdr-koboolean-toolkit"), { recursive: true });
+    fs.writeFileSync(path.join(home, "herdr-koboolean-toolkit/manifest.json"),
+      JSON.stringify({ version: "0.3.0", features: {}, backups: [], usageRetired: minutesAgo === true ? true : Date.now() - minutesAgo * 60_000 }));
+    const dir = path.join(home, "mods/usage-bar");
+    fs.mkdirSync(dir, { recursive: true });
+    const run = () => { kit.backedUp = null; kit.install([]); };
+    const marker = () => JSON.parse(fs.readFileSync(path.join(home, "herdr-koboolean-toolkit/manifest.json"), "utf8")).usageRetired;
+    const backups = () => (fs.existsSync(path.join(home, "herdr-koboolean-toolkit/backups")) ? fs.readdirSync(path.join(home, "herdr-koboolean-toolkit/backups")).length : 0);
+    return { kit, home, dir, run, marker, backups };
+  };
+  const externalMod = (dir) => {
+    fs.writeFileSync(path.join(dir, "mod.json"), '{"name":"Usage Bar"}');
+    fs.writeFileSync(path.join(dir, "main.js"), "// another Usage Mod");
+  };
+  // S1: the old collector, already running, writes its cache back where nothing else is: it goes.
+  const s1 = setup(1);
+  fs.writeFileSync(path.join(s1.dir, ".claude-quota.json"), '{"windows":[]}');
+  s1.run();
+  assert.equal(fs.existsSync(path.join(s1.dir, ".claude-quota.json")), false);
+  assert.equal(typeof s1.marker(), "number", "kept while such a collector may still write");
+  // S2: another Usage Mod put in the folder within those minutes, writing the same names: everything stays.
+  const s2 = setup(1);
+  externalMod(s2.dir);
+  fs.writeFileSync(path.join(s2.dir, ".claude-quota.json"), '{"external":1}');
+  fs.writeFileSync(path.join(s2.dir, ".claude-account.json"), '{"external":1}');
+  s2.run();
+  assert.equal(fs.readFileSync(path.join(s2.dir, ".claude-quota.json"), "utf8"), '{"external":1}');
+  assert.equal(fs.readFileSync(path.join(s2.dir, ".claude-account.json"), "utf8"), '{"external":1}');
+  assert.equal(s2.marker(), undefined, "the folder is another Mod's: the marker goes");
+  // S3: the same, later on: stays.
+  const s3 = setup(30);
+  externalMod(s3.dir);
+  fs.writeFileSync(path.join(s3.dir, ".claude-quota.json"), '{"external":3}');
+  s3.run();
+  assert.equal(fs.readFileSync(path.join(s3.dir, ".claude-quota.json"), "utf8"), '{"external":3}');
+  assert.equal(s3.marker(), undefined);
+  // Without another Mod, once the time is over the marker goes too (what was there is swept first).
+  const late = setup(30);
+  late.run();
+  assert.equal(late.marker(), undefined);
+  // S4: a marker from before it carried a time: nothing taken out, the marker goes.
+  const s4 = setup(true);
+  fs.writeFileSync(path.join(s4.dir, ".claude-quota.json"), '{"unknown":4}');
+  s4.run();
+  assert.equal(fs.readFileSync(path.join(s4.dir, ".claude-quota.json"), "utf8"), '{"unknown":4}');
+  assert.equal(s4.marker(), undefined);
+  // S5: repeats change nothing and back up nothing; the other Mod's files stay as they were.
+  for (const x of [s2, s3, s4]) {
+    const files = fs.readdirSync(x.dir).map((name) => [name, fs.readFileSync(path.join(x.dir, name), "utf8")]);
+    const count = x.backups();
+    x.run();
+    x.run();
+    assert.deepEqual(fs.readdirSync(x.dir).map((name) => [name, fs.readFileSync(path.join(x.dir, name), "utf8")]), files);
+    assert.equal(x.backups(), count);
+  }
+  // A collector holding its lock: nothing goes yet, even where nothing else is.
+  const locked = setup(1);
+  fs.writeFileSync(path.join(locked.dir, ".claude-quota.json"), "{}");
+  fs.writeFileSync(path.join(locked.dir, ".claude-quota.json.lock"), "");
+  locked.run();
+  assert.equal(fs.existsSync(path.join(locked.dir, ".claude-quota.json")), true);
 });
 
 test("D22: Claude Code's statusLine: the Toolkit's alone goes, one it ran alongside comes back, anything else stays", (t) => {
