@@ -2947,6 +2947,7 @@ test("Rebrand: an earlier layout changed since it was copied stays; a grid-toolk
   // A failure after the copy: the copy, the keys and the manifest go back.
   const third = standalone(t);
   assert.equal(third.run("install", "all").status, 0);
+  assert.equal(third.run("update", "all").status, 0);       // so the manifest lists its backups
   preRebrand(third);
   kit = toolkitOf(third, "koboolean-toolkit");
   kit.integrateGrid = () => { throw new Error("later step failed"); };
@@ -2955,6 +2956,18 @@ test("Rebrand: an earlier layout changed since it was copied stays; a grid-toolk
   assert.equal(third.has("layouts/grid-toolkit.json"), false);
   assert.deepEqual(third.read("keys.json"), was.keys);
   assert.deepEqual(third.snapshot(), was.layouts);
+  // What stays is a whole, usable state: the folder moved with its manifest's references already
+  // rewritten (that step finished before the run failed), the earlier layout and its keys untouched.
+  assert.ok(third.has("herdr-grid-toolkit/manifest.json") && !third.has("herdr-koboolean-toolkit"));
+  assert.ok(third.manifest().backups.length > 0 && third.manifest().backups.every((rel) => !rel.startsWith("herdr-koboolean-toolkit/")));
+  assert.equal(third.manifest().features["toolkit-layout"].earlier, undefined, "no half-recorded move");
+  assert.match(third.run("status").stdout, /installed as koboolean-toolkit \(the earlier name\)/);
+  // Run again: the move picks up from there.
+  kit = toolkitOf(third, "koboolean-toolkit");
+  kit.install(["terminal-grid", "toolkit-layout", "machine-login"]);
+  assert.equal(third.read("layouts/grid-toolkit.json").title, "Grid Toolkit");
+  assert.deepEqual(third.read("keys.json")["layout:grid-toolkit"], was.keys["layout:koboolean-toolkit"]);
+  assert.ok(third.manifest().features["toolkit-layout"].earlier);
 });
 
 test("Rebrand: the language moves to grid-toolkit.language once; a language set there wins; every copy agrees meanwhile", () => {
