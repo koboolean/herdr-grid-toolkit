@@ -125,7 +125,7 @@ function gridHarness(initial) {
     notify: notice => harness.notices.push(notice), run: () => {},
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }],
     panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }],
-    focused: () => null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos" }),
+    focused: () => harness.focus ?? null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos" }),
     exec: (_command, args) => {
       harness.writes.push(args);
       const next = harness.plan.shift();
@@ -2265,4 +2265,24 @@ test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) 
   assert.throws(() => kit.uninstall(["toolkit-layout"]), /shown now/);
   assert.deepEqual(read("layouts/koboolean-toolkit.json"), tree);
   assert.throws(() => kit.uninstall(["terminal-grid"]), /toolkit-layout/);
+});
+
+// ---- D9: picking a target outside the Grid leaves it ------------------------------------------------
+
+test("Grid: a space, tab or agent picked elsewhere leaves the Grid; cells, re-picks and other changes don't", async () => {
+  const grid = gridHarness();
+  grid.tree = setIntegratedMode(installGrid(original), normalize(), true, 13);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  await show({ space: "s1", tab: "t1", pane: "p1", terminal: "a1" });
+  assert.equal(grid.active(), true);
+  await show({ space: "s1", tab: "t1", pane: "p1", terminal: "a1" });                // re-render, same selection
+  await show({ space: "s9", tab: "t9", pane: null, terminal: "cell-terminal" });     // a Grid cell took focus
+  assert.equal(grid.active(), true, "cells and unchanged selections keep the Grid");
+  await show({ space: "s2", tab: "t2", pane: "p2", terminal: "a2" });                // picked in the sidebar or tab bar
+  assert.equal(grid.active(), false, "the picked tab shows");
+  assert.ok(findNode(grid.tree, "tg-grid-content"), "the Grid stays in the layout for next time");
+  await show({ space: "s3", tab: "t3", pane: "p3", terminal: "a3" });                // normal mode: nothing to do
+  assert.equal(grid.active(), false);
 });

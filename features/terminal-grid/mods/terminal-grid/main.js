@@ -537,9 +537,23 @@ export default class TerminalGrid extends View {
     return buttons;
   }
 
+  /** D9: a space, tab or agent picked outside the Grid (sidebar, tab bar) leaves the Grid, so what was
+   *  picked shows. Herdr gives Mods no click event for those, so the signal is the selected space or
+   *  tab changing to a tab's pane. A Grid cell taking focus (no pane: a terminal block) is not one,
+   *  nor is anything else in the window: sizes, folds, menus, statuses. Re-picking what is already
+   *  selected changes nothing, so it can't be seen. */
+  followSelection(cx) {
+    const now = focused();
+    const selection = now ? `${now.space}\n${now.tab}` : null;
+    const before = this.selection;
+    this.selection = selection;
+    if (!onGrid() || before === undefined || before === selection || !now?.pane) return;
+    cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
+  }
+
   bar(cx) {
     const t = theme();
-    if (this.role === "bar") this.queueSync(cx);
+    if (this.role === "bar") { this.queueSync(cx); this.followSelection(cx); }
     if (props()?.integrated) {
       const grid = onGrid();
       return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)
