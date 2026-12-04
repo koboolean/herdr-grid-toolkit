@@ -222,9 +222,15 @@ test("applyIntegratedGrid returns null instead of throwing when the grid node is
 
 function usageHarness() {
   const clock = { now: 2_000_000 };
-  const harness = { calls: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [] };
+  const harness = { calls: [], commands: [], missing: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [] };
   const store = new Map();
-  const element = new Proxy({}, { get: () => () => element });
+  harness.texts = [];
+  const element = new Proxy({}, { get: (_t, name) => (...args) => {
+    if (name === "child" && typeof args[0] === "string") harness.texts.push(args[0]);
+    return element;
+  } });
+  // What a render of this copy shows as plain text.
+  harness.shown = (view) => { harness.texts = []; view.render(view.cx); return harness.texts; };
   harness.handlers = {};
   const button = id => {
     const el = new Proxy({}, { get: (_t, name) => name === "on_click" ? fn => { harness.handlers[id] = fn; return el; } : () => el });
@@ -240,9 +246,11 @@ function usageHarness() {
     Button: { new: button }, theme: () => ({}), props: () => harness.props ?? {},
     shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
     openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
-    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }),
+    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node",
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
-    exec: (_command, args) => {
+    exec: (command, args) => {
+      harness.commands.push(command);
+      if (harness.missing.includes(command)) return Promise.reject(new Error("No such file or directory"));
       harness.calls.push(args[1]);
       if (harness.hang > 0) { harness.hang--; return stranded(); }
       const step = harness.plan.shift();
@@ -283,6 +291,42 @@ test("a usage collection stranded by a closed copy does not stop that service fo
   assert.equal(usage.calls.length, 6, "copy B collects again after A was closed");
   await b.tick();                                     // finished runs wait for their interval
   assert.equal(usage.calls.length, 6, "no duplicate collector while results are fresh");
+});
+
+test("usage collection runs the recorded Node.js, falls back to PATH, and names a missing Node.js", async () => {
+  const usage = usageHarness();
+  const a = usage.copy();
+  await a.tick();
+  await Promise.all(a.tasks);
+  assert.deepEqual([...new Set(usage.commands)], ["/recorded/node"], "the installer's absolute path, not a bare node");
+
+  const moved = usageHarness();                       // the recorded version was removed
+  moved.missing = ["/recorded/node"];
+  const b = moved.copy();
+  await b.tick();
+  await Promise.all(b.tasks);
+  assert.equal(moved.calls.length, 3, "every service still collected through PATH");
+  assert.ok(!moved.shown(b).includes("Node.js not found"));
+
+  const none = usageHarness();                        // Herdr from the Dock, Node.js only in a shell profile
+  none.missing = ["/recorded/node", "node"];
+  const c = none.copy();
+  await c.tick();
+  await Promise.all(c.tasks);
+  assert.equal(none.calls.length, 0);
+  assert.ok(none.shown(c).includes("Node.js not found"), "the chip says what is wrong");
+});
+
+test("the installer records this machine's Node.js in the installed Usage Bar and stays idempotent", (t) => {
+  const { home, kit: toolkit, write } = fixture(t);
+  write("fixture-source/features/koboolean-usage/mods/usage-bar/runtime.js", 'export const NODE = "node";\n');
+  toolkit.install(["usage-bar"]);
+  const runtime = path.join(home, "mods", "usage-bar", "runtime.js");
+  const recorded = /export const NODE = (".*");/.exec(fs.readFileSync(runtime, "utf8"));
+  assert.ok(recorded && path.isAbsolute(JSON.parse(recorded[1])), "an absolute path, not the repository default");
+  const before = fs.statSync(runtime).mtimeMs;
+  toolkit.install(["usage-bar"]);
+  assert.equal(fs.statSync(runtime).mtimeMs, before, "a repeat install does not rewrite it");
 });
 
 test("a usage collection that never settles expires instead of blocking refresh", async () => {

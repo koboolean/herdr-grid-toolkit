@@ -37,6 +37,13 @@ const dockedLayouts = (manifest) => (manifest.features["usage-bar"]?.docked ?? [
 // Written into mod folders by the app itself: never ours to copy or delete.
 const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 
+/** Mod files written per machine instead of copied: the repository's copy is only the default. */
+const GENERATED = {
+  "usage-bar": {
+    "runtime.js": () => `// Written by the ${PROJECT} installer for this machine. Run the installer's update to refresh it.\nexport const NODE = ${JSON.stringify(stableNode())};\n`,
+  },
+};
+
 export const FEATURES = {
   "usage-bar": { mod: "usage-bar", source: "koboolean-usage" },
   "terminal-grid": { mod: "terminal-grid" },
@@ -494,7 +501,8 @@ export class Toolkit {
     const sources = [...listFiles(from).map((rel) => [rel, path.join(from, rel)]),
       ...listFiles(shared).map((rel) => [`i18n/${rel}`, path.join(shared, rel)])];
     for (const [rel, file] of sources) {
-      const data = fs.readFileSync(file);
+      const generated = GENERATED[feature]?.[rel];
+      const data = generated ? Buffer.from(generated()) : fs.readFileSync(file);
       files[rel] = hash(data);
       const target = path.join(to, rel);
       if (exists(target)) {

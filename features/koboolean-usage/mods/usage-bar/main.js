@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, openOverlay, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
+import { NODE } from "./runtime.js";
 
 // One Toolkit-wide language, the same shared key Terminal Grid reads.
 const i18n = createI18n({
@@ -23,11 +24,14 @@ const states = new Map();
 const STATUS_KEYS = {
   loading: "usage.status.loading", missing: "usage.status.missing", auth: "usage.status.auth",
   unsupported: "usage.status.unsupported", link: "usage.status.link", waiting: "usage.status.waiting",
-  timeout: "usage.status.timeout", error: "usage.status.error", "no-data": "usage.status.noData", ok: "usage.status.ok",
+  timeout: "usage.status.timeout", error: "usage.status.error", runtime: "usage.status.runtime", "no-data": "usage.status.noData", ok: "usage.status.ok",
 };
 const statusText = status => tx(STATUS_KEYS[status] ?? "usage.status.loading");
 const REASONS = { claude: ["link", "waiting", "unsupported"], gemini: ["unsupported"] };
-const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`) : null;
+// Failures explain themselves the same way for every service.
+const FAILED = ["error", "timeout", "runtime"];
+const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`)
+  : ["error", "runtime"].includes(status) ? tx(`usage.reason.${status}`) : null;
 const detail = service => tx(`usage.detail.${service.id}`);
 const remainingMinutes = seconds => (seconds * 1000 - Date.now()) / 60_000;
 const remaining = seconds => fmt.duration(remainingMinutes(seconds));
@@ -61,6 +65,19 @@ const MANUAL_GAP = 3_000;
 const DETAILS = { width: 360, height: 470 };
 const busy = state => Boolean(state.running) && Date.now() - state.running.at < RUN_STALE;
 
+/** Runs collect.mjs with the Node.js the installer recorded, then with whatever PATH has (the
+ *  recorded one can be gone after a version manager upgrade). A rejection means the program did
+ *  not start or exec timed out: the first is `runtime`, so the bar can say Node.js is the problem. */
+async function runCollector(id) {
+  const args = [`${appHome()}/mods/usage-bar/collect.mjs`, id];
+  const timedOut = error => /timed? ?out/i.test(String(error?.message ?? error));
+  for (const node of NODE === "node" ? ["node"] : [NODE, "node"]) {
+    try { return await exec(node, args, { timeout: EXEC_TIMEOUT }); }
+    catch (error) { if (timedOut(error)) return { failed: "timeout" }; }
+  }
+  return { failed: "runtime" };
+}
+
 async function collect(service, state, cx, owner, manual = false) {
   if (busy(state)) return;
   if (manual ? Date.now() - (state.attempted ?? 0) < MANUAL_GAP : Date.now() < state.next) return;
@@ -69,8 +86,9 @@ async function collect(service, state, cx, owner, manual = false) {
   state.attempted = run.at;
   cx.notify();
   try {
-    const command = await exec("node", [`${appHome()}/mods/usage-bar/collect.mjs`, service.id], { timeout: EXEC_TIMEOUT });
+    const command = await runCollector(service.id);
     if (state.running !== run) return;
+    if (command.failed) { state.status = command.failed; state.checked = Date.now(); return; }
     if (command.code !== 0) throw new Error();
     const data = JSON.parse(command.stdout);
     state.status = data.status;
@@ -86,7 +104,7 @@ async function collect(service, state, cx, owner, manual = false) {
   finally {
     // A newer run took over after this one expired or its copy closed: leave its state alone.
     if (state.running === run) {
-      const failed = ["error", "timeout"].includes(state.status);
+      const failed = FAILED.includes(state.status);
       state.failures = failed ? state.failures + 1 : 0;
       state.next = Date.now() + service.interval * Math.min(8, 2 ** state.failures);
       state.running = null;
@@ -191,7 +209,7 @@ export default class KobooleanUsage extends View {
         ...(this.pressedAt && { at: { x: Math.max(8, this.pressedAt.x - 40), y: Math.max(8, this.pressedAt.y - DETAILS.height - 16) } }) }))
       .child(div().flex_none().text_color(stale ? t.dim : t.muted).child(density >= 3 ? service.short : service.name));
     if (!windows.length) {
-      const failed = ["error", "timeout"].includes(state?.status);
+      const failed = FAILED.includes(state?.status);
       return chip.child(div().flex_none().text_color(failed ? t.error ?? t.blocked : t.dim)
         .child(state?.status === "loading" && running ? tx("usage.status.checking") : statusText(state?.status)));
     }
@@ -257,7 +275,7 @@ export default class KobooleanUsage extends View {
             })
             .when(on, el => el.child(svg("mods/workspace-chrome/check.svg").size(11))))
           .child(div().flex_1().font_semibold().child(service.name))
-          .child(div().text_size(11).text_color(running ? t.accent : ["error", "timeout"].includes(state?.status) ? t.error ?? t.blocked : t.dim)
+          .child(div().text_size(11).text_color(running ? t.accent : FAILED.includes(state?.status) ? t.error ?? t.blocked : t.dim)
             .child(running ? tx("usage.refresh.running") : statusText(state?.status)))
           .child(icon(t, `kb-usage-refresh-${service.id}`, running ? "mods/workspace-chrome/spinner.svg" : "mods/usage-bar/icons/refresh.svg",
             tx(service.cacheOnly ? "usage.refresh.reread" : "usage.refresh.service", { service: service.name }), cx => cx.spawn(cx => collect(service, states.get(service.id), cx, this, true)), { spin: running })));
