@@ -50,7 +50,7 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 ## Machine Login (`features/machine-login/mods/machine-login/`)
 
 - `login.js` is pure (shared with the installer and tests); `main.js` is the sidebar block `toolkit-machine-login` under Spaces in git-tools. It lists machines in `needs_login` from `hc machine ls --json` (15 s, 3 s while a login runs) and runs `hc machine login <name>` with `tab.new` in a *local* space. The machine name only ever travels as argv (`$1` of a fixed `/bin/sh` script; Windows runs hc directly).
-- A copy only starts once its block has shown, so the block is never `hidden`: with no rows it is resized to 0 px. Login terminals are found again from `terminals()` argv (no stored state); click claims follow the owner + expiry latch rule.
+- A copy only starts once its block has shown, so the block is never `hidden`: with no rows it is resized to 0 px. Login terminals are found again from `terminals()` argv (verified on Herdr 0.1.20: exact argv array; `hc ls --json` itself omits argv); no stored state. Click claims follow the owner + expiry latch rule. `hc()` has no timeout or cancel: only the latest check's answer counts (generation) and at most two checks stay unanswered.
 
 ## i18n
 
