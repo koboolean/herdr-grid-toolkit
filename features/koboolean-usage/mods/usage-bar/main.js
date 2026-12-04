@@ -140,14 +140,23 @@ async function readMachine(name, account) {
 
 /** Reads the connected machines' caches: every REMOTE_EVERY, or at once when asked (refresh), but
  *  never more than one read per machine at a time and not more often than MANUAL_GAP. */
-function readRemote(cx, manual = false) {
+function readRemote(cx, manual = false, owner = null) {
   const account = states.get("claude")?.account;
   if (!account || (manual ? Date.now() - remoteAsked < MANUAL_GAP : Date.now() < remoteNext)) return;
   remoteAsked = Date.now();
   remoteNext = Date.now() + REMOTE_EVERY;
   const connected = machines().filter(m => m.name && m.layout === "ready").map(m => m.name);
   for (const name of remote.keys()) if (!connected.includes(name)) remote.delete(name);
-  for (const name of connected) cx.spawn(async cx => { await readMachine(name, account); cx.notify(); });
+  for (const name of connected) cx.spawn(async cx => { await readMachine(name, account); redraw(cx, owner); });
+}
+
+// `cx.notify()` redraws only the copy that ran the work. The bar's own runs need nothing more (an open
+// popup redraws itself every second), but values a popup's refresh brought in must reach the bar too,
+// or the two would show different numbers: then every copy is redrawn through shared state.
+const UPDATED = "koboolean-usage.updated";
+function redraw(cx, owner) {
+  cx.notify();
+  if (owner && owner.role !== "bar") setShared(UPDATED, Date.now());
 }
 
 /** The values to show: this computer's, or a connected machine's when its cache is newer. */
@@ -163,7 +172,7 @@ function best(service, state) {
 async function collect(service, state, cx, owner, manual = false) {
   // A refresh also asks the other computers at once (their own guards still apply), even while
   // this computer's own check is running.
-  if (manual && service.id === "claude") readRemote(cx, true);
+  if (manual && service.id === "claude") readRemote(cx, true, owner);
   if (busy(state)) return;
   if (manual ? Date.now() - (state.attempted ?? 0) < MANUAL_GAP : Date.now() < state.next) return;
   const run = { owner, at: Date.now() };
@@ -196,14 +205,14 @@ async function collect(service, state, cx, owner, manual = false) {
       state.next = Date.now() + service.interval * Math.min(8, 2 ** state.failures);
       state.running = null;
     }
-    cx.notify();
+    redraw(cx, owner);
   }
 }
 
 function refresh(cx, owner, manual) {
   if (!manual && (!appWindow()?.visible || collapsed())) return;
   for (const service of shown()) cx.spawn(cx => collect(service, states.get(service.id), cx, owner, manual));
-  if (shown().some(service => service.id === "claude")) readRemote(cx);
+  if (shown().some(service => service.id === "claude")) readRemote(cx, false, owner);
 }
 
 function usageColor(t, used) {
@@ -278,7 +287,8 @@ export default class KobooleanUsage extends View {
         running: null, next: 0, failures: 0, status: "loading", success: readCache(service.id),
       });
     }
-    // Only the bar collects, and its notify redraws only the bar: an open popup follows by itself.
+    // Only the bar collects on its own, and its notify redraws only the bar: an open popup follows by
+    // itself. A popup's refresh redraws the bar through `redraw`.
     if (this.role === "details") cx.timer.every(1_000, cx => cx.notify());
     if (this.role !== "bar") return;
     cx.timer.after(100, cx => refresh(cx, this, false));

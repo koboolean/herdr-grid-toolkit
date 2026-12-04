@@ -2406,3 +2406,36 @@ test("machine login Mod: in a sidebar folded to a rail each machine is its butto
   view.login(h.row(view), h.cx); await h.settle();
   assert.equal(h.named("tab.new").length, 1);
 });
+
+test("Usage Bar: what the popup's refresh brings in redraws the bar too, so both show the same values (D12)", async () => {
+  const u = await claudeAcross();
+  const details = u.copy({ role: "details" });
+  let barDrawn = 0;
+  u.bar.cx.notify = () => { barDrawn++; };
+  // Herdr redraws every Mod when shared state changes: count that as the bar being drawn.
+  const set = u.sharedState.set.bind(u.sharedState);
+  u.sharedState.set = (key, value) => { if (key !== "koboolean-usage.view") barDrawn++; return set(key, value); };
+  const bar = () => u.claude();
+  const popup = () => u.shown(details).filter((text) => /^\d+%\*?$/.test(text)).slice(0, 2);
+  assert.deepEqual(bar(), popup(), "the same at first");
+  // New values arrive; the popup's own refresh fetches them before the bar's next minute.
+  u.local = { at: u.clock.now, five: 13, week: 61 };
+  u.clock.now += 5_000;
+  barDrawn = 0;
+  u.click(details, "kb-usage-details-refresh"); await settled(); await settled();
+  assert.deepEqual(popup(), ["13%", "61%"]);
+  assert.ok(barDrawn > 0, "the bar is redrawn, not left on the old values");
+  assert.deepEqual(bar(), popup());
+  // The same for a remote cache read by the popup's refresh, and for a per-service refresh.
+  u.remote("m3-max", { at: u.clock.now + 30_000, five: 20 });
+  u.clock.now += 5_000; barDrawn = 0;
+  u.click(details, "kb-usage-refresh-claude"); await settled(); await settled();
+  assert.deepEqual(popup(), ["20%", "70%"]);
+  assert.ok(barDrawn > 0);
+  assert.deepEqual(bar(), popup());
+  // The bar's own runs still redraw only through its own notify (no shared-state write each minute).
+  const writes = [];
+  u.sharedState.set = (key, value) => { writes.push(key); return set(key, value); };
+  await u.round();
+  assert.deepEqual(writes.filter((key) => key !== "koboolean-usage.view"), []);
+});
