@@ -120,5 +120,11 @@
     - 두 경우 모두 괄호 안에 시스템 원래 코드와 문구를 유지하고(오류의 code와 cause로도 유지) exit 1로 끝나며 아무것도 바뀌지 않았습니다(전후 파일 해시, 이전 폴더, 매니페스트, 백업 29개, 레이아웃, 단축키 동일, `herdr-grid-toolkit/` 없음). 파일을 놓은 뒤 재실행하면 폴더 이동(백업 30개)과 레이아웃 복사가 완료됩니다. 다른 코드, 다른 파일의 같은 코드, JSON이 아닌 매니페스트는 원래 문구를 유지합니다(테스트에서 주입).
   - D30: 설치기는 macOS·Linux에서 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`를, Windows에서는 Windows PowerShell 5.1용 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`와 Git Bash용 일반 형식을 각각 셸 이름과 함께 안내합니다(설치 완료, 레이아웃 생성, 리브랜딩 복사 안내). README와 README.ko.md도 명령마다 셸을 표시합니다. 출력된 그대로 실행한 결과 Windows PowerShell 5.1에서 PowerShell 5.1 형식, Git Bash에서 일반 형식이 모두 `ok`였고 Grid Toolkit이 계속 표시됐습니다(`herdr-app status`). PowerShell 7은 설치되어 있지 않아 확인하지 않았습니다.
   - 사용 중인 환경: `update all`이 바뀐 Mod 파일을 교체했고(바뀔 때마다 백업 1개), 반복 실행은 백업을 만들지 않았습니다. Grid Toolkit, 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, `grid-toolkit.language`(`ko`), 터미널 3개, Machine 연결이 그대로이며, 설치된 Mod와 번역 파일이 저장소와 같고 `herdr-app check`를 통과합니다.
+- macOS 27.2, Herdr 0.1.20, M3 Max, D29·D30 최종 회귀(`e69d1a1`과 테스트 수정 `4c98c51`), 사용 중인 환경:
+  - `npm test` 94건 모두 통과. D29 Windows 테스트가 매니페스트 경로를 `\`로 기대해 macOS에서 실패했으므로, 플랫폼 구분자로 경로를 만들도록 고쳤습니다.
+  - D29는 macOS에서 자동 테스트로만 확인했습니다(매니페스트 읽기 `EBUSY`, 폴더 이름 변경 `EBUSY`·`EPERM`을 영어·한국어로 안내하고 시스템 코드, 원문, cause 유지. 다른 코드, 다른 파일, JSON이 아닌 매니페스트는 그대로. 아무것도 바뀌지 않고 재실행 시 폴더 이동). Windows 파일 잠금은 여기서 재현하지 않았습니다.
+  - D30: Grid Toolkit이 이미 표시된 상태에서 터미널로 `herdr-app do layout.switch '{"name":"grid-toolkit"}'` 실행(`{"ok": true}`, 계속 `grid-toolkit`). 별도 설정 폴더에서 설치(레이아웃 생성, 설치 완료)와 리브랜딩 전 설치의 업데이트(레이아웃 복사)가 영어·한국어 모두 이 형식 하나만 안내했고, 레이아웃을 전환하지 않았습니다.
+  - 사용 중인 환경에서 `update all`이 바뀐 Mod 파일을 교체했고(백업 1개), 다음 실행은 매니페스트의 백업 목록을 갱신했으며, 그다음 실행은 아무것도 바꾸지 않았습니다. Grid Toolkit 표시가 유지됐고 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, 언어, 터미널 9개, Machine(`needs_login`), herdr-git, 외부 Usage Bar가 그대로였습니다. 설치된 Mod는 저장소와 같고 `herdr-app check`를 통과합니다.
+  - 여기서 확인하지 않음: macOS 실제 파일 잠금, PowerShell 7, cmd.exe.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
