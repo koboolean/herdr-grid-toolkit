@@ -27,13 +27,14 @@ import {
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
-import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
+import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
 const i18n = createI18n({
   read: () => shared(LANGUAGE_KEY),
   write: (code) => setShared(LANGUAGE_KEY, code),
-  legacy: () => shared(LEGACY_LANGUAGE_KEY),
+  // The key under the product's earlier name first, then Terminal Grid's own earliest one.
+  legacy: () => shared(EARLIER_LANGUAGE_KEY) ?? shared(LEGACY_LANGUAGE_KEY),
 });
 const tx = i18n.t;
 
@@ -292,6 +293,9 @@ export default class TerminalGrid extends View {
       return;
     }
     if (this.role !== "bar" || checking()) return;
+    // The language chosen under the product's earlier name moves to the current key once (the bar is one
+    // copy; every other copy reads the earlier key meanwhile, so all show the same language).
+    cx.timer.after(1, () => i18n.adopt());
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();

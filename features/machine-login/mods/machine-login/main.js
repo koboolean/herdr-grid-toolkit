@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, hc, layout, run, setShared, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
+import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 import { BLOCK_ID, ROW_HEIGHT, blockHeight, loginArgv, loginRows, loginTerminal, parseMachines } from "./login.js";
 
 // Machine Login (MIT): under Spaces in the git-tools sidebar, one row per machine that needs a
@@ -11,7 +11,8 @@ import { BLOCK_ID, ROW_HEIGHT, blockHeight, loginArgv, loginRows, loginTerminal,
 const i18n = createI18n({
   read: () => shared(LANGUAGE_KEY),
   write: (code) => setShared(LANGUAGE_KEY, code),
-  legacy: () => shared(LEGACY_LANGUAGE_KEY),
+  // The key under the product's earlier name first, then Terminal Grid's own earliest one.
+  legacy: () => shared(EARLIER_LANGUAGE_KEY) ?? shared(LEGACY_LANGUAGE_KEY),
 });
 const { t: tx } = i18n;
 

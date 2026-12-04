@@ -17,7 +17,10 @@ export const DEFAULT_LANGUAGE = "en";
 /** Shown in their own language whatever is selected. */
 export const LANGUAGES = Object.freeze({ en: "English", ko: "한국어" });
 /** Herdr shared-state key every Toolkit Mod reads (one setting for the whole Toolkit). */
-export const LANGUAGE_KEY = "koboolean-toolkit.language";
+export const LANGUAGE_KEY = "grid-toolkit.language";
+/** The same setting under the product's earlier name: read while the new key has none, never removed
+ *  (a copy of an earlier Mod may still be running until Herdr reloads it). */
+export const EARLIER_LANGUAGE_KEY = "koboolean-toolkit.language";
 /** Terminal Grid's earlier key: honoured only when someone set it explicitly. */
 export const LEGACY_LANGUAGE_KEY = "terminal-grid.lang";
 
@@ -60,5 +63,14 @@ export function createI18n({ read, write, legacy = () => undefined } = {}) {
       return next;
     },
     t: (key, params) => translate(language(), key, params),
+    /** Stores the language read from an earlier key under the current one, once: only while the
+     *  current key has no valid value, so a language chosen since is never overwritten. */
+    adopt() {
+      if (Object.hasOwn(CATALOGS, read?.() ?? "")) return false;
+      const old = legacy();
+      if (!Object.hasOwn(CATALOGS, old ?? "")) return false;
+      write?.(old);
+      return true;
+    },
   };
 }

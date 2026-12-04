@@ -7,7 +7,9 @@ function integrationError(code, message, params = {}) {
 
 export const GIT_LAYOUT = "git-tools";
 /** The Toolkit's own layout, built from Herdr's current `main` (no herdr-git needed). */
-export const TOOLKIT_LAYOUT = "koboolean-toolkit";
+export const TOOLKIT_LAYOUT = "grid-toolkit";
+/** The Toolkit layout's id under the product's earlier name (Herdr Koboolean Toolkit): only to move it. */
+export const EARLIER_TOOLKIT_LAYOUT = "koboolean-toolkit";
 export const STACK_ID = "tg-git-terminal-mode";
 /** The Toolkit's bottom row in a sheet layout (Herdr 0.1.20 `main` has no status row). */
 export const STATUS_ROW_ID = "toolkit-status";
@@ -59,7 +61,7 @@ export function addRowMeter(tree) {
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
 
-/** The Koboolean Toolkit layout before the Grid, Machine Login and herdr-git go in (D18):
+/** The Grid Toolkit layout before the Grid, Machine Login and herdr-git go in (D18):
  *  one design on every OS, the one macOS git-tools shows, made of Herdr's shipped Mods (workspace-chrome,
  *  spaces, agents, tabs, pane, files, changes, workspace-status) as Herdr 0.1.18's `main` placed them.
  *  Only the window's own controls differ by OS, and those Mods draw them (traffic lights on macOS, the
@@ -67,7 +69,7 @@ const METER = "tg-grid-height";
  *  go beside it (`buttonSide`). Nothing here comes from herdr-git. */
 export function toolkitBase() {
   return {
-    id: "root", type: "row", title: "Koboolean Toolkit",
+    id: "root", type: "row", title: "Grid Toolkit",
     titlebar: "none", traffic_lights: [12, 16], background: "canvas", terminal_padding: [14, 12],
     divider: { width: 1, color: "border" },
     children: [

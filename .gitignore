@@ -12,6 +12,7 @@ cursor-session.json
 /runtime/
 /screenshots/
 /herdr-toolkit/
+/herdr-grid-toolkit/
 /herdr-koboolean-toolkit/
 .herdr-toolkit-backup*/
 shared.json

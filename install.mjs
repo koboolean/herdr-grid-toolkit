@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// herdr-koboolean-toolkit installer. Node.js 18+.
+// Herdr Grid Toolkit installer (herdr-grid-toolkit). Node.js 18+.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -11,7 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -27,7 +27,12 @@ export const t = (key, params) => translate(language, key, params);
 const fail = (key, params) => new Error(t(key, params));
 
 export const VERSION = "0.1.0";
-const PROJECT = "herdr-koboolean-toolkit";
+/** The name in messages (the repository's name). */
+const PROJECT = "herdr-grid-toolkit";
+/** The installer's own folder in the Herdr settings folder (manifest, backups), and the one it had under
+ *  the product's earlier name (Herdr Koboolean Toolkit), moved once (`moveDataDir`). */
+const DATA_DIR = "herdr-grid-toolkit";
+const EARLIER_DATA_DIR = "herdr-koboolean-toolkit";
 export const MIN_APP = "0.1.18";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHIPPED_LAYOUTS = ["main", "terminals", "win98"];
@@ -308,16 +313,18 @@ function localized(step) {
 export class Toolkit {
   constructor({ home, source = HERE, app = true, force = false, keys = true, log = console.log, platform = process.platform, env = process.env } = {}) {
     Object.assign(this, { home, source, app, force, keys, log, platform, env });
-    this.own = path.join(home, PROJECT);
+    this.own = path.join(home, DATA_DIR);
+    this.earlier = path.join(home, EARLIER_DATA_DIR);
     this.legacy = path.join(home, "herdr-toolkit");
     this.manifestFile = path.join(this.own, "manifest.json");
     this.backedUp = null;
   }
 
   manifest() {
-    const file = exists(this.manifestFile) ? this.manifestFile : path.join(this.legacy, "manifest.json");
-    const manifest = exists(file) ? readJson(file) : { version: VERSION, features: {}, backups: [] };
-    for (const root of [this.legacy, this.own]) {
+    // Before the first run of this version moves it (`moveDataDir`), `status` reads the earlier folder.
+    const file = [this.manifestFile, path.join(this.earlier, "manifest.json"), path.join(this.legacy, "manifest.json")].find(exists);
+    const manifest = file ? readJson(file) : { version: VERSION, features: {}, backups: [] };
+    for (const root of [this.legacy, this.earlier, this.own]) {
       const backupsDir = path.join(root, "backups");
       if (!exists(backupsDir)) continue;
       const backups = fs.readdirSync(backupsDir, { withFileTypes: true })
@@ -451,7 +458,39 @@ export class Toolkit {
     return (this.backedUp = dir);
   }
 
+  /** Rebrand: the installer's folder `herdr-koboolean-toolkit/` becomes `herdr-grid-toolkit/`, once and
+   *  whole (manifest, every backup as it is), before anything else in the run. Only the manifest's own
+   *  references into it (the backup list, recorded originals) are rewritten. If that fails the folder goes
+   *  back. Both folders there: nothing is merged or overwritten; the run stops and says so. */
+  moveDataDir() {
+    if (!exists(this.earlier)) return;
+    if (exists(this.own)) {
+      // Left empty by something else (a run that made it and stopped): nothing to keep in it.
+      if (fs.readdirSync(this.own).length) throw fail("installer.error.bothDataDirs", { earlier: this.earlier, current: this.own });
+      fs.rmdirSync(this.own);
+    }
+    if (exists(path.join(this.earlier, "install.lock"))) throw fail("installer.error.dataDirBusy", { path: this.earlier });
+    fs.renameSync(this.earlier, this.own);
+    try {
+      if (exists(this.manifestFile)) {
+        const manifest = readJson(this.manifestFile);
+        const from = `${EARLIER_DATA_DIR}/`, to = `${DATA_DIR}/`;
+        const moved = (rel) => typeof rel === "string" && rel.startsWith(from) ? to + rel.slice(from.length) : rel;
+        manifest.backups = (manifest.backups ?? []).map(moved);
+        for (const feature of Object.values(manifest.features ?? {})) {
+          for (const rel of Object.keys(feature?.originals ?? {})) feature.originals[rel] = moved(feature.originals[rel]);
+        }
+        writeJson(this.manifestFile, manifest);
+      }
+    } catch (error) {
+      fs.renameSync(this.own, this.earlier);
+      throw error;
+    }
+    this.log(`  ${t("installer.data.moved", { from: this.earlier, to: this.own })}`);
+  }
+
   transaction(operation, { restore = false } = {}) {
+    this.moveDataDir();
     const ownCreated = !exists(this.own);
     fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
     const lock = path.join(this.own, "install.lock");
@@ -513,7 +552,7 @@ export class Toolkit {
     }
   }
 
-  /** Writes layouts/koboolean-toolkit.json in the Toolkit's own design (D18, `toolkitBase()`), once:
+  /** Writes layouts/grid-toolkit.json in the Toolkit's own design (D18, `toolkitBase()`), once:
    *  later updates keep it as it is unless `rebuild`. Never switches to it. A layout of the earlier
    *  design (a copy of Herdr's sheet `main`) that is still as built moves to this design once, keeping
    *  what the person set (`migrateToolkit`); one edited by hand is left as it is and reported. */
@@ -535,6 +574,74 @@ export class Toolkit {
     delete own.git;
     this.unslot(manifest);
     this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
+  }
+
+  /** Rebrand: the Toolkit layout is `grid-toolkit` now. One the installer made as `koboolean-toolkit` is
+   *  copied once, as it stands (the Grid, sizes, herdr-git's and other Mods' blocks, hand edits), with
+   *  only the title changed; its key section is copied too. Herdr's own clicks for it (layouts/.state/)
+   *  aren't Herdr's to hand over without switching layouts (`layout.clone` shows the copy), so they start
+   *  from the file. The earlier layout is never switched away from or removed while it is shown: once
+   *  another layout shows, a later run removes it with the Toolkit's own keys there, unless it was
+   *  changed since it was copied (structure, as `bareToolkit` sees it), when it stays and is reported. */
+  moveLayout(manifest) {
+    const own = manifest.features["toolkit-layout"];
+    if (!own) return;
+    const earlier = path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`);
+    const current = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+    const from = `layout:${EARLIER_TOOLKIT_LAYOUT}`, to = `layout:${TOOLKIT_LAYOUT}`;
+    if (!own.earlier && exists(earlier)) {
+      // A grid-toolkit.json the installer didn't make is the person's: never overwritten or merged.
+      if (exists(current)) throw fail("installer.error.notOurLayout", { layout: TOOLKIT_LAYOUT });
+      const tree = readJson(earlier);
+      this.backup();
+      writeJson(current, tree.title === "Koboolean Toolkit" ? { ...tree, title: "Grid Toolkit" } : tree);
+      const keysFile = path.join(this.home, "keys.json");
+      const keys = exists(keysFile) ? readJson(keysFile) : null;
+      if (keys?.[from]) {
+        const section = { ...keys[from], ...(keys[to] ?? {}) };   // a key set for grid-toolkit already wins
+        if (JSON.stringify(section) !== JSON.stringify(keys[to])) writeJson(keysFile, { ...keys, [to]: section });
+        own.keys = [...(own.keys ?? []), ...(own.keys ?? []).filter((binding) => binding.section === from)
+          .filter((binding) => section[binding.key] === binding.action && !keys[to]?.[binding.key])
+          .map((binding) => ({ ...binding, section: to }))];
+      }
+      const login = manifest.features["machine-login"];
+      if (login?.slots) login.slots = [...new Set(login.slots.map((name) => name === EARLIER_TOOLKIT_LAYOUT ? TOOLKIT_LAYOUT : name))];
+      own.earlier = { layout: EARLIER_TOOLKIT_LAYOUT, shape: this.earlierShape(tree, own) };
+      this.log(`  ${t("installer.layout.renamed", { from: EARLIER_TOOLKIT_LAYOUT, layout: TOOLKIT_LAYOUT })}`);
+      return;   // just copied: it is the one on screen, if any, until the person switches
+    }
+    if (!own.earlier) return;
+    if (exists(earlier)) {
+      const state = this.appState();
+      if (state.running !== true || state.layout === EARLIER_TOOLKIT_LAYOUT) {
+        this.log(`  ${t("installer.layout.earlierShown", { from: EARLIER_TOOLKIT_LAYOUT, layout: TOOLKIT_LAYOUT })}`);
+        return;
+      }
+      let same = false;
+      try { same = this.earlierShape(readJson(earlier), own) === own.earlier.shape; } catch { /* unreadable: keep */ }
+      if (!same) {
+        this.log(`  ${t("installer.layout.earlierKept", { path: earlier })}`);
+        return;
+      }
+      this.backup();
+      fs.rmSync(earlier);
+    }
+    // The Toolkit's own keys in the earlier section go with it; anything else there stays.
+    const keysFile = path.join(this.home, "keys.json");
+    const mine = (own.keys ?? []).filter((binding) => binding.section === from);
+    if (mine.length && exists(keysFile)) {
+      const keys = readJson(keysFile);
+      const next = removeKeys(keys, mine).keys;
+      if (JSON.stringify(next) !== JSON.stringify(keys)) { this.backup(); writeJson(keysFile, next); }
+    }
+    own.keys = (own.keys ?? []).filter((binding) => binding.section !== from);
+    delete own.earlier;
+    this.log(`  ${t("installer.layout.earlierRemoved", { from: EARLIER_TOOLKIT_LAYOUT })}`);
+  }
+
+  /** The earlier layout's structure without what the Toolkit and use change in it (`bareToolkit`). */
+  earlierShape(tree, own) {
+    try { return shapeKey(bareToolkit(tree, own.git)); } catch { return null; }
   }
 
   /** The Machine Login slot of the Toolkit layout forgotten: it goes in again below. */
@@ -738,6 +845,8 @@ export class Toolkit {
       const manifest = this.manifest();
       // D22: whatever is asked, an earlier install's Usage Bar goes first.
       this.retireUsage(manifest);
+      // Rebrand: the Toolkit layout under its earlier id becomes grid-toolkit (and goes once not in use).
+      this.moveLayout(manifest);
       const configured = new Set(names);
       // Checked before any file is written: the integration needs the layout, other features don't.
       if (configured.has(GIT_LAYOUT) && !exists(path.join(this.home, "layouts", `${GIT_LAYOUT}.json`))) {
@@ -1010,6 +1119,12 @@ export class Toolkit {
         try { same = ownToolkit(readJson(ownFile), own, exists(main) ? readJson(main) : null); } catch { /* unreadable */ }
         if (!same && !this.force) throw fail("installer.error.layoutChanged", { path: ownFile });
       }
+      // The layout under the product's earlier name, still there after the move: not while it is shown.
+      const earlierFile = path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`);
+      if (own?.earlier && selected.has("toolkit-layout") && exists(earlierFile)) {
+        const state = this.appState();
+        if (state.running && state.layout === EARLIER_TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: EARLIER_TOOLKIT_LAYOUT });
+      }
       this.backup();
       const keysFile = path.join(this.home, "keys.json");
       let keys = exists(keysFile) ? readJson(keysFile) : null;
@@ -1029,6 +1144,11 @@ export class Toolkit {
       }
       if (own && selected.has("toolkit-layout")) {
         if (exists(ownFile)) fs.rmSync(ownFile);   // the backup above keeps it
+        if (own.earlier && exists(earlierFile)) {
+          // As the move would: only as copied, unless --force (the backup above keeps it either way).
+          if (this.force || this.earlierShape(readJson(earlierFile), own) === own.earlier.shape) fs.rmSync(earlierFile);
+          else this.log(`  ${t("installer.layout.earlierKept", { path: earlierFile })}`);
+        }
         if (keys) keys = removeKeys(keys, own.keys).keys;
         delete manifest.features["toolkit-layout"];
         if (manifest.features["machine-login"]) manifest.features["machine-login"].slots = slotsOf(manifest.features["machine-login"]).filter((layout) => layout !== TOOLKIT_LAYOUT);
@@ -1120,7 +1240,10 @@ export class Toolkit {
       const layoutName = LAYOUT_OF[name];
       const integrated = layoutName ? integratedIn(layoutName) : null;
       const present = layoutName ? integrated : exists(path.join(this.home, "mods", feature.mod));
-      const state = layoutName && integrated === null ? t(name === GIT_LAYOUT ? "installer.status.noGitLayout" : "installer.status.noLayout", { layout: layoutName })
+      // Rebrand: installed under the earlier id and not moved yet (the next install or update moves it).
+      const unmoved = name === "toolkit-layout" && entry && integrated === null && exists(path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`));
+      const state = unmoved ? t("installer.status.moveLayout", { from: EARLIER_TOOLKIT_LAYOUT, command: `${installerCommand(this.source, this.platform)} update all` })
+        : layoutName && integrated === null ? t(name === GIT_LAYOUT ? "installer.status.noGitLayout" : "installer.status.noLayout", { layout: layoutName })
         : layoutName && !integrated ? t("installer.status.notIntegrated", { layout: layoutName })
         : entry ? t("installer.status.installed", { version: entry.version })
         : present ? t("installer.status.present") : t("installer.status.notInstalled");
@@ -1131,6 +1254,11 @@ export class Toolkit {
     try { panels = hasGitPanels(readJson(ownFile)); } catch { /* no Toolkit layout */ }
     const usable = exists(path.join(this.home, "mods", "git-tools", "main.js"));
     this.log(`${"herdr-git".padEnd(14)} ${t(panels ? "installer.status.gitIn" : usable ? "installer.status.gitUpdate" : "installer.status.gitNone", { layout: TOOLKIT_LAYOUT })}`);
+    // Rebrand: the Toolkit layout under its earlier id, until the person has switched to grid-toolkit.
+    const moved = manifest.features["toolkit-layout"]?.earlier;
+    if (moved && exists(path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`))) {
+      this.log(`${"".padEnd(14)} ${t("installer.status.earlierLayout", { from: EARLIER_TOOLKIT_LAYOUT, layout: TOOLKIT_LAYOUT })}`);
+    }
     // D22: an earlier install's Usage Bar, until an update has taken it out.
     if (manifest.features[RETIRED]) this.log(`${RETIRED.padEnd(14)} ${t("installer.status.usageRetired", { command: `${installerCommand(this.source, this.platform)} update all` })}`);
     this.log(t("installer.status.backups", { list: (manifest.backups ?? []).length ? manifest.backups.join(", ") : t("installer.status.none") }));

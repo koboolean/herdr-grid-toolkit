@@ -1,9 +1,9 @@
 {
-  "name": "herdr-koboolean-toolkit",
+  "name": "herdr-grid-toolkit",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/koboolean/herdr-koboolean-toolkit.git" },
+  "repository": { "type": "git", "url": "https://github.com/koboolean/herdr-grid-toolkit.git" },
   "type": "module",
   "engines": { "node": ">=18" },
   "scripts": { "test": "node --test" }
