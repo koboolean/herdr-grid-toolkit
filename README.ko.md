@@ -52,6 +52,13 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 - 업데이트는 이 레이아웃을 그대로 두며, Herdr가 `main`을 업데이트해도 마찬가지입니다. `install toolkit-layout --rebuild`는 다시 만듭니다. 기존 파일을 먼저 백업하므로 직접 수정한 내용은 백업에 남습니다. 화면에 표시 중인 레이아웃은 다시 만들거나 제거하지 않습니다.
 - `uninstall toolkit-layout`은 파일과 그 단축키를 제거합니다. 구조를 직접 수정했다면(블록 추가·삭제) 파일을 그대로 두며, `--force`를 주면 백업 후 제거합니다. 크기, 접기, Grid 자체 상태는 수정으로 보지 않습니다.
 - Toolkit은 OS가 아니라 노드 구조로 두 가지 레이아웃을 구분합니다. 하나는 Herdr 0.1.20의 **sheet** 레이아웃(`sheet-tabs`, `sheet-side`, `sheet`, `work-bottom`. macOS와 Windows의 `main`이 같음)이고, 다른 하나는 Herdr 0.1.18로 만든 herdr-git의 `git-tools`(`git-tabs`, `work-body/main`, `status-row`)입니다. sheet 레이아웃에서는 Grid 버튼과 Usage Bar가 `work-bottom` 위의 28px 행을 함께 씁니다. 두 레이아웃 모두 일반 탭과 Grid 툴바를 동시에 표시하지 않습니다. Grid 모드에서는 Grid 툴바가 탭 바 자리에 표시되고(Herdr 탭 바 블록 자체는 그대로 두며 Grid를 나가면 다시 표시됨), Files/Changes와, 시스템이 그리지 않는 경우 창 최소화·최대화·닫기 버튼을 포함하며, 탭 바처럼 창을 끌 수 있습니다. Grid 모드에서도 탭 바를 유지하던 이전 결정(D-U3)은 두 툴바가 동시에 보여 이 정책으로 바뀌었습니다. 활성 탭 블록이 둘 이상이거나, 탭 바가 없거나, Spaces 목록이 하나가 아닌 레이아웃은 아무것도 쓰기 전에 거부합니다.
+- herdr-git이 있으면 Toolkit 레이아웃에 herdr-git의 브랜치 위젯도 표시됩니다.
+  - 내용: 현재 브랜치, 앞/뒤 커밋 수, 브랜치 메뉴(새로고침, 업데이트, 커밋, 푸시, 새 브랜치·워크트리, 체크아웃, 로컬·원격 브랜치).
+  - 위치: 두 모드 모두 Herdr의 Files·Changes 다음, Git 버튼 앞.
+  - herdr-git 자체의 뷰이므로 herdr-git 패널처럼 포커스된 터미널이나 Grid 셀을 따르며, herdr-git이 설치되지 않은 동안에는 숨겨집니다.
+  - 창이 좁아지면 Git 이름 → 위젯 너비 → 위젯 → Git 버튼 → 모드 버튼 순으로 줄어듭니다.
+  - Herdr 탭 바가 Files와 Changes를 한 블록으로 그리므로 위젯을 그 사이에 둘 수 없습니다.
+  - 이미 herdr-git 패널이 있는 Toolkit 레이아웃은 업데이트할 때 위젯만 추가됩니다.
 - herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Usage Bar와 Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. herdr-git 패널은 Koboolean Toolkit 레이아웃에도 추가됩니다: [herdr-git (선택 사항)](#herdr-git-선택-사항) 참고. `--dock`으로 이미 추가한 Usage Bar 행은 그 자리에 그대로 두며, 한 레이아웃에 Usage Bar가 둘 생기지 않습니다.
 
 ## Windows
@@ -110,6 +117,13 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - Windows에서 Claude Code는 Git for Windows가 설치되어 있으면 Git Bash로, 없으면 PowerShell로 statusLine을 실행합니다. 설치기는 그 셸이 받아들이는 형식으로 명령을 기록하고(PowerShell은 호출 연산자 `& "node" ...`가 필요), 감싼 사용자 statusLine도 cmd.exe가 아닌 같은 셸로 실행합니다. Git Bash는 `CLAUDE_CODE_GIT_BASH_PATH`가 존재하는 `bash.exe`를 가리키면 그것을, 아니면 PATH의 `git.exe`가 속한 Git의 `bin\bash.exe`를 씁니다. System32의 `bash.exe`는 WSL용이므로 쓰지 않습니다. 나중에 Git for Windows를 설치하거나 제거하면 `install claude-statusline`을 다시 실행하세요.
 
 값은 Claude Code가 응답을 마칠 때 들어옵니다. 여러 세션이 동시에 실행되면 가장 늦게 받은 값을 유지하며, 오래된 입력이 새 값을 덮어쓰지 않습니다. Claude Code를 쓰지 않는 동안에는 마지막 수신 값을 표시합니다. 15분이 지나면 값 옆에 경고 색 `*`를 붙이고, 도움말에 `이전 데이터 (… 수신)`라고 표시합니다. 새로고침은 계정 사용량을 새로 조회하지 않습니다.
+
+**한 컴퓨터의 여러 세션.** 모든 Claude Code 세션이 같은 캐시에 기록합니다. Claude Code는 세션이 다시 그려질 때(창 크기 변경, Grid 전환)에도 statusLine을 실행하며, 이때 그 세션이 마지막 응답에서 받은 값을 전달합니다. 이 값은 몇 시간 전의 것일 수도 있습니다. 그래서 캐시는 세션(Claude Code의 `session_id`)과 기간별로 마지막 값과 그 값이 처음 나타난 시각을 기록합니다.
+- 같은 값을 반복해서 보내는 세션은 새 정보로 보지 않습니다.
+- 값이 바뀌면 그 시점의 값으로 반영합니다.
+- 처음 보는 세션(업데이트 직후, 또는 1주 넘게 쉬었던 세션)은 값을 받은 시각을 알 수 없으므로, 그 값이 바뀌기 전까지는 비어 있는 기간만 채웁니다.
+- 여러 statusLine이 동시에 기록하면 짧은 잠금으로 순서대로 처리합니다.
+- 실제로 줄어든 사용량과 초기화는 바로 반영됩니다.
 
 **여러 컴퓨터.** 사용량 한도는 Claude 계정 단위이지만, Claude Code는 이 값을 자신이 실행 중인 컴퓨터의 statusLine에만 전달합니다. 그래서 Claude Code를 쓰지 않는 컴퓨터에는 마지막으로 받은 값이 그대로 남습니다. 이를 보완하기 위해 Usage Bar는 연결된 Herdr Machine(`hc machine ls`)의 Claude 캐시도 Herdr의 원격 파일 읽기로 1분마다 확인하고, 그중 가장 최근 값을 표시합니다. 값을 가져온 Machine은 도움말에 표시됩니다. 원격 값은 그 Machine의 Toolkit이 같은 Claude 계정을 기록한 경우에만 사용합니다. 각 Collector는 `claude auth status`의 계정을 단방향 키(캐시 옆 `.claude-account.json`, 해시값이며 이메일이나 조직 ID는 저장하지 않음)로만 기록합니다. 이 키가 없거나 다른 계정인 Machine의 값은 쓰지 않습니다. 캐시는 Claude Code가 보낸 시각으로 비교하며 가장 높은 값을 고르지 않으므로, 한도가 초기화되면 바로 낮아진 값이 반영됩니다. 시각이 너무 먼 미래인 값은 무시합니다. 새로고침을 누르면 1분을 기다리지 않고 원격 캐시도 바로 읽습니다. 다만 그 Machine의 Claude Code가 마지막으로 보낸 값보다 새로운 값을 만들 수는 없습니다. 이 컴퓨터가 로그아웃하거나, 계정을 확인할 수 없거나, 다른 계정으로 로그인하면 원격 값을 즉시 쓰지 않습니다. 또 Machine의 계정이 바뀌기 전에 받은 캐시는 이전 계정의 값으로 취급합니다. Machine마다 대기 중인 읽기는 하나뿐이고(응답이 없으면 최대 둘), 느리거나 연결되지 않은 Machine이 이 컴퓨터의 값 갱신을 막지 않습니다. 원격 캐시는 그 Machine 홈의 `.config/herdr-app`(Windows는 `AppData/Roaming/herdr-app`) 아래에서 찾으며, 다른 `HERDR_APP_HOME`에 설치한 Toolkit은 찾지 못합니다. 두 컴퓨터 모두 이 버전의 Toolkit이 필요합니다. [Claude Code 상태 줄](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Gemini CLI 명령](https://geminicli.com/docs/reference/commands/)
 
