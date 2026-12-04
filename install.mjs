@@ -26,7 +26,7 @@ export const t = (key, params) => translate(language, key, params);
 /** An error to show, translated: `code` names the catalog entry for errors raised elsewhere. */
 const fail = (key, params) => new Error(t(key, params));
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.1.0";
 const PROJECT = "herdr-koboolean-toolkit";
 export const MIN_APP = "0.1.18";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
