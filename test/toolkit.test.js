@@ -8,6 +8,8 @@ import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridAc
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
 import { Toolkit, claudeCommand, installerCommand, stableNode, parseArgs, dockUsage, undockUsage } from "../install.mjs";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { windowsShell } from "../features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import * as i18nModule from "../shared/i18n/index.js";
@@ -221,7 +223,7 @@ test("applyIntegratedGrid returns null instead of throwing when the grid node is
   assert.equal(applyIntegratedGrid(broken, assign(normalize(), 0, ref(1))), null);
 });
 
-function usageHarness() {
+function usageHarness({ installer = "cd '/repo' && ./install.sh" } = {}) {
   const clock = { now: 2_000_000 };
   const harness = { calls: [], commands: [], missing: [], hang: 0, clock, plan: [], sharedState: new Map(), overlays: [] };
   const store = new Map();
@@ -248,7 +250,7 @@ function usageHarness() {
     Button: { new: button }, theme: () => ({}), props: () => harness.props ?? {},
     shared: key => harness.sharedState.get(key), setShared: (key, value) => harness.sharedState.set(key, value),
     openOverlay: spec => harness.overlays.push(spec), closeOverlay: () => null,
-    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node", INSTALLER: "cd '/repo' && ./install.sh",
+    checking: () => false, appHome: () => "/home", appWindow: () => ({ visible: true }), NODE: "/recorded/node", INSTALLER: installer,
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     exec: (command, args) => {
       harness.commands.push(command);
@@ -434,12 +436,16 @@ function claudeFixture(t, settings) {
   fs.mkdirSync(path.join(home, "layouts"), { recursive: true });
   fs.cpSync(new URL("../features/koboolean-usage/mods/usage-bar/", import.meta.url), path.join(home, "mods", "usage-bar"), { recursive: true });
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho \'{"loggedIn":true,"authMethod":"claude.ai"}\'\n', { mode: 0o755 });
+  // The fake `claude auth status`: a .cmd on Windows (found through PATH x PATHEXT, run by cmd.exe).
+  if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), '@echo {"loggedIn":true,"authMethod":"claude.ai"}\r\n');
+  else fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho \'{"loggedIn":true,"authMethod":"claude.ai"}\'\n', { mode: 0o755 });
   if (settings !== undefined) {
     fs.mkdirSync(claudeDir);
     fs.writeFileSync(path.join(claudeDir, "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings, null, 2), { mode: 0o640 });
   }
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  // One PATH key: Windows spells it Path, and a second spelling would leave which one counts open.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
+  Object.assign(env, { CLAUDE_CONFIG_DIR: claudeDir, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   const kit = new Toolkit({ home, app: false, log: () => {} });
   const file = path.join(claudeDir, "settings.json");
   const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -448,6 +454,10 @@ function claudeFixture(t, settings) {
   const backups = () => { const dir = path.join(home, "herdr-koboolean-toolkit", "backups", "claude"); return fs.existsSync(dir) ? fs.readdirSync(dir) : []; };
   return { kit, env, file, read, run, backups, home, claudeDir };
 }
+/** Runs a statusLine command as Claude Code does: through sh, or on Windows through Git Bash, else PowerShell. */
+const asClaudeCode = (command, input, env) => process.platform === "win32"
+  ? spawnSync(...windowsShell(command, env, fs.existsSync), { input, env, encoding: "utf8" })
+  : spawnSync(command, { shell: true, input, env, encoding: "utf8" });
 const payload = (five, week) => JSON.stringify({ rate_limits: { five_hour: { used_percentage: five, resets_at: Math.floor(Date.now() / 1000) + 3600 },
   seven_day: { used_percentage: week, resets_at: Math.floor(Date.now() / 1000) + 86400 } } });
 
@@ -460,17 +470,20 @@ test("claude link adds only statusLine, keeps every other setting, backs up uniq
   const original = { model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "x" }] }] }, permissions: { allow: ["Bash(ls)"] }, mcpServers: { a: { command: "b" } } };
   const c = claudeFixture(t, original);
   assert.equal(c.run(["claude"]).stdout.includes('"status":"link"'), true, "not linked: says so instead of no-data");
+  // Windows keeps no POSIX permission bits (0o640 reads back as 0o666): there "kept" means unchanged.
+  const mode = fs.statSync(c.file).mode & 0o777;
+  if (process.platform !== "win32") assert.equal(mode, 0o640);
   assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
   const linked = c.read();
   assert.deepEqual({ ...linked, statusLine: undefined }, { ...original, statusLine: undefined });
   assert.match(linked.statusLine.command, /claude-statusline$/);
-  assert.equal(fs.statSync(c.file).mode & 0o777, 0o640, "file mode kept");
+  assert.equal(fs.statSync(c.file).mode & 0o777, mode, "file mode kept");
   assert.equal(c.backups().length, 1);
   assert.equal(c.kit.linkClaude({ env: c.env }), "unchanged");
   assert.equal(c.backups().length, 1, "a repeat install writes no second backup");
   assert.equal(c.run(["claude"]).stdout.includes('"status":"waiting"'), true, "linked, nothing received yet");
   // Claude Code runs the command through a shell: exactly the string in settings.
-  const shell = spawnSync(linked.statusLine.command, { shell: true, input: payload(42, 7), env: c.env, encoding: "utf8" });
+  const shell = asClaudeCode(linked.statusLine.command, payload(42, 7), c.env);
   assert.equal(shell.status, 0);
   assert.equal(shell.stdout, "", "no own output: an unlinked person's line stays as before (empty)");
   const ok = JSON.parse(c.run(["claude"]).stdout);
@@ -482,13 +495,17 @@ test("claude link adds only statusLine, keeps every other setting, backs up uniq
 });
 
 test("claude link wraps an existing statusLine: its output and padding stay, unlink restores it", t => {
-  const mine = { type: "command", command: "printf 'MY LINE %s' \"$(cat | head -c 1)\"", padding: 2 };
+  // A command for the shell Claude Code will use here: sh / Git Bash, or PowerShell on a Windows without Git Bash.
+  const powershell = process.platform === "win32" && windowsShell("", process.env, fs.existsSync)[0] === "powershell.exe";
+  const mine = { type: "command", padding: 2, command: powershell
+    ? "$i = [Console]::In.ReadToEnd(); [Console]::Out.Write('MY LINE ' + $i.Substring(0, 1))"
+    : "printf 'MY LINE %s' \"$(cat | head -c 1)\"" };
   const c = claudeFixture(t, { statusLine: mine, theme: "dark" });
   assert.equal(c.kit.linkClaude({ env: c.env }), "linked");
   const linked = c.read();
   assert.equal(linked.statusLine.padding, 2);
   assert.equal(linked.theme, "dark");
-  const shell = spawnSync(linked.statusLine.command, { shell: true, input: payload(10, 20), env: c.env, encoding: "utf8" });
+  const shell = asClaudeCode(linked.statusLine.command, payload(10, 20), c.env);
   assert.equal(shell.stdout, "MY LINE {", "the person's command ran with the same input and drew the line");
   assert.equal(JSON.parse(c.run(["claude"]).stdout).windows[0].usedPercent, 10);
   // Changed by the person afterwards: theirs, untouched by uninstall.
@@ -540,14 +557,75 @@ test("a payload without five_hour keeps the running 5-hour window another sessio
 test("the statusLine uses node as found on PATH, not a versioned install path", t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "node-bin-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.symlinkSync(process.execPath, path.join(dir, "node"));
+  // A link on PATH, as Homebrew's /opt/homebrew/bin/node is: its own path is kept, not what it points to.
+  // Windows makes symlinks only with Developer Mode or admin rights, so there the link case can't be
+  // set up; a plain file on PATH still checks that the PATH entry, not process.execPath, is returned.
+  try { fs.symlinkSync(process.execPath, path.join(dir, "node")); }
+  catch (error) {
+    if (error.code !== "EPERM" || process.platform !== "win32") throw error;
+    t.diagnostic("symlinks not permitted for this Windows account: link resolution NOT VERIFIED here, PATH entry checked with a file");
+    fs.writeFileSync(path.join(dir, "node"), "", { mode: 0o755 });
+  }
   assert.equal(stableNode({ PATH: `${dir}${path.delimiter}/nonexistent` }, "darwin", "/fallback"), path.join(dir, "node"));
   assert.equal(stableNode({ PATH: "/nonexistent" }, "darwin", "/fallback"), "/fallback");
+  // Windows looks for node.exe (or an npm-style node.cmd) on PATH.
+  fs.writeFileSync(path.join(dir, "node.exe"), "");
+  assert.equal(stableNode({ Path: dir }, "win32", "C:\\fallback"), path.join(dir, "node.exe"));
 });
 
 test("the statusLine command quotes paths with spaces and uses forward slashes", () => {
   assert.equal(claudeCommand("C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\a b\\herdr-app\\mods\\usage-bar\\collect.mjs"),
     '"C:/Program Files/nodejs/node.exe" "C:/Users/a b/herdr-app/mods/usage-bar/collect.mjs" claude-statusline');
+  assert.equal(claudeCommand("C:\\n\\node.exe", "C:\\a b\\collect.mjs", true), '& "C:/n/node.exe" "C:/a b/collect.mjs" claude-statusline',
+    "PowerShell needs its call operator before a quoted path");
+});
+
+test("windowsShell: Git Bash as Claude Code finds it, never WSL's bash, else PowerShell", () => {
+  const files = (...list) => (file) => list.map(f => f.toLowerCase()).includes(file.toLowerCase());
+  const git = "C:\\Program Files\\Git";
+  const bash = `${git}\\bin\\bash.exe`;
+  assert.deepEqual(windowsShell("x", { Path: `C:\\Windows\\System32;"${git}\\cmd\\"` }, files(`${git}\\cmd\\git.exe`, bash, "C:\\Windows\\System32\\bash.exe")),
+    [bash, ["-c", "x"]], "Git\\cmd on PATH, quoted with a trailing separator; System32's (WSL) bash.exe ignored");
+  assert.deepEqual(windowsShell("x", { PATH: `${git}\\mingw64\\bin` }, files(`${git}\\mingw64\\bin\\git.exe`, bash))[0], bash);
+  assert.deepEqual(windowsShell("x", { PATH: `${git}\\bin` }, files(`${git}\\bin\\git.exe`, bash))[0], bash, "Git\\bin itself on PATH");
+  assert.deepEqual(windowsShell("x", { Path: `${git}\\cmd`, CLAUDE_CODE_GIT_BASH_PATH: "D:\\g\\bin\\bash.exe" },
+    files(`${git}\\cmd\\git.exe`, bash, "D:\\g\\bin\\bash.exe"))[0], "D:\\g\\bin\\bash.exe", "the variable wins");
+  for (const given of ["D:\\g\\bin\\git.exe", "D:\\missing\\bash.exe"]) {
+    assert.equal(windowsShell("x", { Path: `${git}\\cmd`, CLAUDE_CODE_GIT_BASH_PATH: given }, files(`${git}\\cmd\\git.exe`, bash, "D:\\g\\bin\\git.exe"))[0],
+      bash, `ignored like Claude Code does: ${given}`);
+  }
+  assert.deepEqual(windowsShell("x", { Path: "C:\\Windows\\System32" }, files("C:\\Windows\\System32\\bash.exe")),
+    ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "x"]]);
+});
+
+test("claude link on Windows writes the form of the shell Claude Code will run it with", t => {
+  const c = claudeFixture(t, {});
+  const kit = new Toolkit({ home: c.home, app: false, platform: "win32", log: () => {} });
+  const bin = path.join(c.claudeDir, "..", "bin");
+  kit.linkClaude({ env: { Path: bin, CLAUDE_CONFIG_DIR: c.claudeDir }, node: "C:\\n\\node.exe" });
+  assert.match(c.read().statusLine.command, /^& "C:\/n\/node\.exe" ".*collect\.mjs" claude-statusline$/, "no Git Bash: PowerShell");
+  const gitBash = path.join(bin, "bash.exe");
+  fs.writeFileSync(gitBash, "");
+  assert.equal(kit.linkClaude({ env: { Path: bin, CLAUDE_CONFIG_DIR: c.claudeDir, CLAUDE_CODE_GIT_BASH_PATH: gitBash }, node: "C:\\n\\node.exe" }), "linked");
+  assert.match(c.read().statusLine.command, /^"C:\/n\/node\.exe" ".*collect\.mjs" claude-statusline$/, "Git Bash: no call operator");
+  assert.equal(kit.claudeLink({ CLAUDE_CONFIG_DIR: c.claudeDir }).kind, "toolkit", "both forms are recognised as the Toolkit's");
+});
+
+test("Windows without Git Bash: the link and a wrapped PowerShell statusLine run through PowerShell",
+  { skip: process.platform !== "win32" && "PowerShell is Claude Code's statusLine shell only on Windows" }, t => {
+  const mine = { type: "command", command: "$i = [Console]::In.ReadToEnd(); [Console]::Out.Write('PS ' + $i.Substring(0, 1))" };
+  const c = claudeFixture(t, { statusLine: mine });
+  // PATH without Git: only the fake claude, System32 and Windows PowerShell.
+  const system = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const env = { ...c.env, PATH: [path.join(c.claudeDir, "..", "bin"), system, path.join(system, "WindowsPowerShell", "v1.0")].join(";"), CLAUDE_CODE_GIT_BASH_PATH: "" };
+  assert.equal(windowsShell("", env, fs.existsSync)[0], "powershell.exe");
+  assert.equal(c.kit.linkClaude({ env }), "linked");
+  const command = c.read().statusLine.command;
+  assert.match(command, /^& /);
+  const shell = asClaudeCode(command, payload(15, 25), env);
+  assert.equal(shell.status, 0, shell.stderr);
+  assert.equal(shell.stdout, "PS {", "the person's PowerShell line ran with the same input");
+  assert.equal(JSON.parse(c.run(["claude"]).stdout).windows[0].usedPercent, 15);
 });
 
 // ---- Grid drag & drop over the whole cell ---------------------------------------------------
@@ -811,7 +889,7 @@ test("i18n: choosing a language writes only the language key, in either Mod", ()
 test("installer: --lang picks the message language; the default is English", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-lang-"));
   fs.mkdirSync(path.join(home, "layouts"));
-  const run = (...args) => spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, ...args, "--home", home, "--no-app"], { encoding: "utf8" });
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), ...args, "--home", home, "--no-app"], { encoding: "utf8" });
   try {
     assert.match(run("status").stdout, /^home: /m);
     assert.match(run("status", "--lang", "ko").stdout, /^설정 폴더: /m);
@@ -975,13 +1053,102 @@ test("installer: claude-statusline with other features keeps every option value"
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-args "));
   fs.mkdirSync(path.join(home, "layouts"));
   try {
-    const r = spawnSync(process.execPath, [new URL("../install.mjs", import.meta.url).pathname, "install", "terminal-grid", "claude-statusline", "--home", home, "--no-app", "--lang", "ko"],
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "install", "terminal-grid", "claude-statusline", "--home", home, "--no-app", "--lang", "ko"],
       { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "no-claude") } });
     assert.equal(r.status, 0, r.stderr);
     assert.ok(fs.existsSync(path.join(home, "mods/terminal-grid/main.js")), "installed into --home, not into a folder named --lang");
     assert.match(r.stdout, /설치 완료/);
     assert.match(r.stdout, /Claude Code 미설치로 연동을 건너뜁니다/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+/** Every file under `home` (the fixture's source excepted) with its content. */
+const snapshot = (home) => {
+  const files = {};
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (full === path.join(home, "fixture-source")) continue;
+      if (entry.isDirectory()) { files[`${path.relative(home, full)}/`] = ""; walk(full); }
+      else files[path.relative(home, full)] = fs.readFileSync(full, "utf8");
+    }
+  };
+  walk(home);
+  return files;
+};
+
+test("installer: git-tools without its layout fails before writing anything; other features still install", (t) => {
+  const { kit, home, exists } = fixture(t);
+  fs.cpSync(new URL("../shared/", import.meta.url), path.join(kit.source, "shared"), { recursive: true });
+  fs.rmSync(path.join(home, gitFile));
+  fs.mkdirSync(path.join(home, "mods", "terminal-grid", "i18n"), { recursive: true });
+  fs.writeFileSync(path.join(home, "mods", "terminal-grid", "i18n", "mine.txt"), "the person's own file");
+  fs.writeFileSync(path.join(home, "keys.json"), '{"global":{"ctrl-w":"tab.close"}}');
+  const before = snapshot(home);
+  // What `install all` asks for first (the Usage Bar follows in a second run).
+  assert.throws(() => kit.install(["terminal-grid", "git-tools", "machine-login"]), /Install the git-tools layout first/);
+  assert.deepEqual(snapshot(home), before, "no i18n copy, Mod file, manifest or backup left behind");
+  kit.install(["usage-bar"]);
+  assert.ok(exists("mods/usage-bar/i18n/locales/en.js"), "a feature that doesn't need git-tools isn't blocked");
+});
+
+test("installer: a failure part way restores overwritten files and removes only what this run created", (t) => {
+  const { kit, home, write, exists } = fixture(t);
+  fs.cpSync(new URL("../shared/", import.meta.url), path.join(kit.source, "shared"), { recursive: true });
+  // A git-tools layout the integration can't use: it fails after the Mod files were copied.
+  write(gitFile, { id: "root", type: "row", children: [] });
+  write("mods/terminal-grid/i18n/locales/en.js", "// an i18n file that was here before\n");
+  write("mods/terminal-grid/notes.md", "the person's own file");
+  const before = snapshot(home);
+  assert.throws(() => kit.install(["terminal-grid", "git-tools", "machine-login"]), /work-body\/main/);
+  const after = snapshot(home);
+  // A backup is the only addition: it holds the state before the run.
+  for (const name of Object.keys(after)) if (!name.startsWith("herdr-koboolean-toolkit")) assert.equal(after[name], before[name], name);
+  for (const name of Object.keys(before)) assert.ok(name in after, `kept: ${name}`);
+  assert.equal(exists("mods/machine-login"), false, "a folder this run made is gone");
+  assert.equal(exists("herdr-koboolean-toolkit/manifest.json"), false, "no manifest for an install that didn't happen");
+});
+
+test("installer: status tells a missing git-tools layout, a layout without the Grid and the integration apart", (t) => {
+  const { kit, home } = fixture(t);
+  const lines = [];
+  kit.log = (line) => lines.push(line);
+  const gitLine = () => { lines.length = 0; kit.status(); return lines.find(line => line.startsWith("git-tools ")); };
+  assert.match(gitLine(), /not installed \(git-tools layout present, Grid not integrated\)/);
+  kit.install(["terminal-grid", "git-tools"]);
+  assert.match(gitLine(), /installed 0\.\d+\.\d+/);
+  fs.rmSync(path.join(home, gitFile));
+  assert.match(gitLine(), /not installed \(no layouts\/git-tools\.json/, "a terminal-grid Mod folder alone is not git-tools");
+});
+
+test("installer and Usage Bar name the installer command of this platform, never a hard-coded ./install.sh", async () => {
+  const windows = installerCommand("C:\\Users\\a b\\kit", "win32");
+  // The hint the installer itself prints after `install usage-bar`, with this platform's command.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-hint "));
+  fs.mkdirSync(path.join(home, "layouts"));
+  fs.mkdirSync(path.join(home, "claude"));
+  try {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "install", "usage-bar", "--home", home, "--no-app"],
+      { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "claude") } });
+    assert.equal(r.status, 0, r.stderr);
+    const repo = path.dirname(fileURLToPath(new URL("../install.mjs", import.meta.url)));
+    assert.ok(r.stdout.includes(`: ${installerCommand(repo, process.platform)} install claude-statusline (`), r.stdout);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  for (const language of ["en", "ko"]) {
+    const hint = i18nModule.translate(language, "installer.install.claudeHint", { command: `${windows} install claude-statusline` });
+    assert.ok(hint.includes("& 'C:\\Users\\a b\\kit\\install.ps1' install claude-statusline"), hint);
+    for (const key of ["usage.reason.claude.link", "usage.reason.runtime", "usage.reason.error", "installer.install.claudeHint"]) {
+      assert.doesNotMatch(i18nModule.CATALOGS[language][key], /install\.(sh|ps1)/, `${language} ${key}: the command comes from installerCommand`);
+    }
+  }
+  const usage = usageHarness({ installer: windows });
+  usage.plan = [() => Promise.resolve({ code: 0, stdout: '{"status":"link"}' })];
+  const bar = usage.copy();
+  await bar.tick();
+  await Promise.all(bar.tasks);
+  const shown = usage.shown(usage.copy({ role: "details" })).join("\n");
+  assert.ok(shown.includes(`Run ${windows} install claude-statusline in a terminal`), "the reason names the PowerShell command");
+  assert.doesNotMatch(shown, /\.\/install\.sh/);
 });
 
 test("installer: a shortcut left alone is reported, and restore without a name goes back to the oldest backup", (t) => {
@@ -1213,7 +1380,7 @@ test("collector output: only status, windows and at; a CLI that isn't installed 
 
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-nopath-"));
   t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
-  const collect = new URL("../features/koboolean-usage/mods/usage-bar/collect.mjs", import.meta.url).pathname;
+  const collect = fileURLToPath(new URL("../features/koboolean-usage/mods/usage-bar/collect.mjs", import.meta.url));
   const run = (service, extra = {}) => spawnSync(process.execPath, [collect, service],
     { encoding: "utf8", env: { ...process.env, PATH: empty, CLAUDE_CONFIG_DIR: path.join(empty, "c"), ...extra } });
   for (const service of ["claude", "codex", "gemini"]) {
@@ -1225,9 +1392,13 @@ test("collector output: only status, windows and at; a CLI that isn't installed 
   const c = claudeFixture(t, {});
   c.kit.linkClaude({ env: c.env });
   c.run(["claude-statusline"], payload(12, 34));
-  const ok = JSON.parse(c.run(["claude"]).stdout);
+  const read = c.run(["claude"]);
+  const ok = JSON.parse(read.stdout);
   assert.deepEqual(Object.keys(ok).sort(), ["at", "status", "windows"]);
   assert.deepEqual(Object.keys(ok.windows[0]).sort(), ["minutes", "resetsAt", "usedPercent"]);
+  // `claude auth status` really ran (through cmd.exe on Windows) without Node's DEP0190 warning
+  // for shell:true with an argument list.
+  assert.doesNotMatch(read.stderr, /DEP0190/);
 });
 
 // ---- Machine Login ---------------------------------------------------------------------------------
