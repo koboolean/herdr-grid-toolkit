@@ -11,7 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
@@ -667,7 +667,7 @@ export class Toolkit {
     const tree = readJson(file);
     if (isIntegrated(tree) && !manifest.features[feature]?.keys) throw fail("installer.error.otherGrid", { layout: layoutName });
     if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree, layoutName))); }
-    else if ([compactGridBar(tree), unnestWindowDrag(tree)].some(Boolean)) { this.backup(); writeJson(file, tree); }
+    else if ([compactGridBar(tree), unnestWindowDrag(tree), addRowMeter(tree)].some(Boolean)) { this.backup(); writeJson(file, tree); }
     const entry = (manifest.features[feature] ??= { keys: [] });
     entry.keys ??= [];
     entry.version = VERSION;

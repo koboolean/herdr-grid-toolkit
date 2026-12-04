@@ -21,11 +21,11 @@ import {
   openOverlay, closeOverlay, nextCommand, settings, checking, window as appWindow,
 } from "herdr";
 import {
-  LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
+  BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
   closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { GIT_BUTTONS, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { GIT_BUTTONS, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
@@ -60,6 +60,8 @@ function cancelDrag(cx) {
   cx?.notify();
 }
 const FOCUS_KEY = "terminal-grid.focus";
+/** D19: how the Git buttons show in the top row ("labels" | "icons" | "hidden"), set by the row meter. */
+const ROOM_KEY = "terminal-grid.top-room";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
 
@@ -489,6 +491,24 @@ export default class TerminalGrid extends View {
     openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
   }
 
+  /** D19: the top row's width (window px) decides what the Toolkit's blocks there show (`topRoom`), so
+   *  Herdr's tab bar or the Grid toolbar keeps the window buttons whole. Acts only when that changes:
+   *  the mode buttons' block resized (0 px or its width), the Git buttons told through shared state. */
+  measureRow(width) {
+    if (checking() || width <= 0) return;
+    const tree = layout();
+    const zoom = Number(settings()?.zoom) || 1;
+    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const gitBlock = findNode(tree, GIT_BUTTONS);
+    // Herdr's tab bar shows Changes itself when it is on: then only the Git button is the Toolkit's.
+    const git = gitBlock ? (enabled.includes("changes") ? 1 : 2) : 0;
+    const room = topRoom(width / zoom, { buttons: Boolean(appWindow()?.buttons), panels: enabled.length, git });
+    const bar = findNode(tree, BAR_ID);
+    if (bar && (bar.size?.px ?? TOP_SIZES.bar) !== room.bar) run("layout.resize", { id: BAR_ID, px: room.bar });
+    if (gitBlock && room.git !== "hidden" && !gitBlock.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: room.gitPx });
+    if (shared(ROOM_KEY) !== room.git) setShared(ROOM_KEY, room.git);
+  }
+
   measure(size) {
     const zoom = Number(settings()?.zoom) || 1;
     const axis = props().axis;
@@ -603,8 +623,11 @@ export default class TerminalGrid extends View {
     const side = findNode(layout(), "sidebar");
     const inset = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen
       ? Math.max(5, 78 / (Number(settings()?.zoom) || 1) - (standalone || side?.hidden ? 0 : side?.size?.px ?? 0)) : 5;
+    // D19: the Grid's own tools give way first (they shrink and are cut off), never Files/Changes or
+    // the window buttons after them, which stay whole at the right end in any window width.
     return h_flex().id("tg-bar-root").size_full().items_center().gap(3).pl(inset).pr(5).bg(t.chrome)
       .border_b(1).border_color(t.border)
+      .child(h_flex().id("tg-bar-tools").flex_1().min_w(0).overflow_hidden().items_center().gap(3)
       .child(Button.new("tg-presets").h_flex().items_center().h(24).px(6).gap(5).rounded(5)
         .text_size(11.5).text_color(t.muted).hover(el => el.bg(t.hover))
         .tooltip(tx("grid.mode.grid")).accessibility_label(tx("grid.size.choose"))
@@ -620,10 +643,11 @@ export default class TerminalGrid extends View {
       .when(state.removed.length > 0, el => el.child(iconButton(t, "tg-restore-cell", "plus",
         tx("grid.cell.add"), () => save(restoreCell(load())))))
       .child(iconButton(t, "tg-even-cells", "grid", tx("grid.cell.even"), () => run("terminal-grid.even-cells")))
-      .child(div().flex_1().min_w(0))
-      .when(!standalone, el => el.children(this.panelButtons(t)))
-      .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
-        () => run("layout.switch", { name: backTarget() }))));
+      )
+      .child(h_flex().id("tg-bar-fixed").flex_none().items_center().gap(3)
+        .when(!standalone, el => el.children(this.panelButtons(t)))
+        .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
+          () => run("layout.switch", { name: backTarget() })))));
   }
 
   /** D17/D18: herdr-git's Changes (its Commit panel) and Git (its Log panel) buttons, in the Toolkit's top
@@ -637,12 +661,16 @@ export default class TerminalGrid extends View {
     const tree = layout();
     const panel = findNode(tree, "panel"), body = findNode(tree, "panel-body"), log = findNode(tree, "git-log");
     const herdrChanges = (shared("workspace.panels") ?? ["files", "changes"]).includes("changes");
-    const shown = this.gitMod && log;
-    const button = (id, icon, label, tip, on, action) => Button.new(id).h_flex().h(26).px(8).gap(5).flex_none().items_center()
+    // A narrow window (D19, the row meter's call): icons only (the tooltips keep the names), then none,
+    // so Herdr's tab bar beside them keeps room for its tabs and, on Windows, its window buttons.
+    const room = shared(ROOM_KEY) ?? "labels";
+    const compact = room === "icons";
+    const shown = this.gitMod && log && room !== "hidden";
+    const button = (id, icon, label, tip, on, action) => Button.new(id).h_flex().h(26).px(compact ? 6 : 8).gap(5).flex_none().items_center()
       .rounded(6).text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
       .hover(el => el.bg(t.hover)).tooltip(tip).accessibility_label(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(action).child(svg(icon).size(14)).child(label);
+      .on_click(action).child(svg(icon).size(14)).when(!compact, el => el.child(label));
     const changesOn = Boolean(panel && !panel.hidden && body?.active === "changes");
     const buttons = h_flex().id("tg-git-buttons-row").flex_none().items_center().gap(3)
       .on_size_change((size) => this.fitGit(size.width));
@@ -889,6 +917,7 @@ export default class TerminalGrid extends View {
   render(cx) {
     if (this.role === "git") return this.gitButtons();
     if (this.role === "bar" || this.role === "controls") return this.bar(cx);
+    if (this.role === "measure" && props()?.axis === "row") return div().id(ROW_METER).size_full().on_size_change((size) => this.measureRow(size.width));
     if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size))
       // The width meter sits right under the grid content: its top is the grid's lower edge.
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));

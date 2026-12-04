@@ -19,6 +19,33 @@ export const TOP_ROW_ID = "toolkit-top";
  *  close at its own right end and takes no buttons after them (Herdr 0.1.20). The only OS difference
  *  in the layout; the installer picks it once, for the computer it runs on. */
 export const buttonSide = (platform) => platform === "darwin" ? "right" : "left";
+/** A 0 px tall block under the top row, as wide as it: tells the Grid Mod the row's width (D19). */
+export const ROW_METER = "tg-top-meter";
+/** Widths in the top row (px): the mode buttons' block, a Git button with and without its label. */
+export const TOP_SIZES = { bar: 60, label: 78, icon: 32, pad: 6 };
+
+/** D19: what the Toolkit's top-row blocks may show in a row `row` px wide, so that Herdr's tab bar (or
+ *  the Grid toolbar in its place) keeps `+`, Files/Changes (`panels` shown) and, when the system draws
+ *  none (`buttons`), the window's minimize/maximize/close whole: the Toolkit gives way first, Git labels,
+ *  then the Git buttons, then the mode buttons. `git`: how many Git buttons there are. */
+export function topRoom(row, { buttons = true, panels = 0, git = 0 } = {}) {
+  const keep = (buttons ? 135 : 45) + panels * 80;
+  const avail = row - keep;
+  const bar = avail >= TOP_SIZES.bar ? TOP_SIZES.bar : 0;
+  const left = avail - bar;
+  const labels = git * TOP_SIZES.label + TOP_SIZES.pad, icons = git * TOP_SIZES.icon + TOP_SIZES.pad;
+  const shown = !git ? "hidden" : left - labels >= 160 ? "labels" : left >= icons ? "icons" : "hidden";
+  return { bar, git: shown, gitPx: shown === "labels" ? labels : shown === "icons" ? icons : 0 };
+}
+
+/** The row meter under the Toolkit's top row; false when there is no top row or it has one. Changes `tree`. */
+export function addRowMeter(tree) {
+  const work = [...nodes(tree)].find(({ node }) => node.children?.some((child) => child.id === TOP_ROW_ID))?.node;
+  if (!work || work.type !== "column" || findNode(tree, ROW_METER)) return false;
+  work.children.splice(work.children.findIndex((child) => child.id === TOP_ROW_ID) + 1, 0,
+    { id: ROW_METER, type: "block", size: { px: 0 }, resizable: false, content: { mod: MOD, props: { role: "measure", axis: "row" } } });
+  return true;
+}
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
 
@@ -286,6 +313,7 @@ export function installGrid(tree, layout = GIT_LAYOUT, { side = "left" } = {}) {
   else if (tabs?.id === TOP_ROW_ID) tabs.children.push({ ...bar, window_drag: true });
   else if (tabs) tabs.children.push(bar);
   else addToStatusRow(next, bar);
+  addRowMeter(next);
   configureGrid(next);
   configureToolbar(next, false);
   return next;
@@ -309,6 +337,8 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
   }
   if (tabs) tabs.children = tabs.children.filter(child => child.id !== BAR_ID);
   else removeFromStatusRow(next, BAR_ID);
+  const meter = only(next, (node) => node.id === ROW_METER);
+  if (meter) meter.parent.children = meter.parent.children.filter((child) => child !== meter.node);
   return next;
 }
 
