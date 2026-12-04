@@ -23,11 +23,18 @@ Herdr에 Cross-Space Terminal Grid와 Machine Login 버튼을 추가하고, herd
 | 백업 | `./install.sh backup` | `.\install.ps1 backup` |
 | 설정 복원 | `./install.sh restore BACKUP_NAME` | `.\install.ps1 restore BACKUP_NAME` |
 | 기존 환경에 Toolkit 레이아웃 추가 | `./install.sh install toolkit-layout` | `.\install.ps1 install toolkit-layout` |
-| 현재 Herdr main으로 Toolkit 레이아웃 다시 만들기 | `./install.sh install toolkit-layout --rebuild` | `.\install.ps1 install toolkit-layout --rebuild` |
+| Toolkit 디자인으로 레이아웃 다시 만들기(아래 참고) | `./install.sh install toolkit-layout --rebuild` | `.\install.ps1 install toolkit-layout --rebuild` |
+| 기능 하나 설치·업데이트 | `./install.sh install machine-login` | `.\install.ps1 install machine-login` |
+| 기능 하나 제거 | `./install.sh uninstall machine-login` | `.\install.ps1 uninstall machine-login` |
+| Toolkit이 설치한 것 모두 제거 | `./install.sh uninstall all` | `.\install.ps1 uninstall all` |
 | herdr-git git-tools에 통합(선택) | `./install.sh install git-tools` | `.\install.ps1 install git-tools` |
 | git-tools의 Grid 통합 제거 | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
 
 `install all`은 Toolkit 레이아웃(`toolkit-layout`), Terminal Grid Mod, Machine Login을 설치하며 herdr-git이 필요하지 않습니다. `git-tools` 통합은 이미 설치되어 있을 때만 포함합니다. `update all`은 **이미 설치된 기능만** 업데이트하고 새 기능을 추가하지 않습니다. 그래서 기존 `git-tools` 환경은 그대로 유지되며, `install toolkit-layout`을 실행하기 전까지 새 레이아웃이 생기지 않습니다. 아직 아무것도 설치하지 않았다면 `update all`은 `install all`과 같습니다. 기능 이름으로 `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`를 지정할 수 있습니다. `uninstall all`은 Toolkit이 설치한 것을 모두 제거합니다(herdr-git 자체는 제거하지 않음). 설치나 업데이트를 실행하면 이전 버전의 Usage Bar도 한 번 정리합니다([사용량(제거됨)](#사용량제거됨) 참고).
+
+**`update all`과 `--rebuild`.** `update all`은 사용 중인 Toolkit 레이아웃을 유지합니다. 없는 Toolkit 구성 요소만 추가하고 Toolkit 자체 컨트롤의 순서만 맞추므로 크기, 패널, Grid, 다른 Mod가 추가한 블록이 그대로입니다. `install toolkit-layout --rebuild`는 레이아웃을 Toolkit 디자인으로 새로 씁니다. 이전 파일은 먼저 백업되고, 화면에 표시 중일 때는 거부되며, 다른 Mod가 추가한 블록(예: 외부 Usage Bar)은 새 파일에 없으므로 다시 배치해야 합니다. `--force`는 직접 수정한 레이아웃을 `uninstall toolkit-layout`으로 제거할 때(백업 후)와 `herdr-app` 없이 설치를 진행할 때만 쓰이며, 다른 보호는 바뀌지 않습니다.
+
+단축키: 레이아웃 전환은 macOS Cmd+Shift+L, Windows Ctrl+Shift+L. Grid 전환은 macOS Cmd+Option+G, Windows Ctrl+Shift+G(키가 비어 있을 때).
 
 Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사용합니다. 설치기는 변경 전 백업 경로를 출력합니다. 설정 복원으로 레이아웃과 키 설정을 되돌릴 수 있습니다.
 
@@ -80,7 +87,7 @@ Herdr 0.1.18에는 Mod용 언어 설정이나 번역 API가 없어 Toolkit이 �
 3. 셀 경계를 드래그해 행 높이와 같은 행 안의 열 너비를 변경합니다. 균등 분할 버튼으로 복원합니다.
 4. 폰트는 터미널 영역과 분할 비율에 맞춰 자동 조절됩니다. `−`와 `+`로 7–32px 범위에서 바꾸고 `↺`로 자동 크기를 복원합니다.
 5. 일반 터미널 아이콘으로 탭 목록을 복원합니다. 대상 키가 비어 있으면 macOS의 `Cmd+Alt+G` 또는 Windows의 `Ctrl+Shift+G`로 전환할 수 있습니다. Grid에서는 Pane 사이 이동(`pane.go`)에 쓰는 모든 키가 셀 사이를 이동합니다. Herdr macOS 키맵은 `Cmd+Alt+방향키`, Windows 키맵은 `Alt+방향키`와 `Alt+H/J/K/L`입니다.
-6. Grid 모드에서 사이드바나 탭 바의 Space, Agent, 탭을 선택하면 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 그대로 유지됩니다. Grid가 표시된 동안의 변화만 반영합니다. 진입 직전에 화면 갱신 없이(화면 잠금, 명령) 선택한 Space 때문에 Grid가 표시되자마자 종료되는 일은 더 이상 없습니다(D23). Herdr는 이런 클릭을 Mod에 이벤트로 알려 주지 않으므로, Grid는 선택된 Space나 탭이 바뀌는 것을 신호로 사용합니다. 선택된 Space나 탭이 바뀌거나, 키보드 포커스가 Grid 셀에서 현재 표시된 Agent의 Pane으로 옮겨 가면(그 Agent를 다시 선택한 경우) Grid를 종료합니다. 현재 표시된 Space를 다시 선택하는 것은 Herdr가 알려 주는 변화가 없어 Grid가 유지되므로, Grid 버튼이나 단축키를 사용하세요. 키보드 포커스가 한 번도 Grid 셀에 간 적이 없는 경우(빈 Grid)에 현재 Agent를 다시 선택해도 포커스 변화가 없어 같습니다. Grid 셀 포커스, 사이드바 접기·크기 조절, 메뉴, 상태 변경, 터미널이 끝난 셀, Usage Bar 조작으로는 Grid가 종료되지 않습니다.
+6. Grid 모드에서 사이드바나 탭 바의 Space, Agent, 탭을 선택하면 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 그대로 유지됩니다. Grid가 표시된 동안의 변화만 반영합니다. 진입 직전에 화면 갱신 없이(화면 잠금, 명령) 선택한 Space 때문에 Grid가 표시되자마자 종료되는 일은 더 이상 없습니다(D23). Herdr는 이런 클릭을 Mod에 이벤트로 알려 주지 않으므로, Grid는 선택된 Space나 탭이 바뀌는 것을 신호로 사용합니다. 선택된 Space나 탭이 바뀌거나, 키보드 포커스가 Grid 셀에서 현재 표시된 Agent의 Pane으로 옮겨 가면(그 Agent를 다시 선택한 경우) Grid를 종료합니다. 현재 표시된 Space를 다시 선택하는 것은 Herdr가 알려 주는 변화가 없어 Grid가 유지되므로, Grid 버튼이나 단축키를 사용하세요. 키보드 포커스가 한 번도 Grid 셀에 간 적이 없는 경우(빈 Grid)에 현재 Agent를 다시 선택해도 포커스 변화가 없어 같습니다. Grid 셀 포커스, 사이드바 접기·크기 조절, 메뉴, 상태 변경, 터미널이 끝난 셀, 외부 Usage Bar 조작으로는 Grid가 종료되지 않습니다.
 
 Grid를 줄이면 보이지 않는 슬롯은 기억되고 다시 확장할 때 복원됩니다. 행·열 배치, 크기 비율, 수동 폰트는 구성별로 관리합니다. 정상적인 모드 전환으로 Shell의 소속이나 PID가 바뀌지 않습니다.
 
@@ -107,6 +114,21 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
 - `install usage-bar`, `install claude-statusline`, `--dock`은 이제 Usage 지원이 제거되었다는 안내만 출력합니다. `uninstall usage-bar`와 `uninstall claude-statusline`은 이전 설치를 정리하는 이름으로만 남아 있으며 다른 일은 하지 않습니다.
 - Usage Mod는 별개입니다. Koboolean Toolkit 레이아웃에 배치하는 방법은 다른 레이아웃과 같으며(그 Mod의 `mod.json` `place` 또는 자체 설치기), Toolkit의 `update`와 `uninstall`은 그 Mod를 건드리지 않습니다.
 
+## 선택적 외부 Mod
+
+[herdr-git](https://github.com/ukkiee/herdr-git)과 [berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)의 Usage Bar는 별도 프로젝트이며 각자의 안내에 따라 설치합니다. 둘 다 필수가 아니고, Toolkit은 그 뷰를 배치할 뿐 변경·업데이트·제거하지 않습니다. 권장 설치 순서:
+
+1. Herdr(한 번 실행).
+2. Koboolean Toolkit: `install all`.
+3. herdr-git(선택). 설치 후 `update all`을 한 번 실행하면 Toolkit이 그 뷰를 Toolkit 레이아웃에 넣습니다.
+4. 외부 Usage Bar(선택).
+
+**외부 Usage Bar(`usage-bar`).** 그 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환합니다. 복제본에는 Toolkit 단축키(`layout:koboolean-toolkit` 섹션의 Grid 전환, 셀 이동, 안전한 닫기)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치한 뒤, `layouts/koboolean-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`. 그러면 두 모드에서 표시되며, Toolkit의 `update all`과 `uninstall`은 그 파일과 블록을 건드리지 않고, `--rebuild`는 블록을 유지하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다. Windows는 지원하지 않습니다(BLOCKED_UPSTREAM).
+
+**플랫폼.** macOS(Apple Silicon)와 Windows 11: 실제 환경에서 확인. Linux: NOT_VERIFIED. Windows의 외부 Usage Bar와 이 컴퓨터 폴더에서의 herdr-git(`env`): BLOCKED_UPSTREAM.
+
+**herdr-git 버전과 브랜치 위젯.** `bac5e44` 이후의 herdr-git은 브랜치 위젯을 블록 아래쪽에 그립니다. `05ef5c9` 이후 만든 Toolkit 레이아웃은 위젯 블록 위아래에 4px 여백을 두어 어느 버전에서든 다른 버튼과 높이가 맞습니다. 그 전에 만든 레이아웃은 블록을 그대로 유지합니다(`update all`은 이미 배치된 블록을 다시 쓰지 않음). 이전 herdr-git에서는 그대로 맞고, herdr-git을 `bac5e44` 이후로 업데이트하면 위젯이 약 4px 아래에 놓일 수 있습니다. 이때는 `git-vcs-widget` 블록에 `"padding": [4, 0], "background": "chrome"`(새 설치가 쓰는 값)을 추가하거나, `--rebuild` 후 다른 Mod의 블록을 다시 배치합니다. 최신 herdr-git에서 위젯 아래 구분선이 빠지는 것은 herdr-git 자체 렌더링입니다(BLOCKED_UPSTREAM).
+
 ## Machine Login
 
 `hc machine add`로 추가한 Machine에 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`과 Copy 버튼을 표시합니다. Machine Login은 사이드바(Toolkit 레이아웃, 그리고 통합한 경우 `git-tools`)의 Spaces 아래에 해당 Machine마다 한 줄을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 제공합니다.
@@ -130,7 +152,7 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
 - **버튼:** **Changes**(Commit 패널)와 **Git**(Log 패널)이 상단 행의 터미널·Grid 버튼 옆에 있으며([상단 행](#toolkit-레이아웃과-herdr-git) 참고) 일반 모드와 Grid 모드에서 같습니다. herdr-git이 없으면 이 두 버튼만 빠집니다. 각각 해당 패널을 표시하거나 숨기며, herdr-git 자체 동작(Changes 버튼의 `layout.select` + `layout.show`, `cmd-shift-g`와 같은 `layout.toggle git-log`)을 실행합니다. Herdr 탭 바에 Changes 버튼이 보이는 동안(설정의 작업 공간 패널)에는 같은 패널을 열므로 Changes 버튼을 표시하지 않습니다. Herdr의 Files·Changes 설정은 바꾸지 않습니다. (D18 이전에는 하단 행에 있었으며 `update all`이 옮깁니다.)
 - **대상 저장소:** herdr-git 자체 기준을 따릅니다. 포커스된 Pane의 폴더, Grid 모드에서는 포커스된 셀의 터미널(그 Machine), 그 외에는 Space 폴더입니다.
 - **설치 순서:** herdr-git을 먼저 설치했다면 `install all`이 패널을 추가합니다. 나중에 설치했다면 `.\install.ps1 update all`(`./install.sh update all`)을 한 번 실행하세요(자동 감시 없음). herdr-git을 제거하면 패널은 저절로 숨고(Mod가 없는 숨김 블록은 Herdr가 숨긴 채 유지) 버튼은 1분 안에 사라지며, 다음 `update`가 레이아웃에서 패널을 뺍니다. 다시 설치한 뒤 `update`하면 닫힌 상태로 다시 추가됩니다. `status`에 현재 상태가 표시됩니다. Toolkit을 제거해도 herdr-git은 그대로입니다.
-- **Windows (BLOCKED_UPSTREAM):** herdr-git은 환경 변수를 넘길 때(저장소를 찾는 단계부터) `env`로 `git`을 실행하며, Herdr의 `exec`에는 환경 변수를 직접 넘기는 방법이 없습니다. Git for Windows의 `env.exe`는 PATH에 없는 `Git\usr\bin`에 있어(PATH에는 `Git\cmd`만 있음) 이 컴퓨터의 폴더에서는 패널에 `herdr.exec: cannot run env: program not found`가 표시됩니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 다른 Machine의 폴더(원격 Space나 Grid 셀)는 동작합니다. Toolkit은 이를 우회하지 않습니다(PATH 변경, `env.exe` 복사, WSL 전환 없음). Toolkit의 나머지 기능(Grid, Usage Bar, Machine Login, 레이아웃, 창 제어)은 영향을 받지 않습니다.
+- **Windows (BLOCKED_UPSTREAM):** herdr-git은 환경 변수를 넘길 때(저장소를 찾는 단계부터) `env`로 `git`을 실행하며, Herdr의 `exec`에는 환경 변수를 직접 넘기는 방법이 없습니다. Git for Windows의 `env.exe`는 PATH에 없는 `Git\usr\bin`에 있어(PATH에는 `Git\cmd`만 있음) 이 컴퓨터의 폴더에서는 패널에 `herdr.exec: cannot run env: program not found`가 표시됩니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 다른 Machine의 폴더(원격 Space나 Grid 셀)는 동작합니다. Toolkit은 이를 우회하지 않습니다(PATH 변경, `env.exe` 복사, WSL 전환 없음). Toolkit의 나머지 기능(Grid, Machine Login, 레이아웃, 창 제어)은 영향을 받지 않습니다.
 - **브랜치 위젯 하단 구분선(D28, BLOCKED_UPSTREAM, 릴리스 차단 아님):** herdr-git `3c891cf84c66bee71c5f03dae98f6b57673b47ba`(macOS M1에서 확인)에서는 상단 행의 하단 구분선이 브랜치 위젯 아래에서 끊깁니다. 이 행의 선은 각 블록이 직접 그리는데(Herdr 탭 바, Toolkit 버튼), herdr-git 위젯은 `140b9bb`에서는 그렸고 지금은 그리지 않습니다. Herdr 레이아웃 속성으로는 밖에서 같은 선을 이어 그릴 수 없습니다(`border`는 네 변 모두, `padding`은 위아래 같은 값, 그라데이션 `background`는 두 색만 받아 띠가 되고, herdr-git이 블록 id로 너비를 조절하므로 블록을 감쌀 수도 없음). 기능에는 영향이 없습니다. 위젯은 동작하고 다른 버튼과 높이도 맞습니다. Toolkit은 우회하지 않습니다(자기 선 유지, 선 전용 블록·위치 계산·herdr-git 버전 고정 없음). herdr-git 위젯이 선을 다시 그려야 해결됩니다.
 
 ## 문제 해결
