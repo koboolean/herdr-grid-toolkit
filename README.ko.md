@@ -187,6 +187,13 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
   - 범위가 정해지기 전 임시 저장소에서 팝업의 Git 동작(체크아웃, 커밋, 푸시)을 한 번 실행했습니다. 이는 herdr-git의 기능으로 이제 OUT_OF_SCOPE입니다.
   - 두 번 관찰했으나 네 번의 시도에서 재현되지 않음: 일반 모드에서 브랜치 선택기를 누르자 Grid가 표시된 경우(그 시점 사용자 입력 가능성 배제 못 함).
   - 미검증: Herdr 재시작(승인 필요), Light 테마(정확한 원복 방법 없음).
+- macOS 27.2, Herdr 0.1.20, M3 Max, `b9b845b` 릴리스 회귀(Windows 최종 변경 반영 후, 실제 마우스·키보드):
+  - `npm test` 85건 모두 통과(`/bin/sh` 래퍼 테스트도 실행, 건너뜀 없음).
+  - 사용 중인 환경에서 `update all`은 Toolkit 레이아웃의 상단 행만 바꿨습니다(D26: 두 모드 모두 Changes, 브랜치 위젯, Git, 터미널, Grid 순서, 버튼 중복 없음). 반복 실행 시 변경과 백업이 없었고, 단축키·설정·`window.json`·`main`·`git-tools`·Claude 설정(statusLine 재생성 없음)·외부 Usage Bar 파일과 하단 블록은 그대로였습니다.
+  - D27: 위젯이 짧은 브랜치 이름에 맞고, Git 저장소가 없는 Space·Grid 셀에서는 빈 공간 없이 접히며, 저장소로 돌아가면 다시 표시됩니다. 좁은 창에서 자리를 내주고 원래 크기에서 돌아옵니다.
+  - Grid: 버튼과 `Cmd+Option+G` 진입·종료, 저장된 Grid 즉시 복귀, 방향키, 크기 선택표, D9·D9-1 종료, 셀 초기화, 모든 셀 초기화(취소·초기화, Grid 모드 유지, 터미널 9개 유지), 빈 Grid 즉시 복귀. 확인 후 Grid를 정확히 복원했습니다.
+  - herdr-git 연동: Grid 모드에서 팝업·Changes·Log가 Grid를 종료하지 않고 열리고 닫혔으며 셀의 저장소를 따랐습니다. 외부 Usage Bar는 두 모드와 좁은 창에서 Herdr 상태와 함께 표시됐습니다. Machine Login은 로그인이 필요한 Machine을 표시했습니다(로그인은 하지 않음).
+  - 미검증: Herdr 재시작(승인 필요), Light 테마, 최대화(창이 이미 화면을 채움), Usage Bar의 Claude 표시(Keychain 접근은 사용자가 승인할 사항).
 - Windows 11 (26300), Herdr 0.1.20, hc 0.1.23, Node.js 26, D21–D24·D26 최종 확인(`7cf7880`과 수정 사항, 실제 마우스·키보드):
   - `npm test` 84건 중 83건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트).
   - D22: `update all`이 Toolkit Usage Bar를 정리했습니다. Claude Code statusLine(Toolkit 연동 전에도 없었고 지금도 없음, 나머지 설정은 그대로, 실행 중인 세션은 계속 동작), Toolkit 레이아웃의 슬롯, `git-tools`의 dock 행(dock 전 파일과 내용이 같음: 노드와 값이 같고 키 순서만 Herdr 방식), Mod 파일 9개와 캐시 2개입니다. 이 컴퓨터에는 이전 Usage Mod가 없었습니다. 반복 실행은 아무것도 바꾸지 않았고 백업도 만들지 않았습니다(한 번 매니페스트의 백업 목록만 갱신). 임시 폴더에서 `usageRetired`가 업데이트마다 다른 Usage Mod의 `.claude-quota.json`을 Toolkit 것으로 보고 지우는 것을 재현해 수정했습니다(`7c59304`).
