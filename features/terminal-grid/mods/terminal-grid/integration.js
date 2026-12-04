@@ -12,8 +12,63 @@ export const STACK_ID = "tg-git-terminal-mode";
 /** The Toolkit's bottom row in a sheet layout (Herdr 0.1.20 `main` has no status row). */
 export const STATUS_ROW_ID = "toolkit-status";
 const TAB_STACK = "tg-tab-mode";
+/** The Toolkit layout's top row (D18): Herdr's tab bar and the Toolkit's buttons. */
+export const TOP_ROW_ID = "toolkit-top";
+/** Where the Toolkit's buttons go in that row: right of the tab bar where the system draws the window
+ *  buttons (macOS, as in git-tools), else left of it, because Herdr's tab bar draws minimize/maximize/
+ *  close at its own right end and takes no buttons after them (Herdr 0.1.20). The only OS difference
+ *  in the layout; the installer picks it once, for the computer it runs on. */
+export const buttonSide = (platform) => platform === "darwin" ? "right" : "left";
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
+
+/** The Koboolean Toolkit layout before the Grid, Usage Bar, Machine Login and herdr-git go in (D18):
+ *  one design on every OS, the one macOS git-tools shows, made of Herdr's shipped Mods (workspace-chrome,
+ *  spaces, agents, tabs, pane, files, changes, workspace-status) as Herdr 0.1.18's `main` placed them.
+ *  Only the window's own controls differ by OS, and those Mods draw them (traffic lights on macOS, the
+ *  tab bar's minimize/maximize/close elsewhere). The top row holds the tab bar; the Toolkit's buttons
+ *  go beside it (`buttonSide`). Nothing here comes from herdr-git. */
+export function toolkitBase() {
+  return {
+    id: "root", type: "row", title: "Koboolean Toolkit",
+    titlebar: "none", traffic_lights: [12, 16], background: "canvas", terminal_padding: [14, 12],
+    divider: { width: 1, color: "border" },
+    children: [
+      { id: "sidebar", type: "column", size: { px: 268 }, min: 44, max: 480, background: "chrome", resizable: false, children: [
+        { id: "brand", type: "block", size: { px: 46 }, window_drag: true, content: { mod: "workspace-chrome" } },
+        { id: "sidebar-lists", type: "column", children: [
+          { id: "spaces", type: "block", size: { weight: 1 }, content: { mod: "spaces" } },
+          { id: "agents", type: "block", size: { weight: 1 }, content: { mod: "agents" } },
+        ] },
+        { id: "sidebar-footer", type: "block", size: { px: 69 }, content: { mod: "workspace-chrome", props: { footer: true } } },
+      ] },
+      { id: "work", type: "column", resizable: false, children: [
+        { id: TOP_ROW_ID, type: "row", size: { px: 42 }, resizable: false, children: [
+          { id: "tabs", type: "block", window_drag: true, content: { mod: "tabs" } },
+        ] },
+        { id: "work-body", type: "row", padding: 8, gap: 8, children: [
+          { id: "main", type: "block", content: { tab: "active", pane: {
+            gap: 8, radius: 10, background: "background", lone: true,
+            border: { width: 1, color: "border" }, focus: { width: 1, color: "accent" },
+            header: { content: { mod: "pane" }, height: 30, position: "top", reveal: "always" },
+          } } },
+          { id: "panel", type: "column", hidden: true, size: { px: 368 }, min: 280, max: 900, children: [
+            { id: "panel-body", type: "stack", active: "files", children: [
+              { id: "files", type: "block", content: { mod: "files" } },
+              { id: "changes", type: "block", content: { mod: "changes" } },
+            ] },
+          ] },
+        ] },
+        { id: "status-row", type: "row", size: { px: 28 }, resizable: false, children: [
+          { id: "status", type: "block", size: { weight: 1 }, content: { mod: "workspace-status" } },
+        ] },
+      ] },
+    ],
+  };
+}
+
+/** True for a Toolkit layout of the D18 design (its top row is there). */
+export const toolkitDesign = (tree) => findNode(tree, TOP_ROW_ID)?.type === "row";
 
 /** The tab bar block and the node holding it: herdr-git's `git-tabs` row (Herdr 0.1.18 `main`), or the
  *  one `sheet-tabs` block (Herdr 0.1.20 `main`). Null when there is neither. */
@@ -88,10 +143,10 @@ function configureGrid(tree) {
   grid.children = measured;
 }
 
-/** herdr-git's `git-tabs` row holding Herdr's `tabs` block (layouts built from Herdr 0.1.18's
- *  `main` on macOS), else null: then the layout is a sheet one and nothing goes in the tab bar. */
+/** The Toolkit's top row (D18) or herdr-git's `git-tabs` row holding Herdr's `tabs` block (layouts
+ *  built from Herdr 0.1.18's `main` on macOS), else null: then the layout is a sheet one and nothing goes in the tab bar. */
 function legacyTabs(tree) {
-  const row = findNode(tree, "git-tabs");
+  const row = findNode(tree, TOP_ROW_ID) ?? findNode(tree, "git-tabs");
   return row?.type === "row" && row.children?.some((child) => child.id === "tabs" || child.id === TAB_STACK) ? row : null;
 }
 
@@ -128,13 +183,14 @@ const GIT_LOG = "git-log";
 /** `tree` with herdr-git's panels and the Toolkit's Git buttons: { tree, original } (original: the
  *  `changes`/`files` contents to put back), or null when it has them or no place for them. */
 export function addGitPanels(tree, source) {
-  if (legacyTabs(tree) || findNode(tree, GIT_LOG) || findNode(tree, GIT_BUTTONS) || findNode(tree, GIT_WRAP)) return null;
+  if (findNode(tree, "git-tabs") || findNode(tree, GIT_LOG) || findNode(tree, GIT_BUTTONS) || findNode(tree, GIT_WRAP)) return null;
   const next = clone(tree);
   const body = only(next, (node) => node.id === "work-body");
   const stack = findNode(next, "panel-body");
   const changes = stack?.children?.find((child) => child.id === "changes");
   const files = stack?.children?.find((child) => child.id === "files");
-  const row = findNode(next, STATUS_ROW_ID);
+  // D18 layouts: the top row, left of the Grid's mode buttons. Older sheet Toolkit layouts: the bottom row.
+  const row = findNode(next, TOP_ROW_ID) ?? findNode(next, STATUS_ROW_ID);
   if (!body?.parent || !changes || !files || !row?.children) return null;
   const original = { changes: changes.content ?? null, files: files.content ?? null };
   body.parent.children[body.parent.children.indexOf(body.node)] =
@@ -143,7 +199,8 @@ export function addGitPanels(tree, source) {
   files.content = clone(source.files);
   const at = row.children.findIndex((child) => child.id === BAR_ID);
   row.children.splice(at < 0 ? row.children.length : at, 0,
-    { id: GIT_BUTTONS, type: "block", size: { px: 150 }, content: { mod: MOD, props: { role: "git" } } });
+    { id: GIT_BUTTONS, type: "block", size: { px: 150 }, ...(row.id === TOP_ROW_ID && { window_drag: true }),
+      content: { mod: MOD, props: { role: "git" } } });
   return { tree: next, original };
 }
 
@@ -159,7 +216,9 @@ export function removeGitPanels(tree, original) {
   for (const child of findNode(next, "panel-body")?.children ?? []) {
     if (["changes", "files"].includes(child.id) && child.content?.mod === "git-tools" && original?.[child.id]) child.content = original[child.id];
   }
-  if (buttons) removeFromStatusRow(next, GIT_BUTTONS);
+  const top = findNode(next, TOP_ROW_ID);
+  if (top?.children?.some((child) => child.id === GIT_BUTTONS)) top.children = top.children.filter((child) => child.id !== GIT_BUTTONS);
+  else if (buttons) removeFromStatusRow(next, GIT_BUTTONS);
   return next;
 }
 
@@ -202,7 +261,7 @@ function restoreFont(tree, saved) {
  *  wherever it sits (herdr-git's `work-body`, Herdr 0.1.20's `sheet`). The mode button goes in
  *  herdr-git's `git-tabs` row when there is one, else in the Toolkit's bottom row. Throws before
  *  changing anything when the layout has neither, or more than one active-tab block. */
-export function installGrid(tree, layout = GIT_LAYOUT) {
+export function installGrid(tree, layout = GIT_LAYOUT, { side = "left" } = {}) {
   const next = clone(tree);
   const slot = only(next, (node) => node.type === "block" && node.content?.tab === "active");
   const tabs = legacyTabs(next);
@@ -223,7 +282,9 @@ export function installGrid(tree, layout = GIT_LAYOUT) {
     children: [original, { id: GRID_ID, type: "column", gap: 0, children: gridChildren() }],
   };
   const bar = { id: BAR_ID, type: "block", size: { px: 60 }, content: { mod: MOD, props: { role: "bar", integrated: true } } };
-  if (tabs) tabs.children.push(bar);
+  if (tabs?.id === TOP_ROW_ID && side === "left") tabs.children.unshift({ ...bar, window_drag: true });
+  else if (tabs?.id === TOP_ROW_ID) tabs.children.push({ ...bar, window_drag: true });
+  else if (tabs) tabs.children.push(bar);
   else addToStatusRow(next, bar);
   configureGrid(next);
   configureToolbar(next, false);

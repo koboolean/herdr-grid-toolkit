@@ -25,7 +25,7 @@ import {
   closeCell, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { GIT_BUTTONS, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and the Usage Bar redraw at once).
@@ -272,9 +272,14 @@ export default class TerminalGrid extends View {
       // follow, checked when the block starts and once a minute, not on every render.
       const look = (cx) => cx.spawn(async (cx) => {
         const found = await readTextFile(`${appHome()}/mods/git-tools/mod.json`).catch(() => null);
-        if ((found !== null) !== this.gitMod) { this.gitMod = found !== null; cx.notify(); }
+        if ((found !== null) !== this.gitMod) {
+          this.gitMod = found !== null;
+          // Back from 0 px: room for the buttons first, then fitGit measures them.
+          if (this.gitMod && !findNode(layout(), GIT_BUTTONS)?.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: 150 });
+          cx.notify();
+        }
       });
-      this.gitMod = false;
+      this.gitMod = null;   // not known yet: nothing is fitted before the first look
       look(cx);
       cx.timer.every(60_000, look);
       return;
@@ -621,29 +626,46 @@ export default class TerminalGrid extends View {
         () => run("layout.switch", { name: backTarget() }))));
   }
 
-  /** D17: herdr-git's Changes (its Commit panel) and Git (its Log panel) buttons, in the Toolkit's bottom
-   *  row left of the Grid's mode buttons, so they are there in both modes. They run herdr-git's own
-   *  steps on its own nodes (`panel` with panel-body's `changes`; `git-log`). Changes is left out
-   *  when Herdr's tab bar shows its Changes button (workspace.panels), which opens the same panel. */
+  /** D17/D18: herdr-git's Changes (its Commit panel) and Git (its Log panel) buttons, in the Toolkit's top
+   *  row left of the Grid's mode buttons (older layouts: the bottom row), so they are there in both modes.
+   *  They run herdr-git's own steps on its own nodes (`panel` with panel-body's `changes`; `git-log`).
+   *  They look like the tab bar's Files/Changes buttons. The block is as wide as the buttons it shows
+   *  (`fitGit`), none when it shows none, so no gap is left. Changes is left out when Herdr's tab bar
+   *  shows its Changes button (workspace.panels), which opens the same panel. */
   gitButtons() {
     const t = theme();
     const tree = layout();
     const panel = findNode(tree, "panel"), body = findNode(tree, "panel-body"), log = findNode(tree, "git-log");
-    const shown = this.gitMod && log;
     const herdrChanges = (shared("workspace.panels") ?? ["files", "changes"]).includes("changes");
-    const button = (id, icon, label, tip, on, action) => Button.new(id).h_flex().h(22).px(7).gap(5).flex_none().items_center()
-      .rounded(5).text_size(11.5).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+    const shown = this.gitMod && log;
+    const button = (id, icon, label, tip, on, action) => Button.new(id).h_flex().h(26).px(8).gap(5).flex_none().items_center()
+      .rounded(6).text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
       .hover(el => el.bg(t.hover)).tooltip(tip).accessibility_label(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(action).child(svg(icon).size(13)).child(label);
+      .on_click(action).child(svg(icon).size(14)).child(label);
     const changesOn = Boolean(panel && !panel.hidden && body?.active === "changes");
-    return h_flex().id("tg-git-root").size_full().items_center().justify_end().gap(3).px(3).bg(t.chrome)
+    const buttons = h_flex().id("tg-git-buttons-row").flex_none().items_center().gap(3)
+      .on_size_change((size) => this.fitGit(size.width));
+    return h_flex().id("tg-git-root").size_full().overflow_hidden().items_center().justify_end().px(3).bg(t.chrome)
+      .border_b(1).border_color(t.border)
+      .child(buttons
       .when(shown && !herdrChanges, el => el.child(button("tg-git-changes", "mods/changes/changes.svg", tx("grid.git.changes"), tx("grid.git.changesTip"), changesOn, () => {
         if (changesOn) run("layout.hide", { id: "panel" });
         else { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); }
       })))
       .when(shown, el => el.child(button("tg-git-log", "mods/workspace-chrome/git-branch.svg", tx("grid.git.log"), tx("grid.git.logTip"),
-        !log.hidden, () => run("layout.toggle", { id: "git-log" }))));
+        !log.hidden, () => run("layout.toggle", { id: "git-log" })))));
+  }
+
+  /** The Git buttons' block as wide as what it shows (`width`: window px), through Herdr's own
+   *  `layout.resize`, only when that differs: 0 px with nothing to show. */
+  fitGit(width) {
+    if (checking() || this.gitMod === null) return;
+    const zoom = Number(settings()?.zoom) || 1;
+    const px = width > 0 ? Math.ceil(width / zoom) + 6 : 0;
+    const now = findNode(layout(), GIT_BUTTONS)?.size?.px;
+    if (now === undefined || Math.abs(now - px) <= 1) return;
+    run("layout.resize", { id: GIT_BUTTONS, px });
   }
 
   // ---- header ---------------------------------------------------------------------------

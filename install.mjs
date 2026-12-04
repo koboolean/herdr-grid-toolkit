@@ -8,10 +8,10 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  LAYOUT, ROOT_ID, findNode,
+  GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
@@ -61,6 +61,8 @@ const CORE = ["usage-bar", "terminal-grid", "toolkit-layout", "machine-login"];
 /** The layouts the Toolkit integrates with, by the feature that owns each. */
 const LAYOUT_OF = { [GIT_LAYOUT]: GIT_LAYOUT, "toolkit-layout": TOOLKIT_LAYOUT };
 const USAGE_SLOT = "tg-toolkit-usage";
+/** The Toolkit layout's design (D18: the macOS git-tools look on every OS, `toolkitBase()`). */
+const DESIGN = 18;
 /** The features that are a Mod folder of their own. */
 const MODS = ["usage-bar", "terminal-grid", "machine-login"];
 
@@ -205,6 +207,52 @@ function bareToolkit(tree, git) {
   bare = isIntegrated(bare) ? removeGrid(bare, TOOLKIT_LAYOUT) : bare;
   bare = removeUsageSlot(bare) ?? bare;
   return removeBlock(bare) ?? bare;
+}
+
+/** True when the Toolkit layout `tree` is still as the installer built it (`own`: its manifest entry),
+ *  apart from what clicks change: hand edits make it the person's own. `main`: Herdr's main layout, for
+ *  manifests that recorded a raw shape. */
+function ownToolkit(tree, own, main) {
+  try {
+    const bare = bareToolkit(tree, own.git);
+    return shapeKey(bare) === own.shape || shapeKey(bare, { raw: true }) === own.shape
+      // A manifest with a raw shape whose file Herdr has written back: judged against the `main`
+      // it was built from, while that main is unchanged.
+      || Boolean(main && shapeKey(main, { raw: true }) === own.shape && shapeKey(bare) === shapeKey(main));
+  } catch { return false; }   // changed beyond reading
+}
+
+const sized = (node) => ({ ...(node?.size && { size: node.size }), ...(node && { hidden: Boolean(node.hidden) }) });
+const ROOT_DESIGN = new Set(["id", "type", "children", "options", "cloned_from", ...Object.keys(toolkitBase())]);
+
+/** D18, once per Toolkit layout: `built` (the new design, Grid in) given what the person set in `old`
+ *  (the earlier sheet design): sidebar and side panel sizes and visibility, the Grid as it stands (its
+ *  cells, sizes, the mode shown, the toolbar's saved font) and root fields Herdr or the Grid keep there
+ *  (`font_size`, `link_handlers`...). The sheet's own options (Pane gaps) have no place in this design.
+ *  Returns the tree and the Git panel's state, which goes back once herdr-git's panels are in. */
+export function migrateToolkit(old, built) {
+  const next = structuredClone(built);
+  for (const [key, value] of Object.entries(old)) if (!ROOT_DESIGN.has(key)) next[key] = structuredClone(value);
+  for (const id of ["sidebar", "panel"]) {
+    const from = findNode(old, id), to = findNode(next, id);
+    if (!from || !to) continue;
+    if (from.size) to.size = structuredClone(from.size);
+    if (from.hidden) to.hidden = true; else delete to.hidden;
+  }
+  const body = findNode(old, "panel-body"), toBody = findNode(next, "panel-body");
+  if (body?.active && toBody?.children?.some((child) => child.id === body.active)) toBody.active = body.active;
+  const grid = findNode(old, GRID_ID), stack = findNode(old, STACK_ID);
+  const toStack = findNode(next, STACK_ID);
+  if (grid && toStack) {
+    toStack.children = toStack.children.map((child) => child.id === GRID_ID ? structuredClone(grid) : child);
+    if (stack?.active) toStack.active = stack.active;
+    const tabStack = findNode(old, "tg-tab-mode"), toTabs = findNode(next, "tg-tab-mode");
+    if (tabStack?.active && toTabs?.children?.some((child) => child.id === tabStack.active)) toTabs.active = tabStack.active;
+    const props = findNode(old, "tg-grid-toolbar")?.content?.props, toBar = findNode(next, "tg-grid-toolbar");
+    if (props && toBar) toBar.content.props = { ...structuredClone(props), role: "controls" };
+  }
+  const log = findNode(old, "git-log");
+  return { tree: next, gitLog: log ? { ...sized(log), ...(log.active && { active: log.active }) } : null };
 }
 
 // ---- files -------------------------------------------------------------------------------------
@@ -519,30 +567,95 @@ export class Toolkit {
     }
   }
 
-  /** Builds layouts/koboolean-toolkit.json from Herdr's current `main` (this platform's own), once:
-   *  later updates keep it as it is unless `rebuild`. Never switches to it. */
+  /** Writes layouts/koboolean-toolkit.json in the Toolkit's own design (D18, `toolkitBase()`), once:
+   *  later updates keep it as it is unless `rebuild`. Never switches to it. A layout of the earlier
+   *  design (a copy of Herdr's sheet `main`) that is still as built moves to this design once, keeping
+   *  what the person set (`migrateToolkit`); one edited by hand is left as it is and reported. */
   toolkitLayout(manifest, { rebuild = false } = {}) {
     const file = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
     const entry = manifest.features["toolkit-layout"];
     if (exists(file) && !entry) throw fail("installer.error.notOurLayout", { layout: TOOLKIT_LAYOUT });
-    if (exists(file) && !rebuild) return;
+    if (exists(file) && !rebuild) return this.migrateToolkit(manifest, file);
     if (exists(file)) {
       const state = this.appState();
       if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
     }
-    const mainFile = path.join(this.home, "layouts", "main.json");
-    if (!exists(mainFile)) throw fail("installer.error.noMain");
-    const base = { ...readJson(mainFile), title: "Koboolean Toolkit", cloned_from: { name: "main", version: this.appVersion ?? null } };
-    const tree = localized(() => installGrid(base, TOOLKIT_LAYOUT));
+    const base = toolkitBase();
+    const tree = localized(() => installGrid(base, TOOLKIT_LAYOUT, { side: buttonSide(this.platform) }));
     const backup = this.backup();
     writeJson(file, tree);
-    Object.assign((manifest.features["toolkit-layout"] ??= { keys: [] }), { herdr: this.appVersion ?? null, base: "main", shape: shapeKey(base) });
-    // Rebuilt: the slots go in again below.
+    const own = (manifest.features["toolkit-layout"] ??= { keys: [] });
+    Object.assign(own, { herdr: this.appVersion ?? null, base: "toolkit", design: DESIGN, shape: shapeKey(base) });
+    delete own.git;
+    this.unslot(manifest);
+    this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
+  }
+
+  /** The Usage Bar and Machine Login slots of the Toolkit layout forgotten: they go in again below. */
+  unslot(manifest) {
     for (const name of ["usage-bar", "machine-login"]) {
       const slots = manifest.features[name]?.slots;
       if (slots) manifest.features[name].slots = slots.filter((layout) => layout !== TOOLKIT_LAYOUT);
     }
-    this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
+  }
+
+  /** D18: the Toolkit layout of the earlier design into this one, once (explicitly approved for D18
+   *  only; later designs never rebuild a person's layout on update). Backed up first; any failure,
+   *  here or in Herdr loading the result, puts every file back (`transaction`). */
+  migrateToolkit(manifest, file) {
+    const own = manifest.features["toolkit-layout"];
+    const old = readJson(file);
+    if (toolkitDesign(old)) {
+      if (own.design !== DESIGN) own.design = DESIGN;
+      return;
+    }
+    const main = path.join(this.home, "layouts", "main.json");
+    if (!ownToolkit(old, own, exists(main) ? readJson(main) : null)) {
+      this.log(`  ${t("installer.layout.migrateKept", { layout: TOOLKIT_LAYOUT, command: installerCommand(this.source, this.platform) })}`);
+      return;
+    }
+    const base = toolkitBase();
+    const moved = migrateToolkit(old, localized(() => installGrid(base, TOOLKIT_LAYOUT, { side: buttonSide(this.platform) })));
+    const backup = this.backup();
+    writeJson(file, moved.tree);
+    Object.assign(own, { herdr: this.appVersion ?? own.herdr ?? null, base: "toolkit", design: DESIGN, shape: shapeKey(base) });
+    delete own.git;
+    this.unslot(manifest);
+    this.migrated = { gitLog: moved.gitLog };
+    this.log(`  ${t("installer.layout.migrated", { layout: TOOLKIT_LAYOUT, backup })}`);
+  }
+
+  /** After a migration: the Git panel as it was, and Herdr still showing the layout without errors
+   *  (when it runs and shows it). A new error throws, so the transaction puts the old files back. */
+  settleMigration(errorsBefore) {
+    const file = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+    const carried = this.migrated?.gitLog;
+    if (carried) {
+      const tree = readJson(file);
+      const log = findNode(tree, "git-log");
+      if (log) {
+        if (carried.size) log.size = carried.size;
+        if (carried.hidden) log.hidden = true; else delete log.hidden;
+        if (carried.active && log.children?.some((child) => child.id === carried.active)) log.active = carried.active;
+        writeJson(file, tree);
+      }
+    }
+    if (!this.app || errorsBefore === null) return;
+    for (let i = 0; i < 6; i++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      const after = this.appErrors();
+      if (after === null) return;
+      const fresh = after.filter((error) => !errorsBefore.includes(error));
+      if (fresh.length) throw fail("installer.error.migrateFailed", { layout: TOOLKIT_LAYOUT, errors: fresh.join("; ") });
+    }
+  }
+
+  /** Herdr's current errors as text, or null when it isn't running or doesn't say. */
+  appErrors() {
+    const r = this.herdr(["status"]);
+    if (r.code !== 0) return null;
+    try { return (JSON.parse(r.out).errors ?? []).map((error) => typeof error === "string" ? error : JSON.stringify(error)); }
+    catch { return null; }
   }
 
   /** Puts the Terminal Grid into the layout `feature` owns (git-tools or the Toolkit layout) and
@@ -699,6 +812,8 @@ export class Toolkit {
         entry.version = VERSION;
         this.check(name);
       }
+      const errorsBefore = this.app && configured.has("toolkit-layout") ? this.appErrors() : null;
+      this.migrated = null;
       if (configured.has("toolkit-layout")) this.toolkitLayout(manifest, { rebuild });
       for (const feature of [GIT_LAYOUT, "toolkit-layout"]) if (configured.has(feature)) this.integrateGrid(manifest, feature);
       // The Usage Bar and Machine Login go into every layout the Toolkit integrates with, also
@@ -709,6 +824,7 @@ export class Toolkit {
         for (const layoutName of layouts) this.slot(manifest, feature, layoutName);
       }
       if (manifest.features["toolkit-layout"]) this.gitPanels(manifest);
+      if (this.migrated) this.settleMigration(errorsBefore);
       if (dock) this.dock(dock, manifest);
       this.saveManifest(manifest);
       return manifest;
@@ -785,15 +901,9 @@ export class Toolkit {
         // Checked before anything changes: the shown layout can't be taken away, and hand edits stay.
         const state = this.appState();
         if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
+        const main = path.join(this.home, "layouts", "main.json");
         let same = false;
-        try {
-          const bare = bareToolkit(readJson(ownFile), own.git);
-          const main = path.join(this.home, "layouts", "main.json");
-          same = shapeKey(bare) === own.shape || shapeKey(bare, { raw: true }) === own.shape
-            // A manifest with a raw shape whose file Herdr has written back: judged against the `main`
-            // it was built from, while that main is unchanged.
-            || (exists(main) && shapeKey(readJson(main), { raw: true }) === own.shape && shapeKey(bare) === shapeKey(readJson(main)));
-        } catch { /* changed beyond reading */ }
+        try { same = ownToolkit(readJson(ownFile), own, exists(main) ? readJson(main) : null); } catch { /* unreadable */ }
         if (!same && !this.force) throw fail("installer.error.layoutChanged", { path: ownFile });
       }
       this.backup();
