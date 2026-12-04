@@ -1442,6 +1442,12 @@ test("machine login: names are checked, argv keeps the name out of the script", 
   assert.equal(ML.loginMachine({ argv: argv, state: "finished" }), null);
   assert.equal(ML.loginMachine({ argv: ["hc", "machine", "login", "box"] }), "box");
   assert.equal(ML.loginMachine({ argv: ["zsh"] }), null);
+  // As Herdr really starts it (tab.new runs it in the person's shell, seen on Herdr 0.1.20):
+  const shell = ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh"];
+  assert.equal(ML.loginMachine({ argv: [...shell, ...argv], state: "live", foreground: { argv } }), "m3-max", "the wrapper in front");
+  assert.equal(ML.loginMachine({ argv: [...shell, ...argv], state: "live", foreground: { argv: ["hc", "machine", "login", "m3-max"] } }), "m3-max", "hc asking for the password");
+  assert.equal(ML.loginMachine({ argv: [...shell, ...argv], state: "live", foreground: { argv: ["/bin/zsh", "-li"] } }), null, "done: only the shell is left");
+  assert.equal(ML.loginMachine({ argv: [...shell, "hc", "machine", "login", "box"], foreground: { argv: ["hc", "machine", "login", "box"] } }), "box");
   assert.equal(ML.loginMachine({ argv: ["/bin/sh", "-c", "other", ML.MARKER, "x"] }), null, "only the Toolkit's own script");
 });
 
@@ -1477,22 +1483,28 @@ test("machine login: the wrapper keeps hc's exit code, waits on failure and surv
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-ml-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const log = path.join(dir, "args");
-  fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${log}"\n[ -n "$HC_SLEEP" ] && sleep "$HC_SLEEP"\nexit "\${HC_CODE:-0}"\n`, { mode: 0o755 });
-  const env = (extra) => ({ ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, ...extra });
+  // A fake hc: each call appends its arguments as one line; `kill` ends at once.
+  fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh\necho "$*" >> "${log}"\n[ "$1" = kill ] && exit 0\n[ -n "$HC_SLEEP" ] && sleep "$HC_SLEEP"\nexit "\${HC_CODE:-0}"\n`, { mode: 0o755 });
+  const calls = () => { const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""; fs.rmSync(log, { force: true }); return text.trim().split("\n").filter(Boolean); };
+  const env = (extra) => ({ ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, HC_TERMINAL_ID: "t9", ...extra });
   const argv = (name) => ML.loginArgv(name, "Login failed", "macos");
   const run = (name, extra, input = "") => spawnSync(argv(name)[0], argv(name).slice(1), { env: env(extra), input, encoding: "utf8" });
   let r = run("m3-max", { HC_CODE: "0" });
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, "", "success: nothing to read, the terminal closes");
-  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), ["machine", "login", "m3-max"]);
+  assert.equal(r.stdout, "", "success: nothing to read");
+  assert.deepEqual(calls(), ["machine login m3-max", "kill t9"], "then it ends its own terminal (Herdr's shell would stay)");
   r = run("m3-max", { HC_CODE: "3" }, "\n");
   assert.equal(r.status, 3, "hc's own code");
   assert.match(r.stdout, /Login failed \(3\)/);
+  assert.deepEqual(calls(), ["machine login m3-max", "kill t9"], "closed only after Enter");
+  r = run("m3-max", { HC_CODE: "0", HC_TERMINAL_ID: "" });
+  assert.equal(r.status, 0);
+  assert.deepEqual(calls(), ["machine login m3-max"], "outside Herdr: nothing to end");
   // The script itself never evaluates its arguments, whatever they hold.
   const odd = spawnSync("/bin/sh", ["-c", ML.SCRIPT, ML.MARKER, "x; touch pwned $(id)", "m"], { env: env({ HC_CODE: "0" }), cwd: dir, encoding: "utf8" });
   assert.equal(odd.status, 0);
   assert.equal(fs.existsSync(path.join(dir, "pwned")), false);
-  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), ["machine", "login", "x; touch pwned $(id)"]);
+  assert.deepEqual(calls(), ["machine login x; touch pwned $(id)", "kill t9"]);
   // Ctrl+C reaches the whole foreground group: hc ends, the message stays until Enter.
   const { spawn } = await import("node:child_process");
   const child = spawn(argv("m3-max")[0], argv("m3-max").slice(1), { env: env({ HC_SLEEP: "5" }), detached: true, stdio: ["pipe", "pipe", "inherit"] });
@@ -2322,4 +2334,15 @@ test("--force only lets a hand-edited Toolkit layout go: every other protection 
   assert.equal(exists("layouts/koboolean-toolkit.json"), false);
   const backup = kit.manifest().backups.map((rel) => path.join(kit.home, rel, "layouts", "koboolean-toolkit.json")).find((f) => fs.existsSync(f) && fs.readFileSync(f, "utf8").includes('"mine"'));
   assert.ok(backup, "the hand-edited file is in a backup");
+});
+
+test("machine login Mod: in a sidebar folded to a rail each machine is its button alone, still logging in", async () => {
+  const h = loginHarness();
+  const view = h.view(); await h.settle();
+  assert.ok(h.render(view).includes("Login required"));
+  view.narrow = true;                                   // the block reported a narrow width
+  const texts = h.render(view);
+  assert.equal(texts.includes("Login required") || texts.includes("m3-max"), false, "no text to cut off");
+  view.login(h.row(view), h.cx); await h.settle();
+  assert.equal(h.named("tab.new").length, 1);
 });

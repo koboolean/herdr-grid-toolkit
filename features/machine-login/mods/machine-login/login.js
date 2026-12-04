@@ -15,10 +15,13 @@ export const ROW_HEIGHT = 28;
 
 // A fixed script: the machine name and the message arrive as $1 and $2, never inside the script, so
 // no name can become shell code. `trap : INT` (a handler, not ignore: hc still gets Ctrl+C) lets the
-// script outlive a cancelled hc. Success closes the terminal (and its pane); anything else keeps the
-// error on screen until Enter, then exits with hc's own code.
-export const SCRIPT = 'trap : INT; hc machine login "$1"; c=$?; [ "$c" -eq 0 ] && exit 0; '
-  + 'printf \'\\n%s (%s)\\n\' "$2" "$c"; read -r _; exit "$c"';
+// script outlive a cancelled hc. A failure keeps the error and hc's code on screen until Enter.
+// Herdr runs a tab's command inside the person's interactive shell, which stays open after it ends,
+// so the script then ends its own terminal (and so its tab): `HC_TERMINAL_ID` is set in every Herdr
+// terminal; without it the shell is simply left.
+export const SCRIPT = 'trap : INT; hc machine login "$1"; c=$?; '
+  + '[ "$c" -ne 0 ] && { printf \'\\n%s (%s)\\n\' "$2" "$c"; read -r _; }; '
+  + '[ -n "$HC_TERMINAL_ID" ] && hc kill "$HC_TERMINAL_ID" >/dev/null 2>&1; exit "$c"';
 
 /** The argv that logs in to `machine`, or null for a name hc would not have given. Windows has no
  *  /bin/sh: hc runs directly, so its pane closes with it, failure message included. */
@@ -28,13 +31,19 @@ export function loginArgv(machine, message, platform) {
     : ["/bin/sh", "-c", SCRIPT, MARKER, machine, String(message)];
 }
 
-/** The machine a live terminal is logging in to, else null. */
+/** The machine a live terminal is logging in to, else null. Herdr starts a tab's command inside the
+ *  person's shell (`zsh -lic '"$@"; exec "$0" -li' zsh <argv>`), so the login argv is looked for
+ *  anywhere in it, and only counts while the login is what runs in front (`foreground`): once it
+ *  ends, the shell that stays is no login. */
 export function loginMachine(terminal) {
   const argv = terminal?.argv;
   if (!Array.isArray(argv) || terminal.state === "finished") return null;
-  if (argv[0] === "/bin/sh" && argv[2] === SCRIPT && argv[3] === MARKER) return argv[4] ?? null;
-  if (argv[0] === "hc" && argv[1] === "machine" && argv[2] === "login" && argv.length === 4) return argv[3];
-  return null;
+  const wrapped = argv.findIndex((x, i) => x === "/bin/sh" && argv[i + 1] === "-c" && argv[i + 2] === SCRIPT && argv[i + 3] === MARKER);
+  const direct = argv.findIndex((x, i) => x === "hc" && argv[i + 1] === "machine" && argv[i + 2] === "login" && i + 4 === argv.length);
+  const machine = wrapped >= 0 ? argv[wrapped + 4] : direct >= 0 ? argv[direct + 3] : null;
+  const front = terminal.foreground?.argv;
+  if (!machine || (Array.isArray(front) && !front.includes(MARKER) && !(front.includes("machine") && front.includes("login")))) return null;
+  return machine;
 }
 
 /** `hc machine ls --json` output -> [{ name, state }] of the machines added here (temporary ones,

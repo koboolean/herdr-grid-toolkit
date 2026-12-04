@@ -150,7 +150,10 @@ export default class MachineLogin extends View {
       this.height = height;
       cx.timer.after(1, () => run("layout.resize", { id: BLOCK_ID, px: height }));
     }
-    return v_flex().id("machine-login").size_full().py(rows.length ? 4 : 0).children(rows.map((row) => this.row(row, t, cx)));
+    return v_flex().id("machine-login").size_full().py(rows.length ? 4 : 0)
+      // The sidebar folded to a rail is too narrow for a row: each machine becomes its button alone.
+      .on_size_change((size, cx) => { const narrow = size.width < 120; if (narrow !== this.narrow) { this.narrow = narrow; cx.notify(); } })
+      .children(rows.map((row) => this.row(row, t, cx)));
   }
 
   row(row, t, cx) {
@@ -158,6 +161,16 @@ export default class MachineLogin extends View {
     const busy = !row.terminal && claimed(row.name);
     const label = tx(row.terminal ? "machineLogin.open" : "machineLogin.login");
     const tip = tx(row.terminal ? "machineLogin.tooltip.open" : row.state === "unknown" ? "machineLogin.tooltip.unknown" : "machineLogin.tooltip.login", { machine: row.name });
+    if (this.narrow) {
+      const status = tx(error ?? `machineLogin.status.${row.state}`);
+      return h_flex().id(`machine-login-${row.name}`).h(ROW_HEIGHT).flex_none().justify_center().items_center()
+        .child(Button.new(`machine-login-go-${row.name}`).size(26).flex_none().flex().items_center().justify_center().rounded(6)
+          .text_color(error || row.state === "required" ? t.blocked : t.dim).hover((s) => s.bg(t.hover))
+          .tooltip(`${row.name} · ${status}\n${tip}`).accessibility_label(`${label} ${row.name}`).disabled(busy)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => this.login(row, cx))
+          .child(svg("mods/workspace-chrome/server.svg").size(14)));
+    }
     return h_flex().id(`machine-login-${row.name}`).h(ROW_HEIGHT).flex_none().px(8).gap(7).items_center()
       .text_size(11).text_color(t.dim)
       .child(svg("mods/workspace-chrome/server.svg").size(13).flex_none())
