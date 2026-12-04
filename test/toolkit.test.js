@@ -2463,7 +2463,7 @@ test("D22 (U1): an earlier Usage Mod's files the Toolkit replaced come back; its
   assert.doesNotMatch(said, /still have a usage-bar block/, "a Mod is there for it again");
   // A collector already running during that update finishes after it (reproduced with the old
   // collect.mjs): its cache comes back into the folder the earlier Mod keeps. The next run takes it out.
-  assert.equal(kit.manifest().usageRetired, true);
+  assert.equal(typeof kit.manifest().usageRetired, "number", "when the migration ran");
   fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), '{"windows":[]}');
   lines.length = 0;
   kit.backedUp = null;
@@ -2482,6 +2482,29 @@ test("D22 (U1): an earlier Usage Mod's files the Toolkit replaced come back; its
   kit.backedUp = null;
   kit.install([]);
   assert.equal(exists("mods/usage-bar/.claude-quota.json"), true);
+  // Once a running collector's time is over, files of those names are no longer taken for the Toolkit's:
+  // an external Usage Mod in that folder may write the same names (reproduced on Windows: before this,
+  // every update deleted such a cache and called it the Toolkit collector's). The marker then goes.
+  fs.rmSync(path.join(home, "mods/usage-bar/.claude-quota.json.lock"));
+  const manifestFile = path.join(home, "herdr-koboolean-toolkit/manifest.json");
+  const aged = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  aged.usageRetired -= 11 * 60_000;
+  fs.writeFileSync(manifestFile, JSON.stringify(aged));
+  fs.writeFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), '{"external":true}');
+  for (let run = 0; run < 2; run++) {
+    kit.backedUp = null;
+    kit.install([]);
+    assert.equal(fs.readFileSync(path.join(home, "mods/usage-bar/.claude-quota.json"), "utf8"), '{"external":true}', "another Mod's cache stays");
+  }
+  assert.equal(kit.manifest().usageRetired, undefined, "and the marker is gone");
+  // A marker from before it carried a time (true): nothing to go by, nothing taken out.
+  const old = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  old.usageRetired = true;
+  fs.writeFileSync(manifestFile, JSON.stringify(old));
+  kit.backedUp = null;
+  kit.install([]);
+  assert.equal(exists("mods/usage-bar/.claude-quota.json"), true);
+  assert.equal(kit.manifest().usageRetired, undefined);
 });
 
 test("D22: Claude Code's statusLine: the Toolkit's alone goes, one it ran alongside comes back, anything else stays", (t) => {

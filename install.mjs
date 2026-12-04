@@ -60,6 +60,9 @@ const USAGE_CACHES = [".claude-quota.json", ".claude-account.json"];
 const CACHE_LOCK = ".claude-quota.json.lock";
 /** The collector took a lock this old as abandoned; a younger one may be in use. */
 const LOCK_STALE = 5_000;
+/** How long after the migration a collector that was already running may still write its cache. Later
+ *  files of those names in mods/usage-bar may be another Usage Mod's own (same folder, same names). */
+const LATE_WRITES = 10 * 60_000;
 /** The Toolkit layout's design (D18: the macOS git-tools look on every OS, `toolkitBase()`). */
 const DESIGN = 18;
 /** The features that are a Mod folder of their own. */
@@ -846,7 +849,8 @@ export class Toolkit {
    *  files it runs and its caches stay, still recorded (`pending`), and the next run tries again. */
   retireUsage(manifest) {
     const entry = manifest.features[RETIRED];
-    if (!entry) { if (manifest.usageRetired) this.sweepCaches(); return; }
+    if (!entry) { if (manifest.usageRetired) this.sweepLate(manifest); return; }
+    const at = Date.now();
     const held = this.releaseStatusLine();
     for (const layoutName of slotsOf(entry)) {
       const file = path.join(this.home, "layouts", `${layoutName}.json`);
@@ -914,14 +918,26 @@ export class Toolkit {
       delete manifest.features[RETIRED];
       // A collector already running when this ran can still write its cache after it (seen: the old
       // collect.mjs, loaded before, finishing its payload into a folder an earlier Mod keeps). Later runs
-      // take that out too: the cache names are the Toolkit collector's alone.
-      manifest.usageRetired = true;
+      // take that out too, written in the time such a collector has (`sweepLate`).
+      manifest.usageRetired = at;
     }
   }
 
-  /** Removes the caches the Toolkit's collector writes in mods/usage-bar (and a lock it left). False when
-   *  its lock is younger than LOCK_STALE: a collector may be writing, so they stay for the next run. */
-  sweepCaches() {
+  /** After the migration: the caches written from it (`usageRetired`, a time) until LATE_WRITES later, by
+   *  a collector that was already running. Files of those names written after that are left: the names
+   *  alone don't make them the Toolkit's (another Usage Mod may use the folder and the names). Once that
+   *  time is over and swept, the marker goes. A marker without a time (`true`, from before) has nothing
+   *  to go by, so it just goes. */
+  sweepLate(manifest) {
+    const at = manifest.usageRetired;
+    if (typeof at !== "number") { delete manifest.usageRetired; return; }
+    if (this.sweepCaches({ from: at, to: at + LATE_WRITES }) && Date.now() > at + LATE_WRITES) delete manifest.usageRetired;
+  }
+
+  /** Removes the caches the Toolkit's collector writes in mods/usage-bar (and a lock it left); with
+   *  `from`/`to`, only those last written in that time. False when its lock is younger than LOCK_STALE:
+   *  a collector may be writing, so they stay for the next run. */
+  sweepCaches({ from = -Infinity, to = Infinity } = {}) {
     const dir = path.join(this.home, "mods", RETIRED);
     if (!exists(dir)) return true;
     const lock = path.join(dir, CACHE_LOCK);
@@ -929,7 +945,12 @@ export class Toolkit {
       this.log(`  ${t("installer.usage.cacheBusy")}`);
       return false;
     }
-    const caches = [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()].filter((name) => exists(path.join(dir, name)));
+    const caches = [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()].filter((name) => {
+      const file = path.join(dir, name);
+      if (!exists(file)) return false;
+      const written = fs.statSync(file).mtimeMs;
+      return written >= from && written <= to;
+    });
     if (!caches.length) return true;
     this.backup();
     for (const name of caches) fs.rmSync(path.join(dir, name));
