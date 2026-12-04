@@ -107,7 +107,7 @@ cd herdr-grid-toolkit
 
 ## 시작하기
 
-1. 설치한 뒤 **Grid Toolkit**을 표시합니다. `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 바로 표시하거나, macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
+1. 설치한 뒤 **Grid Toolkit**을 표시합니다. `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 바로 표시하거나, macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). Windows PowerShell 5.1에서는 안쪽 따옴표를 이스케이프합니다: `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`. 설치기는 레이아웃을 자동으로 전환하지 않습니다.
 2. 상단의 그리드 아이콘을 누릅니다(또는 Cmd+Option+G / Ctrl+Shift+G). 처음에는 행과 열을 고릅니다.
 3. 빈 셀의 `+`를 눌러 어느 Space나 Machine의 터미널이든 고릅니다.
 4. 같은 키나 아이콘으로 탭 화면에 돌아가고, 다시 누르면 Grid가 그대로 돌아옵니다.
@@ -242,6 +242,8 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 - Grid 버튼이 보이지 않으면 `./install.sh status`로 설치 상태와 현재 레이아웃을, `herdr-app status`의 `errors`를 확인하세요.
 - 설치가 실패하면 아무것도 바뀌지 않습니다. 쓴 파일은 되돌리거나 제거하며, 실패 전에 만든 백업은 남습니다.
 - `herdr-app check`는 저장소 폴더가 아니라 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`)에서 실행하세요. 번역 파일(`i18n/`)은 설치할 때 복사됩니다.
+- Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
+- Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 메시지가 시스템 원문일 수 있습니다(Windows에서는 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료한 뒤 `update all`을 다시 실행하세요.
 - 언어: Grid 크기 팝업 하단의 `English | 한국어`에서 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
 
 ## 기여

@@ -107,7 +107,7 @@ Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-
 
 ## Getting Started
 
-1. Install, then show **Grid Toolkit**: `herdr-app do layout.switch '{"name":"grid-toolkit"}'` shows it directly, or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
+1. Install, then show **Grid Toolkit**: `herdr-app do layout.switch '{"name":"grid-toolkit"}'` shows it directly, or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. In Windows PowerShell 5.1, escape the inner quotes: `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`. The installer never switches layouts for you.
 2. Click the grid icon at the top (or press Cmd+Option+G / Ctrl+Shift+G). The first time, choose rows and columns.
 3. In an empty cell, click `+` and pick a terminal from any space or machine.
 4. Press the same key or icon to go back to your tabs, and again to bring the Grid back as you left it.
@@ -242,6 +242,8 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 - If the Grid button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`.
 - An install that fails changes nothing: files it wrote are put back or removed. A backup it made before failing stays.
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`), not on the repository's folders: their translations (`i18n/`) are copied in at install time.
+- `herdr-app do layout.switch` says `args are not JSON` in Windows PowerShell 5.1: it drops the inner double quotes, so write them as `\"` (`'{\"name\":\"grid-toolkit\"}'`). Git Bash takes the form without backslashes.
+- Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The message can be the system's own (on Windows `EBUSY` or `EPERM`). Close that program and run `update all` again.
 - The language: choose `English | 한국어` at the bottom of the Grid size popup; Terminal Grid and Machine Login switch together without restarting Herdr.
 
 ## Contributing
