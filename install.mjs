@@ -11,7 +11,7 @@ import {
   LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, addToStatusRow, compactGridBar, installGrid, isIntegrated, removeFromStatusRow, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, addGitPanels, addToStatusRow, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
@@ -198,9 +198,11 @@ export function shapeKey(tree, { raw = false } = {}) {
   return crypto.createHash("sha256").update(JSON.stringify(walk(tree))).digest("hex").slice(0, 16);
 }
 
-/** The Toolkit layout as built: `tree` without the Grid, the Usage Bar slot and the Machine Login block. */
-function bareToolkit(tree) {
-  let bare = isIntegrated(tree) ? removeGrid(tree, TOOLKIT_LAYOUT) : tree;
+/** The Toolkit layout as built: `tree` without herdr-git's panels (`git`: what was recorded when they
+ *  went in), the Grid, the Usage Bar slot and the Machine Login block. */
+function bareToolkit(tree, git) {
+  let bare = (git && removeGitPanels(tree, git)) || tree;
+  bare = isIntegrated(bare) ? removeGrid(bare, TOOLKIT_LAYOUT) : bare;
   bare = removeUsageSlot(bare) ?? bare;
   return removeBlock(bare) ?? bare;
 }
@@ -706,10 +708,52 @@ export class Toolkit {
         if (!configured.has(feature) && !manifest.features[feature]) continue;
         for (const layoutName of layouts) this.slot(manifest, feature, layoutName);
       }
+      if (manifest.features["toolkit-layout"]) this.gitPanels(manifest);
       if (dock) this.dock(dock, manifest);
       this.saveManifest(manifest);
       return manifest;
     }, { dock });
+  }
+
+  /** herdr-git, when it is usable here (D17): its installed Mod, which loads (`herdr-app check`), and
+   *  its own git-tools layout holding its panels, taken from there as they are. Null otherwise: a clone
+   *  of its repository alone, a Mod without its layout or one that doesn't load is no herdr-git. */
+  gitSource() {
+    const mod = path.join(this.home, "mods", "git-tools");
+    const layoutFile = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+    if (!exists(path.join(mod, "main.js")) || !exists(path.join(mod, "mod.json")) || !exists(layoutFile)) return null;
+    let tree;
+    try { tree = readJson(layoutFile); } catch { return null; }
+    const log = findNode(tree, "git-log");
+    const panel = findNode(tree, "panel-body")?.children ?? [];
+    const view = (id) => panel.find((child) => child.id === id && child.content?.mod === "git-tools")?.content ?? null;
+    const changes = view("changes"), files = view("files");
+    if (log?.type !== "stack" || !log.children?.some((child) => child.content?.mod === "git-tools") || !changes || !files) return null;
+    if (this.app && this.herdr(["check", mod]).code !== 0) return null;
+    return { log, changes, files };
+  }
+
+  /** Puts herdr-git's panels and the Git buttons into the Toolkit layout when herdr-git is usable, and
+   *  takes them out again when it no longer is. Recorded in the manifest (`toolkit-layout.git`). */
+  gitPanels(manifest) {
+    const file = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+    if (!exists(file)) return;
+    const entry = manifest.features["toolkit-layout"];
+    const tree = readJson(file);
+    const source = this.gitSource();
+    if (source && !hasGitPanels(tree)) {
+      const added = addGitPanels(tree, source);
+      if (!added) return;
+      this.backup();
+      writeJson(file, added.tree);
+      entry.git = added.original;
+      this.log(`  ${t("installer.git.added", { layout: TOOLKIT_LAYOUT })}`);
+    } else if (!source && entry.git && hasGitPanels(tree)) {
+      this.backup();
+      writeJson(file, removeGitPanels(tree, entry.git));
+      delete entry.git;
+      this.log(`  ${t("installer.git.removed", { layout: TOOLKIT_LAYOUT })}`);
+    }
   }
 
   dock(layoutName, manifest) {
@@ -743,7 +787,7 @@ export class Toolkit {
         if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
         let same = false;
         try {
-          const bare = bareToolkit(readJson(ownFile));
+          const bare = bareToolkit(readJson(ownFile), own.git);
           const main = path.join(this.home, "layouts", "main.json");
           same = shapeKey(bare) === own.shape || shapeKey(bare, { raw: true }) === own.shape
             // A manifest with a raw shape whose file Herdr has written back: judged against the `main`
@@ -880,6 +924,11 @@ export class Toolkit {
         : present ? t("installer.status.present") : t("installer.status.notInstalled");
       this.log(`${name.padEnd(14)} ${state}`);
     }
+    const ownFile = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+    let panels = false;
+    try { panels = hasGitPanels(readJson(ownFile)); } catch { /* no Toolkit layout */ }
+    const usable = exists(path.join(this.home, "mods", "git-tools", "main.js"));
+    this.log(`${"herdr-git".padEnd(14)} ${t(panels ? "installer.status.gitIn" : usable ? "installer.status.gitUpdate" : "installer.status.gitNone", { layout: TOOLKIT_LAYOUT })}`);
     this.log(t("installer.status.backups", { list: (manifest.backups ?? []).length ? manifest.backups.join(", ") : t("installer.status.none") }));
     return manifest;
   }

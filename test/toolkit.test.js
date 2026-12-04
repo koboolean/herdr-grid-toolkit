@@ -2378,6 +2378,140 @@ test("toolkit-layout: a layout Herdr wrote back after Grid use is removed; a han
   assert.ok(c.has("layouts/koboolean-toolkit.json"));
 });
 
+// ---- D17: herdr-git, optional ------------------------------------------------------------------------
+
+/** herdr-git's own panels, as its installer put them in its git-tools layout (the real Windows file). */
+const gitSourceOf = (tree) => ({ log: findNode(tree, "git-log"), changes: findNode(tree, "changes").content, files: findNode(tree, "files").content });
+
+test("D17: herdr-git's own panels go into the Toolkit layout hidden, the Git buttons left of the Grid's mode buttons, and come out exactly", async () => {
+  const { usageSlot } = await import("../install.mjs");
+  const source = gitSourceOf(WINDOWS("git-tools.pre-dock.json"));
+  const base = WINDOWS("main.json");
+  const added = gridIntegration.addGitPanels(installGrid(base, "x"), source);
+  const tree = added.tree;
+  assert.deepEqual(findNode(tree, "git-work").children.map((c) => c.id), ["work-body", "git-log"], "herdr-git's ids: its Mod finds them");
+  assert.equal(findNode(tree, "git-log").hidden, true, "closed until opened");
+  assert.deepEqual([findNode(tree, "changes").content, findNode(tree, "files").content], [source.changes, source.files]);
+  assert.deepEqual(added.original, { changes: findNode(base, "changes").content, files: findNode(base, "files").content });
+  assert.deepEqual(findNode(tree, "toolkit-status").children.map((c) => c.id), ["tg-git-buttons", "tg-bar"], "bottom row, left of the mode buttons");
+  assert.deepEqual(findNode(tree, "tg-tab-mode"), findNode(installGrid(base, "x"), "tg-tab-mode"), "the top row is not touched");
+  assert.equal(gridIntegration.addGitPanels(tree, source), null, "once");
+  // Both modes keep the Git buttons; the tab bar and the Grid toolbar still take turns (D9-2).
+  const grid = setIntegratedMode(tree, normalize(), true, 13);
+  assert.equal(findNode(grid, "tg-tab-mode").active, "tg-grid-toolbar");
+  assert.ok(findNode(grid, "tg-git-buttons"));
+  const normal = setIntegratedMode(grid, normalize(), false);
+  assert.equal(findNode(normal, "tg-tab-mode").active, "tabs");
+  assert.deepEqual(findNode(usageSlot(normal), "toolkit-status").children.map((c) => c.id), ["tg-toolkit-usage", "tg-git-buttons", "tg-bar"]);
+  // Out again, in either order: the layout as it was.
+  assert.deepEqual(removeGrid(gridIntegration.removeGitPanels(normal, added.original), "x"), base);
+  assert.deepEqual(gridIntegration.removeGitPanels(removeGrid(normal, "x"), added.original), base);
+  assert.equal(gridIntegration.removeGitPanels(base, added.original), null);
+});
+
+test("D17: the installer adds herdr-git's panels only when herdr-git is usable, in either install order, and takes them out when it goes", (t) => {
+  const gitTools = WINDOWS("git-tools.pre-dock.json");
+  const herdrGit = (s, { mod = true, main = true, layout = gitTools } = {}) => {
+    if (layout) fs.writeFileSync(path.join(s.home, "layouts", "git-tools.json"), JSON.stringify(layout));
+    fs.mkdirSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+    if (mod) fs.writeFileSync(path.join(s.home, "mods", "git-tools", "mod.json"), "{}");
+    if (main) fs.writeFileSync(path.join(s.home, "mods", "git-tools", "main.js"), "// herdr-git\n");
+  };
+  const toolkit = (s) => s.read("layouts/koboolean-toolkit.json");
+  // C: Toolkit alone: no Git buttons, panels or empty space.
+  const c = standalone(t);
+  assert.equal(c.run("install", "all").status, 0);
+  assert.equal(findNode(toolkit(c), "tg-git-buttons"), null);
+  assert.equal(findNode(toolkit(c), "git-log"), null);
+  assert.match(c.run("status").stdout, /herdr-git\s+not installed \(optional\)/);
+  // A: herdr-git after the Toolkit: the next update adds its panels.
+  herdrGit(c);
+  const before = c.snapshot()["git-tools.json"];
+  let r = c.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /herdr-git: its Git panels/);
+  assert.ok(findNode(toolkit(c), "tg-git-buttons") && findNode(toolkit(c), "git-log").hidden);
+  assert.equal(findNode(toolkit(c), "changes").content.mod, "git-tools");
+  assert.equal(c.snapshot()["git-tools.json"], before, "herdr-git's own layout is never written");
+  assert.match(c.run("status").stdout, /herdr-git\s+panels in the koboolean-toolkit layout/);
+  const withGit = c.snapshot();
+  assert.equal(c.run("update", "all").status, 0);
+  assert.deepEqual(c.snapshot(), withGit, "a repeat changes nothing");
+  // D: herdr-git removed: the next update takes the panels out; E: back again.
+  fs.rmSync(path.join(c.home, "mods", "git-tools"), { recursive: true });
+  r = c.run("update", "all");
+  assert.match(r.stdout, /no longer usable/);
+  assert.equal(findNode(toolkit(c), "tg-git-buttons"), null);
+  assert.equal(findNode(toolkit(c), "git-work"), null);
+  assert.equal(findNode(toolkit(c), "changes").content.mod, "changes", "Herdr's own Changes is back");
+  assert.equal(c.manifest().features["toolkit-layout"].git, undefined);
+  herdrGit(c);
+  assert.equal(c.run("update", "all").status, 0);
+  assert.ok(findNode(toolkit(c), "tg-git-buttons"));
+  // With the panels in, the Toolkit layout is still recognised as the Toolkit's own and removed.
+  r = c.run("uninstall", "toolkit-layout");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(c.has("layouts/koboolean-toolkit.json"), false);
+  assert.ok(c.has("mods/git-tools/main.js") && c.has("layouts/git-tools.json"), "herdr-git itself stays");
+
+  // B: herdr-git first.
+  const b = standalone(t);
+  herdrGit(b);
+  assert.equal(b.run("install", "all").status, 0);
+  assert.ok(findNode(toolkit(b), "tg-git-buttons"));
+  // Not herdr-git: a clone of its repository only, a Mod without main.js, a git-tools layout without its panels.
+  for (const partial of [{ mod: false, main: false }, { main: false }, { layout: WINDOWS("main.json") }]) {
+    const p = standalone(t);
+    herdrGit(p, partial);
+    if (!partial.mod && !partial.main) fs.rmSync(path.join(p.home, "mods", "git-tools"), { recursive: true });
+    assert.equal(p.run("install", "all").status, 0);
+    assert.equal(findNode(toolkit(p), "tg-git-buttons"), null, JSON.stringify(partial));
+  }
+});
+
+test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-git's own steps, and leave Changes to Herdr's tab bar when it shows one", async () => {
+  const added = gridIntegration.addGitPanels(installGrid(WINDOWS("main.json"), "x"), gitSourceOf(WINDOWS("git-tools.pre-dock.json"))).tree;
+  const render = async ({ mod = true, panels = [], tree = added } = {}) => {
+    const texts = [], clicks = {}, runs = [];
+    let last = null;
+    const element = new Proxy({}, { get: (_t, name) => (...args) => {
+      if (name === "child" && typeof args[0] === "string") texts.push(args[0]);
+      if (name === "when") return args[0] ? args[1](element) : element;
+      if (name === "on_click") clicks[last] = args.at(-1);
+      return element;
+    } });
+    const View = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+      ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
+      View: class {}, Button: { new: (id) => { last = id; return element; } }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+      props: () => ({ role: "git" }), theme: () => ({}), checking: () => false, layout: () => tree,
+      shared: (key) => key === "workspace.panels" ? panels : null, setShared() {}, settings: () => ({ zoom: 1 }),
+      appWindow: () => ({ platform: "windows", titlebar: "none" }), appHome: () => "/h",
+      readTextFile: (file) => Promise.resolve(mod && file === "/h/mods/git-tools/mod.json" ? "{}" : null),
+      run: (name, args) => runs.push([name, args]),
+    });
+    const view = new View();
+    const tasks = [];
+    view.init({}, { notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => tasks.push(fn({ notify() {} })) });
+    await Promise.all(tasks);
+    view.render({});
+    return { texts, clicks, runs };
+  };
+  const on = await render();
+  assert.deepEqual(on.texts, ["Changes", "Git"], "Herdr's Files and Changes are off here (workspace.panels: [])");
+  on.clicks["tg-git-changes"]();
+  on.clicks["tg-git-log"]();
+  assert.deepEqual(JSON.parse(JSON.stringify(on.runs)), [["layout.select", { stack: "panel-body", child: "changes" }], ["layout.show", { id: "panel" }], ["layout.toggle", { id: "git-log" }]],
+    "herdr-git's own steps: its openCommitPanel and toggleLogPanel");
+  const open = structuredClone(added);
+  findNode(open, "panel").hidden = false;
+  findNode(open, "panel-body").active = "changes";
+  const shown = await render({ tree: open });
+  shown.clicks["tg-git-changes"]();
+  assert.deepEqual(JSON.parse(JSON.stringify(shown.runs)), [["layout.hide", { id: "panel" }]], "a second press hides it");
+  assert.deepEqual((await render({ panels: ["files", "changes"] })).texts, ["Git"], "no second Changes button");
+  assert.deepEqual((await render({ mod: false })).texts, [], "herdr-git's Mod gone: no buttons");
+});
+
 test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) => {
   const { kit, write, read } = fixture(t);
   fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });

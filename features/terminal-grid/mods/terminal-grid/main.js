@@ -267,6 +267,18 @@ export default class TerminalGrid extends View {
     this.applied = null;
     this.tries = 0;
     this.gone = {};
+    if (this.role === "git" && !checking()) {
+      // herdr-git's Mod, still installed? (D17) Its panels hide themselves without it; the buttons
+      // follow, checked when the block starts and once a minute, not on every render.
+      const look = (cx) => cx.spawn(async (cx) => {
+        const found = await readTextFile(`${appHome()}/mods/git-tools/mod.json`).catch(() => null);
+        if ((found !== null) !== this.gitMod) { this.gitMod = found !== null; cx.notify(); }
+      });
+      this.gitMod = false;
+      look(cx);
+      cx.timer.every(60_000, look);
+      return;
+    }
     if (this.role !== "bar" || checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
@@ -609,6 +621,31 @@ export default class TerminalGrid extends View {
         () => run("layout.switch", { name: backTarget() }))));
   }
 
+  /** D17: herdr-git's Changes (its Commit panel) and Git (its Log panel) buttons, in the Toolkit's bottom
+   *  row left of the Grid's mode buttons, so they are there in both modes. They run herdr-git's own
+   *  steps on its own nodes (`panel` with panel-body's `changes`; `git-log`). Changes is left out
+   *  when Herdr's tab bar shows its Changes button (workspace.panels), which opens the same panel. */
+  gitButtons() {
+    const t = theme();
+    const tree = layout();
+    const panel = findNode(tree, "panel"), body = findNode(tree, "panel-body"), log = findNode(tree, "git-log");
+    const shown = this.gitMod && log;
+    const herdrChanges = (shared("workspace.panels") ?? ["files", "changes"]).includes("changes");
+    const button = (id, icon, label, tip, on, action) => Button.new(id).h_flex().h(22).px(7).gap(5).flex_none().items_center()
+      .rounded(5).text_size(11.5).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+      .hover(el => el.bg(t.hover)).tooltip(tip).accessibility_label(tip)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(action).child(svg(icon).size(13)).child(label);
+    const changesOn = Boolean(panel && !panel.hidden && body?.active === "changes");
+    return h_flex().id("tg-git-root").size_full().items_center().justify_end().gap(3).px(3).bg(t.chrome)
+      .when(shown && !herdrChanges, el => el.child(button("tg-git-changes", "mods/changes/changes.svg", tx("grid.git.changes"), tx("grid.git.changesTip"), changesOn, () => {
+        if (changesOn) run("layout.hide", { id: "panel" });
+        else { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); }
+      })))
+      .when(shown, el => el.child(button("tg-git-log", "mods/workspace-chrome/git-branch.svg", tx("grid.git.log"), tx("grid.git.logTip"),
+        !log.hidden, () => run("layout.toggle", { id: "git-log" }))));
+  }
+
   // ---- header ---------------------------------------------------------------------------
 
   cellActions(cell, ref, zoomed) {
@@ -828,6 +865,7 @@ export default class TerminalGrid extends View {
   }
 
   render(cx) {
+    if (this.role === "git") return this.gitButtons();
     if (this.role === "bar" || this.role === "controls") return this.bar(cx);
     if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size))
       // The width meter sits right under the grid content: its top is the grid's lower edge.

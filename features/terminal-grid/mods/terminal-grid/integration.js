@@ -115,6 +115,56 @@ function statusHome(tree) {
   return hit?.parent?.type === "column" ? hit.parent : null;
 }
 
+// ---- herdr-git, optional (D17) ------------------------------------------------------------------------
+// herdr-git's panels in the Toolkit layout: its own nodes, taken from its own git-tools layout (the
+// installer passes them), under its own ids (`git-work`, `git-log`, panel-body's `changes`/`files`),
+// so its Mod finds them as in git-tools. They stay authored hidden: Herdr keeps a hidden block whose
+// Mod is missing hidden, so the layout survives herdr-git being removed. The buttons are the Toolkit's
+// block in its bottom row, left of the Grid's mode buttons: the same place in both modes.
+export const GIT_BUTTONS = "tg-git-buttons";
+const GIT_WRAP = "git-work";
+const GIT_LOG = "git-log";
+
+/** `tree` with herdr-git's panels and the Toolkit's Git buttons: { tree, original } (original: the
+ *  `changes`/`files` contents to put back), or null when it has them or no place for them. */
+export function addGitPanels(tree, source) {
+  if (legacyTabs(tree) || findNode(tree, GIT_LOG) || findNode(tree, GIT_BUTTONS) || findNode(tree, GIT_WRAP)) return null;
+  const next = clone(tree);
+  const body = only(next, (node) => node.id === "work-body");
+  const stack = findNode(next, "panel-body");
+  const changes = stack?.children?.find((child) => child.id === "changes");
+  const files = stack?.children?.find((child) => child.id === "files");
+  const row = findNode(next, STATUS_ROW_ID);
+  if (!body?.parent || !changes || !files || !row?.children) return null;
+  const original = { changes: changes.content ?? null, files: files.content ?? null };
+  body.parent.children[body.parent.children.indexOf(body.node)] =
+    { id: GIT_WRAP, type: "column", children: [body.node, { ...clone(source.log), hidden: true }] };
+  changes.content = clone(source.changes);
+  files.content = clone(source.files);
+  const at = row.children.findIndex((child) => child.id === BAR_ID);
+  row.children.splice(at < 0 ? row.children.length : at, 0,
+    { id: GIT_BUTTONS, type: "block", size: { px: 150 }, content: { mod: MOD, props: { role: "git" } } });
+  return { tree: next, original };
+}
+
+/** `tree` without what addGitPanels added (`original`: the contents it recorded), or null when it has
+ *  none. A panel content changed since (not herdr-git's) is left as it is. */
+export function removeGitPanels(tree, original) {
+  const next = clone(tree);
+  const wrap = only(next, (node) => node.id === GIT_WRAP);
+  const buttons = Boolean(findNode(next, GIT_BUTTONS));
+  if (!wrap && !buttons) return null;
+  const body = wrap?.node.children?.find((child) => child.id === "work-body");
+  if (body) wrap.parent.children[wrap.parent.children.indexOf(wrap.node)] = body;
+  for (const child of findNode(next, "panel-body")?.children ?? []) {
+    if (["changes", "files"].includes(child.id) && child.content?.mod === "git-tools" && original?.[child.id]) child.content = original[child.id];
+  }
+  if (buttons) removeFromStatusRow(next, GIT_BUTTONS);
+  return next;
+}
+
+export const hasGitPanels = (tree) => Boolean(findNode(tree, GIT_BUTTONS));
+
 /** Adds `block` to the Toolkit's bottom row, making the row (above Herdr's `work-bottom` margin)
  *  when it isn't there. False when the layout has no place for it. Changes `tree`. */
 export function addToStatusRow(tree, block, { first = false } = {}) {
