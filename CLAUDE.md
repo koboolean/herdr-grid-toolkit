@@ -15,13 +15,18 @@ herdr-app check ~/.config/herdr-app/mods/terminal-grid   # check the INSTALLED c
 herdr-app status                                      # running window: layout, overlays, errors
 ```
 
-`install.ps1` (Windows) runs the same `install.mjs`. There is no build or lint step; Node 18+, no dependencies.
+`install.ps1` (Windows) runs the same `install.mjs` (`.\install.ps1 install all`, ...). There is no build or lint step; Node 18+, no dependencies.
+
+Windows (Herdr 0.1.20) is only partly supported: its `main`, and so the `git-tools` herdr-git builds from it, is a "sheet" layout (`sheet-side`/`sheet-tabs` Mods) with no `git-tabs` row, `main` nested in `sheet`, no `spaces` Mod block and no `status-row`. The git-tools integration (Grid) and Machine Login's `addBlock` find nothing to attach to, so `install all` fails there and changes nothing; the Usage Bar works through `install usage-bar --dock git-tools`. Don't add Windows-only layout branches before the layout integration is redesigned (open item D7).
 
 ## Layout and install model
 
 - `features/<feature>/mods/<mod>/` is copied by `install.mjs` into `<HERDR_HOME>/mods/<mod>/`. Mod IDs: `terminal-grid`, `usage-bar` (source dir `features/koboolean-usage`), `machine-login`. `git-tools` is not a Mod: it is an integration that rewrites the user's `layouts/git-tools.json` and adds keys to `keys.json`.
 - `shared/i18n/` is the single translation source. Herdr Mods cannot import outside their own folder and cannot import JSON, so the installer copies it into each Mod as `i18n/`. Consequence: `herdr-app check` fails on the repo Mod folders; check the installed ones.
 - The installer tracks every file it wrote by hash in `herdr-koboolean-toolkit/manifest.json`, backs up before changing anything (`backups/<stamp>/`, Claude settings under `backups/claude/`), refuses to overwrite Mod files the user edited, and must stay idempotent (repeat install = no change, no new backup).
+- `transaction()` snapshots every file a run may write (Mod files, the `i18n/` copies, manifest, keys, settings, layouts) and on an error puts them back, removes files and folders the run created and the empty `herdr-koboolean-toolkit/` it made for its lock. Preconditions that need no writes (e.g. `layouts/git-tools.json` for `git-tools`) are checked before the first copy. Add any new written path to its target list.
+- `status` judges `git-tools` by `layouts/git-tools.json` and `isIntegrated()`, not by the `terminal-grid` Mod folder.
+- Commands shown to the person (installer hints, Usage Bar reasons) take the installer from `installerCommand()` / runtime `INSTALLER` through a `{command}` placeholder: never write `./install.sh` or `install.ps1` into a catalog string.
 
 ## Herdr Mod runtime rules that shaped this code
 
@@ -45,6 +50,7 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 
 - `main.js` (UI) runs `collect.mjs <service>` per service via `exec`; one service never blocks another. It runs the Node.js named in `runtime.js`, which the installer generates per machine (`GENERATED` in `install.mjs`): a GUI-launched Herdr has no shell PATH, so bare `node` fails for nvm/fnm users (status `runtime`). The same file carries `INSTALLER`, the prefix of the commands the details popup offers to copy (`FIXES`). Claude Code values come only from the statusLine payload (`rate_limits`) cached in `.claude-quota.json`; manual refresh re-reads that cache, it does not query the account. Codex uses `codex app-server` JSON-RPC; Gemini CLI has no limit query (`unsupported`).
 - `collect.mjs claude-statusline` is the statusLine command: it saves limits (merging windows a payload omits, never letting an older payload win) and then runs the user's own wrapped statusLine so their line still renders. `protocol.mjs` (`statusLineKind`) is shared with the installer to recognise the Toolkit's command.
+- Windows shells: Claude Code runs a statusLine through Git Bash, else PowerShell (docs; observed on this Windows: bash 5.2, `MSYSTEM=MINGW64`). `windowsShell()` in `protocol.mjs` finds the same shell (`CLAUDE_CODE_GIT_BASH_PATH`, else `bin\bash.exe` of the Git whose `git.exe` is on PATH; never a bare `bash`, which may be WSL's). The wrapped statusLine runs through it, and `claudeCommand(..., powershell)` writes `& "node" ...` when it is PowerShell. Collectors still use cmd.exe (npm `.cmd` shims): `launch()` passes one joined line of fixed words with `shell: true`, which avoids Node's DEP0190 warning for shell + argument list.
 - Do not copy code or assets from the earlier third-party Usage Bar (no redistribution license; see THIRD_PARTY.md).
 
 ## Machine Login (`features/machine-login/mods/machine-login/`)
@@ -58,7 +64,9 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 
 ## Tests
 
-`test/toolkit.test.js` loads Mod `main.js` files in a `vm` context with imports stripped and Herdr host functions stubbed (`loadMod`, `gridHarness`, `usageHarness`, `dragHarness`, `renderTexts`); the i18n module is injected automatically. When a Mod starts importing a new host function, add it to the relevant harness bindings. Installer tests use temporary homes via `fixture()`; Claude link tests use a fake `claude` on PATH and `CLAUDE_CONFIG_DIR`.
+`test/toolkit.test.js` loads Mod `main.js` files in a `vm` context with imports stripped and Herdr host functions stubbed (`loadMod`, `gridHarness`, `usageHarness`, `dragHarness`, `renderTexts`); the i18n module is injected automatically. When a Mod starts importing a new host function, add it to the relevant harness bindings. Installer tests use temporary homes via `fixture()`; Claude link tests use a fake `claude` on PATH (`claude.cmd` on Windows) and `CLAUDE_CONFIG_DIR`, and run the statusLine with `asClaudeCode()` (sh, or Git Bash / PowerShell on Windows).
+
+The suite runs on Windows too: use `fileURLToPath(new URL(...))`, never `.pathname` (it gives `/C:/...`); keep one PATH key in a child env (Windows spells it `Path`); Windows keeps no POSIX mode bits and creates symlinks only with Developer Mode or admin rights. Only tests that need `/bin/sh` or PowerShell may skip by platform.
 
 ## Git policy (this repository)
 

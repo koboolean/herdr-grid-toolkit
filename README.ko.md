@@ -11,6 +11,7 @@ Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid, AI Usage Bar, Ma
 - Herdr 0.1.18 이상과 Node.js 18 이상
 - 별도로 설치한 [git-tools](https://github.com/ukkiee/herdr-git) 레이아웃
 - 설치 전 확인 명령은 `herdr-app --version`, `hc --version`, `herdr-app status`입니다.
+- Windows: Node.js(예: `winget install OpenJS.NodeJS.LTS`)와 Git for Windows(git-tools에 `git`이 필요하고, Claude Code는 statusLine을 Git Bash로 실행합니다). git-tools는 자체 설치기로 먼저 설치합니다: `git clone https://github.com/ukkiee/herdr-git` 후 그 폴더에서 `node install.mjs`. 현재 Windows에서 되는 범위는 [Windows](#windows)를 참고하세요.
 
 ## 설치와 업데이트
 
@@ -34,6 +35,14 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 이름 없이 `restore`를 실행하면 디스크에 남아 있는 가장 오래된 백업, 즉 Toolkit이 처음 무언가를 바꾸기 전 상태로 되돌립니다. 백업은 변경이 있을 때만 생기고 `restore`도 현재 상태를 먼저 백업하므로, 반복 실행해도 같은 상태로 돌아갑니다. 한계: 가장 오래된 백업 폴더를 지우면 그다음 백업이 쓰이며 더 이상 "Toolkit 설치 전"을 뜻하지 않습니다. 복원 대상은 `keys.json`, `settings.json`, 현재 남아 있는 사용자 레이아웃뿐입니다(Mod 파일, `shared.json`, Claude Code 설정은 복원하지 않고, 이후 새로 만든 레이아웃은 지우지 않습니다). 설치된 기능은 제거하지 않으므로 기능 제거는 `uninstall`을 사용하세요.
 
 다른 사용자 레이아웃 하단에 Usage Bar 행을 추가하려면 `--dock LAYOUT`을 사용합니다(`layouts/mine.json`이면 `./install.sh install usage-bar --dock mine`). Herdr 기본 레이아웃(`main`, `terminals`, `win98`)은 거부합니다. 행은 한 번만 추가되고 매니페스트에 기록되며, `uninstall usage-bar`에서 다시 제거됩니다.
+
+## Windows
+
+Windows 11, Herdr 0.1.20, hc 0.1.23에서 확인했습니다(자세한 내용은 [검증 범위와 제한](#검증-범위와-제한)). Windows 지원은 일부입니다.
+
+- `.\install.ps1 install all`은 `git-tools: the work-body/main active tab and the git-tabs area are required.`로 중단되며 아무것도 바꾸지 않습니다. Windows의 Herdr `main` 레이아웃은 Toolkit이 통합하는 macOS 레이아웃과 다른 레이아웃(`sheet-side`, `sheet-tabs` Mod가 그리는 "sheet" 레이아웃)입니다. herdr-git은 이를 바탕으로 `git-tabs` 행 없이 `git-tools`를 만들고(이 행은 macOS에서만 추가), 터미널 블록은 `work-body` 바로 아래가 아니라 `sheet` 안에 있으며, `spaces` Mod 블록과 `status-row`가 없습니다. 그래서 Windows에서는 아직 Terminal Grid와 Machine Login을 레이아웃에 넣을 수 없습니다.
+- Usage Bar는 동작합니다: `.\install.ps1 install usage-bar --dock git-tools`로 `git-tools` 레이아웃 하단에 행으로 추가합니다. herdr-git의 `node install.mjs`를 다시 실행하면 `main`에서 `git-tools`를 새로 만들면서 이 행이 빠지므로, 그 뒤에 dock 명령을 다시 실행하세요.
+- Claude Code 사용량: `.\install.ps1 install claude-statusline` ([Claude Code 연동](#claude-code-연동) 참고).
 
 ## 언어
 
@@ -82,7 +91,8 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - 기존 statusLine이 있으면 지우지 않고 감쌉니다. 원래 명령은 같은 입력으로 그대로 실행되어 상태 줄을 그리고, Toolkit은 같은 입력에서 한도만 저장합니다. 원래 명령은 `herdr-koboolean-toolkit/claude-statusline.json`에 보관됩니다. command 형식이 아닌 statusLine이나 손상된 JSON은 수정하지 않고 중단합니다.
 - 기존 statusLine이 없으면 Toolkit 명령은 아무것도 출력하지 않으므로 Claude Code 상태 줄은 이전처럼 비어 있습니다.
 - `uninstall claude-statusline`(또는 `uninstall usage-bar`, `uninstall all`)은 현재 statusLine이 Toolkit 것일 때만 원래 값으로 되돌립니다. 그 사이 사용자가 statusLine을 바꿨다면 그대로 둡니다.
-- 명령은 PATH의 `node` 절대 경로와 `collect.mjs` 경로를 따옴표로 감싸고 슬래시로 기록합니다 (Windows에서 Claude Code는 Git Bash 또는 PowerShell로 실행). `status`에 연동 상태가 표시됩니다.
+- 명령은 PATH의 `node` 절대 경로와 `collect.mjs` 경로를 따옴표로 감싸고 슬래시로 기록합니다. `status`에 연동 상태가 표시됩니다.
+- Windows에서 Claude Code는 Git for Windows가 설치되어 있으면 Git Bash로, 없으면 PowerShell로 statusLine을 실행합니다. 설치기는 그 셸이 받아들이는 형식으로 명령을 기록하고(PowerShell은 호출 연산자 `& "node" ...`가 필요), 감싼 사용자 statusLine도 cmd.exe가 아닌 같은 셸로 실행합니다. Git Bash는 `CLAUDE_CODE_GIT_BASH_PATH`가 존재하는 `bash.exe`를 가리키면 그것을, 아니면 PATH의 `git.exe`가 속한 Git의 `bin\bash.exe`를 씁니다. System32의 `bash.exe`는 WSL용이므로 쓰지 않습니다. 나중에 Git for Windows를 설치하거나 제거하면 `install claude-statusline`을 다시 실행하세요.
 
 값은 Claude Code가 응답을 마칠 때 들어옵니다. 여러 세션이 동시에 실행되면 가장 늦게 받은 값을 유지하며, 오래된 입력이 새 값을 덮어쓰지 않습니다. Claude Code를 쓰지 않는 동안에는 마지막 수신 값을 표시하고 15분이 지나면 `이전 데이터`로 표시합니다. 새로고침은 계정 사용량을 새로 조회하지 않습니다. [Claude Code 상태 줄](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Gemini CLI 명령](https://geminicli.com/docs/reference/commands/)
 
@@ -102,7 +112,8 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 
 ## 문제 해결
 
-- 전환 버튼이 보이지 않으면 `./install.sh status`로 설치 여부와 현재 레이아웃을 확인하고, `herdr-app status`의 `errors`를 확인하세요.
+- 전환 버튼이 보이지 않으면 `./install.sh status`로 설치 여부와 현재 레이아웃을 확인하고, `herdr-app status`의 `errors`를 확인하세요. `git-tools` 항목의 `status`는 `layouts/git-tools.json`이 없는 경우, 레이아웃은 있으나 Grid가 통합되지 않은 경우, 통합된 경우를 구분해 표시합니다.
+- 실패한 설치는 아무것도 바꾸지 않습니다. 설치 중 쓴 파일은 원래대로 되돌리거나 지우며, 복사한 `i18n/` 파일과 새로 만든 폴더도 포함됩니다. 실패 전에 만든 백업은 남습니다(실행 전 상태를 담고 있음). `layouts/git-tools.json` 없이 `git-tools`를 설치하면 아무것도 쓰기 전에 중단하며, 이 레이아웃이 필요 없는 기능은 그대로 설치됩니다.
 - Usage Bar 서비스가 `연동 필요`, `데이터 수신 대기`, `조회 미지원` 등으로 표시되면 해당 칩의 Tooltip이나 상세 팝업에서 이유와 조치를 확인하세요. 명령어로 해결되는 경우 팝업에 어느 폴더에서든 실행되는 전체 명령어와 복사 버튼이 표시됩니다.
 - Usage Bar의 모든 서비스가 `Node.js 없음`(0.3.0 이하에서는 `조회 실패`)으로 표시되면 Herdr가 Node.js를 실행하지 못한 것입니다. Dock이나 Finder에서 연 Herdr는 셸 설정이 만드는 PATH를 받지 못하므로 nvm, fnm, volta, asdf로 설치한 Node.js를 찾지 못합니다. 설치 프로그램은 자신을 실행한 Node.js의 절대 경로를 설치된 `mods/usage-bar/runtime.js`에 기록합니다. 처음 설치한 뒤, 그리고 해당 Node.js 버전을 삭제한 뒤에는 `./install.sh update usage-bar`를 다시 실행하세요.
 - `herdr-app check`는 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../usage-bar`)에서 실행하세요. 번역 파일(`i18n/`)은 설치 시 저장소의 `shared/i18n`에서 복사됩니다.
@@ -113,7 +124,8 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - 10×10은 기존 Herdr 0.1.18 macOS 검증 범위에서 이어받은 상한입니다. 가독성은 창 크기에 따라 달라집니다. 폰트 API는 레이아웃 루트에 적용되므로 Grid 폰트가 열린 Files·Changes 미리보기에도 영향을 줄 수 있습니다. 일반 모드로 돌아가면 이전 레이아웃 폰트가 적용됩니다.
 - macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼, English·한국어 전환, Light·Dark·System 테마, 두 모드에서 상단 더블클릭으로 창 최대화·복원을 검증했습니다.
 - Machine Login(macOS, Herdr 0.1.20): 사이드바 버튼으로 하는 실제 로그인은 사용자가 확인했습니다(Tailscale 연결을 중지했다가 복구해 로그인이 필요해진 Machine). 설치된 Mod에서는 0 px 블록에서도 동작해 15초마다 상태를 확인하는 것과, `terminals()`가 각 터미널의 `argv`를 정확히 제공해 로그인 터미널을 다시 찾을 수 있는 것을 확인했습니다. 종료 코드, Ctrl+C, 이름 처리, 중복 클릭, Grid 모드, 원격 Space 표시 중 실행, 늦거나 없는 `hc` 응답은 가상 Machine·터미널과 가짜 `hc`로 테스트했으며, 앱에서 하나하나 시도하지는 않았습니다. Linux와 Windows는 확인하지 않았습니다.
-- 앱 재실행 후 복원, SSH, Windows 실환경은 미확인입니다. Windows PowerShell 래퍼는 동일한 Node.js 설치기를 사용합니다. Windows에서 Collector는 실행 전에 `PATH` × `PATHEXT`에서 CLI를 찾으므로, 설치되지 않은 CLI는 `미설치`로 표시됩니다. 이 동작은 가상 경로로 테스트했으며 Windows 실환경에서는 확인하지 않았습니다.
+- 앱 재실행 후 복원과 SSH는 미확인입니다.
+- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. Windows 미확인: Terminal Grid, Machine Login, `install all`([Windows](#windows)의 레이아웃 차이로 차단), Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율. Windows 변경 후 macOS와 Linux에서는 다시 실행하지 않았습니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
 

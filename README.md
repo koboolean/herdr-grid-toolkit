@@ -11,6 +11,7 @@ A local toolkit that adds a Cross-Space Terminal Grid, an AI Usage Bar and a Mac
 - Herdr 0.1.18 or later and Node.js 18 or later
 - The [git-tools](https://github.com/ukkiee/herdr-git) layout, installed separately
 - Before installing, check `herdr-app --version`, `hc --version` and `herdr-app status`.
+- On Windows: Node.js (for example `winget install OpenJS.NodeJS.LTS`) and Git for Windows (git-tools needs `git`, and Claude Code runs a statusLine through its Git Bash). Install git-tools first with its own installer: `git clone https://github.com/ukkiee/herdr-git`, then `node install.mjs` in that folder. See [Windows](#windows) for what works there today.
 
 ## Install and update
 
@@ -34,6 +35,14 @@ Backups are kept under `herdr-koboolean-toolkit/backups/` in the settings folder
 `restore` without a name uses the oldest backup still on disk, which is the state before the Toolkit first changed anything. A backup is made only when something changes, and `restore` backs up the present state first, so repeating it keeps going back to the same state. Limits: if you delete the oldest backup folder, the next oldest one is used and it no longer means "before the Toolkit"; restore puts back only `keys.json`, `settings.json` and personal layouts that still exist (Mod files, `shared.json` and Claude Code settings are not restored, and layouts made later are not removed); and it doesn't remove installed features, so use `uninstall` for that.
 
 To add a Usage Bar row at the bottom of another personal layout, use `--dock LAYOUT` (`./install.sh install usage-bar --dock mine` for `layouts/mine.json`). Herdr's shipped layouts (`main`, `terminals`, `win98`) are refused. The row is added once and recorded in the manifest, and `uninstall usage-bar` takes it out again.
+
+## Windows
+
+Checked on Windows 11 with Herdr 0.1.20 and hc 0.1.23 (details under [Verified and not verified](#verified-and-not-verified)). Windows support is partial:
+
+- `.\install.ps1 install all` stops with `git-tools: the work-body/main active tab and the git-tabs area are required.` and changes nothing. Herdr's `main` layout on Windows is a different layout (a "sheet" layout drawn by the `sheet-side` and `sheet-tabs` Mods) from the macOS one the Toolkit integrates with. herdr-git builds `git-tools` from it without the `git-tabs` row (it adds that row on macOS only), the terminal block sits inside `sheet` rather than directly in `work-body`, and there is no `spaces` Mod block and no `status-row`. So the Terminal Grid and Machine Login have no place in the layout on Windows yet.
+- The Usage Bar works: `.\install.ps1 install usage-bar --dock git-tools` adds it as a row at the bottom of the `git-tools` layout. Running herdr-git's `node install.mjs` again rebuilds `git-tools` from `main` and drops that row; run the dock command again afterwards.
+- Claude Code usage: `.\install.ps1 install claude-statusline` (see [Linking Claude Code](#linking-claude-code)).
 
 ## Language
 
@@ -82,7 +91,8 @@ The only official way Claude Code hands personal plan limits to another program 
 - An existing statusLine is wrapped, not removed: your command still runs with the same input and still draws the line, and the Toolkit only saves the limits from that input. Your command is kept in `herdr-koboolean-toolkit/claude-statusline.json`. A statusLine that isn't a command, or a settings file that isn't valid JSON, is left untouched and the link stops.
 - Without an existing statusLine, the Toolkit's command prints nothing, so Claude Code's status line stays empty as before.
 - `uninstall claude-statusline` (and `uninstall usage-bar`, `uninstall all`) restores the earlier statusLine only while the current one is the Toolkit's. If you changed it since, it is left as it is.
-- The command records the absolute `node` from PATH and the path of `collect.mjs`, quoted, with forward slashes (on Windows Claude Code runs it through Git Bash or PowerShell). `status` shows the link state.
+- The command records the absolute `node` from PATH and the path of `collect.mjs`, quoted, with forward slashes. `status` shows the link state.
+- On Windows Claude Code runs a statusLine through Git Bash when Git for Windows is installed, else through PowerShell. The installer writes the form that shell accepts (PowerShell needs its call operator: `& "node" ...`), and your own wrapped statusLine runs through that same shell, never cmd.exe. Git Bash is `CLAUDE_CODE_GIT_BASH_PATH` when that names an existing `bash.exe`, else the `bin\bash.exe` of the Git whose `git.exe` is on PATH; a `bash.exe` in System32 is WSL's and is never used. If you install or remove Git for Windows later, run `install claude-statusline` again.
 
 Values arrive when Claude Code finishes a reply. With several sessions, the most recently received values win, and an older payload never replaces a newer one. While Claude Code isn't used, the last received values stay and are shown as `Stale data` after 15 minutes. Refresh does not check the account again. [Claude Code status line](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Gemini CLI commands](https://geminicli.com/docs/reference/commands/)
 
@@ -102,7 +112,8 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 
 ## Troubleshooting
 
-- If the toggle button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`.
+- If the toggle button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`. For `git-tools`, `status` tells a missing `layouts/git-tools.json`, a layout without the Grid, and the integration apart.
+- An install that fails changes nothing: files it wrote are put back or removed, including the copied `i18n/` files and folders it made. A backup it made before failing stays (it holds the state before the run). A `git-tools` install without `layouts/git-tools.json` stops before writing anything; features that don't need it still install.
 - If a Usage Bar service shows `Setup required`, `Waiting for data`, `Not supported` or similar, its tooltip and the details popup say why and what to do. When a command fixes it, the popup shows the whole command (it works from any folder) with a Copy button.
 - If every Usage Bar service shows `Node.js not found` (or `Refresh failed` on 0.3.0 and earlier), Herdr could not start Node.js. Herdr opened from the Dock or Finder does not get the PATH your shell profile builds, so a Node.js installed through nvm, fnm, volta or asdf is invisible to it. The installer records the absolute path of the Node.js it ran with in the installed `mods/usage-bar/runtime.js`; run `./install.sh update usage-bar` after first installing, and again after removing that Node.js version.
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../usage-bar`). Their translations (`i18n/`) are copied from the repository's `shared/i18n` at install time.
@@ -113,7 +124,8 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 - 10×10 is the limit inherited from earlier Herdr 0.1.18 macOS checks; readability depends on the window size. Herdr's font API applies to the layout root, so the Grid font can also affect open Files and Changes previews. Back in normal mode, the layout's earlier font returns.
 - Real mouse and keyboard events on macOS verified Grid buttons, picker hover, whole-cell drag and drop, text copy and paste, Usage Bar buttons, switching between English and Korean, the Light, Dark and System themes, and maximizing and restoring the window by double-clicking the top bar in both modes.
 - Machine Login on macOS with Herdr 0.1.20: a real login from the sidebar button (a machine that needed a login after its Tailscale connection was stopped and restored) was verified by the user. Checked on the installed Mod: its 0 px block runs and checks every 15 seconds, and `terminals()` reports each terminal's exact `argv`, which finds login terminals again. Exit codes, Ctrl+C, names, duplicate clicks, Grid mode, a remote shown space and late or missing `hc` answers are covered by tests with synthetic machines, terminals and a fake `hc`, not each tried in the app. Linux and Windows have not been verified.
-- Restoring after an app restart, SSH and Windows have not been verified. The Windows PowerShell wrapper runs the same Node.js installer. On Windows the collector looks a CLI up on `PATH` × `PATHEXT` before running it, so a CLI that isn't installed shows `Not installed`; this is tested with synthetic paths, not on Windows.
+- Restoring after an app restart and SSH have not been verified.
+- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test` passes (the `/bin/sh`-only Machine Login wrapper test is skipped). In the app, the Usage Bar docked in `git-tools` showed Claude Code's 5-hour and 7-day values received through the statusLine, and Codex and Gemini CLI as `Not installed` (looked up on `PATH` × `PATHEXT`). A real Claude Code session ran the linked statusLine through Git Bash (bash 5.2, `MSYSTEM=MINGW64`). A failed `install all` left the settings folder unchanged. Not verified on Windows: the Terminal Grid, Machine Login and `install all` (blocked by the layout difference under [Windows](#windows)); a real Claude Code session on a Windows without Git Bash (the PowerShell form is tested by running the same command lines); themes, the Korean UI and display scaling. macOS and Linux were not run again after the Windows changes.
 
 Run the tests with `npm test`. Install, update and restore tests use temporary settings folders and synthetic data.
 
