@@ -3036,3 +3036,90 @@ test("Rebrand (D29): a data folder held open by another program stops the move i
   toolkitOf(s, "koboolean-toolkit").install(["terminal-grid", "toolkit-layout", "machine-login"]);
   assert.ok(s.has("herdr-grid-toolkit/manifest.json") && !s.has("herdr-koboolean-toolkit") && s.has("layouts/grid-toolkit.json"));
 });
+
+test("Rebrand (D29, Windows): a manifest held open (EBUSY on read) and a rename refused (EPERM) are said in the person's language; nothing changes; other errors stay as they were; a re-run completes", async (t) => {
+  // Seen on Windows 11 with real locks (a file opened with no sharing): the CLI's first manifest read
+  // fails with EBUSY before the move, and with any other file in the folder held the folder rename fails
+  // with EPERM. Both are injected here at those two operations only.
+  const { main, setInstallerLanguage } = await import("../install.mjs");
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);
+  const earlier = path.join(s.home, "herdr-koboolean-toolkit");
+  const earlierManifest = path.join(earlier, "manifest.json");
+  const before = snapshot(s.home);
+  const { readFileSync, renameSync } = fs;
+  const restore = () => { fs.readFileSync = readFileSync; fs.renameSync = renameSync; };
+  t.after(() => { restore(); setInstallerLanguage("en"); });
+  const readFails = (file, code) => { fs.readFileSync = (p, ...rest) => { if (path.resolve(String(p)) === path.resolve(file)) throw Object.assign(new Error(`${code}: resource busy or locked, open '${p}'`), { code, errno: -4082, syscall: "open" }); return readFileSync(p, ...rest); }; };
+  const renameFails = (code) => { fs.renameSync = (from, to) => { if (from === earlier) throw Object.assign(new Error(`${code}: operation not permitted, rename '${from}' -> '${to}'`), { code, syscall: "rename" }); return renameSync(from, to); }; };
+  const update = () => main(["update", "all", "--home", s.home, "--no-app"], { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.home, "claude") });
+  const attempt = (run) => { try { run(); } catch (e) { return e; } return null; };
+  // The test's own snapshots read files: with the real readFileSync, whatever is injected at the time.
+  const unpatched = (read) => { const injected = fs.readFileSync; fs.readFileSync = readFileSync; try { return read(); } finally { fs.readFileSync = injected; } };
+
+  // T1: the earlier manifest held: the CLI's first read.
+  readFails(earlierManifest, "EBUSY");
+  let error = attempt(update);
+  assert.ok(error?.message?.startsWith("Unable to read the Toolkit manifest at "), error?.message);
+  for (const part of ["herdr-koboolean-toolkit\\manifest.json",". The file may be in use by another program. Close the program using it, then run the update again. (EBUSY: EBUSY: resource busy or locked, open "]) assert.ok(error.message.includes(part), part);
+  assert.equal(error.code, "EBUSY");
+  assert.equal(error.cause?.code, "EBUSY");
+  assert.equal(error.cause?.syscall, "open", "the system's own error is kept as the cause");
+  assert.deepEqual(unpatched(() => snapshot(s.home)), before, "no manifest written, no folder made, layouts and keys as they were");
+  setInstallerLanguage("ko");
+  error = attempt(update);
+  for (const part of ["manifest.json의 Toolkit 매니페스트를 읽을 수 없습니다. 다른 프로그램에서 파일을 사용 중일 수 있습니다. 해당 프로그램을 종료한 뒤 업데이트를 다시 실행하세요. (EBUSY: "]) assert.ok(error.message.includes(part), part);
+  setInstallerLanguage("en");
+  assert.deepEqual(unpatched(() => snapshot(s.home)), before);
+  restore();
+
+  // T2: the folder rename refused with EPERM: a file in it in use, or permissions.
+  renameFails("EPERM");
+  error = attempt(update);
+  assert.ok(error?.message?.startsWith("Unable to move the Toolkit data directory at "), error?.message);
+  for (const part of ["herdr-koboolean-toolkit, so nothing was moved. Files in it may be in use, or you may not have sufficient permissions. Check for open files and the directory's permissions, then run the update again. (EPERM: EPERM: operation not permitted, rename "]) assert.ok(error.message.includes(part), part);
+  assert.equal(error.code, "EPERM");
+  assert.equal(error.cause?.syscall, "rename");
+  assert.deepEqual(unpatched(() => snapshot(s.home)), before);
+  setInstallerLanguage("ko");
+  error = attempt(update);
+  for (const part of ["의 Toolkit 데이터 디렉터리를 이전할 수 없어 아무것도 옮기지 않았습니다. 파일이 사용 중이거나 접근 권한이 부족할 수 있습니다.","(EPERM: "]) assert.ok(error.message.includes(part), part);
+  setInstallerLanguage("en");
+  restore();
+
+  // T4: other errors keep their own text: another code on the manifest read, EBUSY/EPERM on another
+  // file, a manifest that isn't JSON. None is called a lock.
+  for (const [file, code] of [[earlierManifest, "EACCES"], [earlierManifest, "EPERM"]]) {
+    readFails(file, code);
+    error = attempt(update);
+    assert.match(error?.message ?? "", new RegExp(`^${code}: resource busy or locked, open`), `${code} on ${path.basename(file)}: as the system said it`);
+    assert.doesNotMatch(error.message, /in use|permissions/);
+    restore();
+    assert.deepEqual(unpatched(() => snapshot(s.home)), before);
+  }
+  const good = fs.readFileSync(earlierManifest, "utf8");
+  fs.writeFileSync(earlierManifest, "{ not json");
+  error = attempt(update);
+  assert.ok(error instanceof SyntaxError, "a damaged manifest is still a parse error, not a lock and not a missing manifest");
+  assert.equal(fs.readFileSync(earlierManifest, "utf8"), "{ not json", "and it isn't replaced");
+  assert.equal(s.has("herdr-grid-toolkit/manifest.json"), false);
+  fs.writeFileSync(earlierManifest, good);
+  assert.deepEqual(unpatched(() => snapshot(s.home)), before);
+
+  // T5: let go: the next run moves the folder and copies the layout.
+  const backups = fs.readdirSync(path.join(earlier, "backups"));
+  update();
+  assert.ok(s.has("herdr-grid-toolkit/manifest.json") && !s.has("herdr-koboolean-toolkit") && s.has("layouts/grid-toolkit.json"));
+  for (const b of backups) assert.ok(s.has(`herdr-grid-toolkit/backups/${b}/layouts`), b);
+  assert.ok(s.manifest().backups.every((b) => b.startsWith("herdr-grid-toolkit/")));
+  assert.ok(s.read("keys.json")["layout:grid-toolkit"]);
+  // T4, other files: EBUSY or EPERM on keys.json is that file's own error, as the system gave it.
+  for (const code of ["EBUSY", "EPERM"]) {
+    readFails(path.join(s.home, "keys.json"), code);
+    error = attempt(update);
+    restore();
+    assert.match(error?.message ?? "", new RegExp(`^${code}: resource busy or locked, open`), `${code} on keys.json`);
+    assert.doesNotMatch(error.message, /in use|permissions/);
+  }
+});

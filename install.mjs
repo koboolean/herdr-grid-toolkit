@@ -323,7 +323,16 @@ export class Toolkit {
   manifest() {
     // Before the first run of this version moves it (`moveDataDir`), `status` reads the earlier folder.
     const file = [this.manifestFile, path.join(this.earlier, "manifest.json"), path.join(this.legacy, "manifest.json")].find(exists);
-    const manifest = file ? readJson(file) : { version: VERSION, features: {}, backups: [] };
+    let manifest;
+    try {
+      manifest = file ? readJson(file) : { version: VERSION, features: {}, backups: [] };
+    } catch (error) {
+      // D29: on Windows a manifest another program holds open can't be read (EBUSY, seen before the
+      // rebrand move ran). Said in the person's language with the system's code and text kept; nothing
+      // was written yet. Never taken for a missing manifest. Any other error (bad JSON...) stays as it is.
+      if (error?.code !== "EBUSY") throw error;
+      throw Object.assign(fail("installer.error.manifestInUse", { path: file, code: error.code, detail: error.message }), { code: error.code, cause: error });
+    }
     for (const root of [this.legacy, this.earlier, this.own]) {
       const backupsDir = path.join(root, "backups");
       if (!exists(backupsDir)) continue;
@@ -473,10 +482,13 @@ export class Toolkit {
     try {
       fs.renameSync(this.earlier, this.own);
     } catch (error) {
-      // A file in it held open by another program (Windows: EBUSY): nothing moved. Only that is said in
-      // the person's language, with the system's own code and text kept; any other error stays as it is.
-      if (error?.code !== "EBUSY") throw error;
-      throw Object.assign(fail("installer.error.dataDirInUse", { path: this.earlier, code: error.code, detail: error.message }), { code: error.code, cause: error });
+      // A file in it held open by another program: nothing moved (a rename is all or nothing). Said in
+      // the person's language, with the system's own code and text kept.
+      // Windows refuses the rename with EPERM while a file in the folder is open (seen with a backup
+      // held), but EPERM can also be permissions: the message names both. Any other error stays as it is.
+      if (error?.code !== "EBUSY" && error?.code !== "EPERM") throw error;
+      const key = error.code === "EBUSY" ? "installer.error.dataDirInUse" : "installer.error.dataDirMoveDenied";
+      throw Object.assign(fail(key, { path: this.earlier, code: error.code, detail: error.message }), { code: error.code, cause: error });
     }
     try {
       if (exists(this.manifestFile)) {

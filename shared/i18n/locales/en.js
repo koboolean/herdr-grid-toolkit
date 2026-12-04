@@ -128,6 +128,8 @@ export default {
   "installer.data.moved": "data: the installer's folder moved from {from} to {to} (manifest and every backup as they were)",
   "installer.error.bothDataDirs": "Both {earlier} and {current} exist, so neither is merged or overwritten. Keep the one you want (the other's backups can be moved by hand), then run this again.",
   "installer.error.dataDirInUse": "Toolkit data files in {path} are in use by another program, so nothing was moved. Close the program using them (an editor, a terminal or a file window open in that folder), then run the update again. ({code}: {detail})",
+  "installer.error.dataDirMoveDenied": "Unable to move the Toolkit data directory at {path}, so nothing was moved. Files in it may be in use, or you may not have sufficient permissions. Check for open files and the directory's permissions, then run the update again. ({code}: {detail})",
+  "installer.error.manifestInUse": "Unable to read the Toolkit manifest at {path}. The file may be in use by another program. Close the program using it, then run the update again. ({code}: {detail})",
   "installer.error.dataDirBusy": "An installer run holds {path} (install.lock). Wait for it to finish, then run this again.",
   "installer.layout.renamed": "layout: copied {from} as {layout} (Grid Toolkit), with its Grid, sizes, blocks and keys. Switch to Grid Toolkit (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows goes to the next layout, or run herdr-app do layout.switch '{\"name\":\"{layout}\"}'); a later update then removes {from}",
   "installer.layout.earlierShown": "layout: {from} is still shown (or Herdr isn't running), so it stays. Switch to Grid Toolkit ({layout}), then run update again",

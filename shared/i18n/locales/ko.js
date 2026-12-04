@@ -127,6 +127,8 @@ export default {
   "installer.data.moved": "data: 설치기 폴더를 {from}에서 {to}로 옮겼습니다(매니페스트와 모든 백업은 그대로)",
   "installer.error.bothDataDirs": "{earlier}와 {current}가 모두 있어 어느 쪽도 합치거나 덮어쓰지 않습니다. 사용할 폴더만 남긴 뒤(다른 쪽 백업은 직접 옮길 수 있음) 다시 실행하세요.",
   "installer.error.dataDirInUse": "{path}의 Toolkit 데이터 파일을 다른 프로그램이 사용 중이어서 아무것도 옮기지 않았습니다. 그 파일을 사용 중인 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)을 종료한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
+  "installer.error.dataDirMoveDenied": "{path}의 Toolkit 데이터 디렉터리를 이전할 수 없어 아무것도 옮기지 않았습니다. 파일이 사용 중이거나 접근 권한이 부족할 수 있습니다. 열린 파일과 디렉터리 접근 권한을 확인한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
+  "installer.error.manifestInUse": "{path}의 Toolkit 매니페스트를 읽을 수 없습니다. 다른 프로그램에서 파일을 사용 중일 수 있습니다. 해당 프로그램을 종료한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
   "installer.error.dataDirBusy": "다른 설치기 실행이 {path}을(를) 사용 중입니다(install.lock). 끝난 뒤 다시 실행하세요.",
   "installer.layout.renamed": "레이아웃: {from}을(를) {layout}(Grid Toolkit)으로 복사했습니다. Grid, 크기, 블록, 단축키가 그대로입니다. Grid Toolkit으로 전환하세요(macOS Cmd+Shift+L, Windows Ctrl+Shift+L은 다음 레이아웃으로 넘어가며, herdr-app do layout.switch '{\"name\":\"{layout}\"}'로 바로 전환). 이후 업데이트에서 {from}이(가) 정리됩니다",
   "installer.layout.earlierShown": "레이아웃: {from}이(가) 아직 표시 중이거나 Herdr가 실행 중이 아니어서 그대로 둡니다. Grid Toolkit({layout})으로 전환한 뒤 다시 업데이트하세요",
