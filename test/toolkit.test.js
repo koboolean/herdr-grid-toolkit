@@ -2775,6 +2775,44 @@ const toolkitOf = (s, shown) => {
   return kit;
 };
 
+test("D30: the command that shows a layout is given in forms that work where it is pasted: Windows PowerShell 5.1 and Git Bash named on Windows, one form elsewhere", async (t) => {
+  // Seen on Windows: PowerShell 5.1 drops the inner double quotes of '{"name":"grid-toolkit"}', so Herdr
+  // gets {name:grid-toolkit} and says "args are not JSON"; '{\"name\":\"grid-toolkit\"}' works there, and
+  // the plain form works in Git Bash and on macOS. The installer can't tell the shell (install.ps1 only
+  // starts node), so on Windows it gives both, each with its shell, and switches nothing itself.
+  const { layoutSwitchCommand, setInstallerLanguage } = await import("../install.mjs");
+  t.after(() => setInstallerLanguage("en"));
+  const plain = "herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'";
+  const powershell = "herdr-app do layout.switch '{\\\"name\\\":\\\"grid-toolkit\\\"}'";
+  for (const platform of ["darwin", "linux"]) assert.equal(layoutSwitchCommand("grid-toolkit", platform), plain);
+  assert.equal(layoutSwitchCommand("grid-toolkit", "win32"), powershell + " in Windows PowerShell 5.1, " + plain + " in Git Bash");
+  setInstallerLanguage("ko");
+  assert.equal(layoutSwitchCommand("grid-toolkit", "win32"), "Windows PowerShell 5.1에서는 " + powershell + ", Git Bash에서는 " + plain);
+  setInstallerLanguage("en");
+  // The installer's own messages carry it: a fresh install's "created" line and the closing line.
+  const s = standalone(t);
+  const r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  const expected = layoutSwitchCommand("grid-toolkit", process.platform);
+  assert.ok(r.stdout.includes("or run " + expected + "). Backup:"), r.stdout);
+  assert.ok(r.stdout.includes("; " + expected + " shows Grid Toolkit directly."), r.stdout);
+  assert.doesNotMatch(r.stdout, /\{switch\}/);
+  // The rebrand's "copied" line too, for either platform's form.
+  for (const platform of ["win32", "darwin"]) {
+    preRebrand(s);
+    const lines = [];
+    const kit = new Toolkit({ home: s.home, app: false, platform, log: (line) => lines.push(line), env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.home, "claude") } });
+    kit.appState = () => ({ version: "0.1.20", running: true, layout: "koboolean-toolkit" });
+    kit.install(["terminal-grid", "toolkit-layout", "machine-login"]);
+    assert.ok(lines.join("\n").includes("or run " + layoutSwitchCommand("grid-toolkit", platform) + ");"), lines.join("\n"));
+    // Back to a moved state for the next platform: drop the earlier copy and the installer's note of it.
+    fs.rmSync(path.join(s.home, "layouts", "koboolean-toolkit.json"));
+    const manifest = s.manifest();
+    delete manifest.features["toolkit-layout"].earlier;
+    fs.writeFileSync(path.join(s.home, "herdr-grid-toolkit", "manifest.json"), JSON.stringify(manifest, null, 2));
+  }
+});
+
 test("Rebrand: a fresh install is Grid Toolkit only: grid-toolkit, its keys, herdr-grid-toolkit/, the new names in what it says", (t) => {
   const s = standalone(t);
   const r = s.run("install", "all");

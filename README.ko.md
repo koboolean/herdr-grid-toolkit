@@ -107,7 +107,7 @@ cd herdr-grid-toolkit
 
 ## 시작하기
 
-1. 설치한 뒤 **Grid Toolkit**을 표시합니다. `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 바로 표시하거나, macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). Windows PowerShell 5.1에서는 안쪽 따옴표를 이스케이프합니다: `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`. 설치기는 레이아웃을 자동으로 전환하지 않습니다.
+1. 설치한 뒤 **Grid Toolkit**을 바로 표시합니다. macOS와 Git Bash에서는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, Windows PowerShell 5.1에서는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`를 실행합니다(PowerShell 5.1은 이스케이프하지 않은 안쪽 따옴표를 제거함). 또는 macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
 2. 상단의 그리드 아이콘을 누릅니다(또는 Cmd+Option+G / Ctrl+Shift+G). 처음에는 행과 열을 고릅니다.
 3. 빈 셀의 `+`를 눌러 어느 Space나 Machine의 터미널이든 고릅니다.
 4. 같은 키나 아이콘으로 탭 화면에 돌아가고, 다시 누르면 Grid가 그대로 돌아옵니다.
@@ -197,7 +197,7 @@ git pull --ff-only
 
 Toolkit이 설치한 것(Mod, Grid Toolkit 레이아웃과 그 단축키)을 제거합니다. herdr-git, 다른 Mod의 파일과 그 자체 설정은 제거하지 않습니다. 변경하기 전에 두 가지를 확인하며, 하나라도 해당하면 아무것도 제거하지 않습니다.
 
-- **표시 중인 레이아웃.** Grid Toolkit 레이아웃이 표시 중이면 제거할 수 없습니다. 먼저 다른 레이아웃을 표시하세요(`herdr-app do layout.switch '{"name":"main"}'`, 또는 Cmd+Shift+L / Ctrl+Shift+L로 다음 레이아웃). `--force`로도 바뀌지 않습니다.
+- **표시 중인 레이아웃.** Grid Toolkit 레이아웃이 표시 중이면 제거할 수 없습니다. 먼저 다른 레이아웃을 표시하세요(`herdr-app do layout.switch '{"name":"main"}'`. Windows PowerShell 5.1에서는 안쪽 따옴표를 `\"`로 쓰세요, [문제 해결](#문제-해결) 참고. 또는 Cmd+Shift+L / Ctrl+Shift+L로 다음 레이아웃). `--force`로도 바뀌지 않습니다.
 - **레이아웃 변경.** Toolkit이 만든 뒤 구조가 바뀌었다면(직접 추가·이동·제거한 블록, 외부 Usage Bar처럼 다른 Mod의 안내에 따라 추가한 블록 포함) 실행을 멈추고 그 파일을 알려 주므로, 수정한 내용이 예기치 않게 사라지지 않습니다. 크기, 접기, 패널 표시 여부, Grid 셀은 변경으로 보지 않습니다.
 
 그래도 바뀐 레이아웃을 제거하려면 먼저 추가한 내용을 확인한 뒤 `./install.sh uninstall all --force`(`.\install.ps1 uninstall all --force`)를 실행합니다. 레이아웃 파일과 함께 그 안에 배치한 것(직접 추가한 블록, 다른 Mod의 블록)도 제거되며, 다른 Mod 자체는 설치된 채로 남습니다. `--force`는 바뀐 레이아웃의 제거만 허용하며(`herdr-app` 없이 설치기를 실행할 때도 쓰임), 표시 중인 레이아웃을 제거하거나 Toolkit이 설치하지 않은 파일을 제거하지는 않습니다. 외부 Usage Bar를 쓴다고 해서 반드시 `--force`가 필요한 것은 아니며, 먼저 그 블록을 레이아웃에서 빼도 됩니다.
@@ -218,7 +218,7 @@ Clone 폴더 이름은 그대로 두어도 됩니다. 버전은 0.1.0 그대로�
 
 - **설치기 폴더를 옮깁니다.** `herdr-koboolean-toolkit/`을 `herdr-grid-toolkit/`으로 통째로 옮기며, 매니페스트와 모든 백업은 그대로이고 매니페스트 안의 경로만 갱신합니다. 두 폴더가 모두 있으면 아무것도 합치지 않고 멈추므로, 사용할 폴더만 남긴 뒤 다시 실행하세요.
 - **레이아웃을 복사합니다.** `koboolean-toolkit`을 있는 그대로 `grid-toolkit`(제목 Grid Toolkit)으로 복사합니다. Grid, 크기, herdr-git 뷰, 사용자나 다른 Mod가 추가한 블록, 키 섹션(`layout:koboolean-toolkit` → `layout:grid-toolkit`)이 그대로입니다. Grid, 터미널, Agent, Machine 연결, 단축키, 설정은 바뀌지 않습니다.
-- **레이아웃을 자동으로 전환하지 않습니다.** `herdr-app do layout.switch '{"name":"grid-toolkit"}'`로 Grid Toolkit을 표시하거나, Cmd+Shift+L / Ctrl+Shift+L(다음 레이아웃)을 그 레이아웃이 나올 때까지 누르세요(`status`가 알려 줍니다). 전환한 뒤의 `update all`이 `koboolean-toolkit`과 그 섹션의 Toolkit 단축키를 정리합니다. 복사 후 그 레이아웃을 바꿨다면 정리하지 않고 알려 줍니다.
+- **레이아웃을 자동으로 전환하지 않습니다.** `herdr-app do layout.switch '{"name":"grid-toolkit"}'`(macOS, Git Bash) 또는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`(Windows PowerShell 5.1)로 Grid Toolkit을 표시하거나, Cmd+Shift+L / Ctrl+Shift+L(다음 레이아웃)을 그 레이아웃이 나올 때까지 누르세요(`status`가 알려 줍니다). 전환한 뒤의 `update all`이 `koboolean-toolkit`과 그 섹션의 Toolkit 단축키를 정리합니다. 복사 후 그 레이아웃을 바꿨다면 정리하지 않고 알려 줍니다.
 - **언어 설정을 옮깁니다.** Grid가 처음 시작될 때 `grid-toolkit.language`로 옮기며, 그 전까지는 `koboolean-toolkit.language`를 읽습니다. 이전 키는 지우지 않습니다.
 
 Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 폴더에 보관하며, 이를 복사하는 유일한 공식 방법(`layout.clone`)은 레이아웃을 전환합니다. 그래서 새 레이아웃을 처음 표시할 때는 레이아웃 파일의 크기와 패널 상태에서 시작합니다.
@@ -243,7 +243,7 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 - 설치가 실패하면 아무것도 바뀌지 않습니다. 쓴 파일은 되돌리거나 제거하며, 실패 전에 만든 백업은 남습니다.
 - `herdr-app check`는 저장소 폴더가 아니라 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`)에서 실행하세요. 번역 파일(`i18n/`)은 설치할 때 복사됩니다.
 - Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
-- Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 메시지가 시스템 원문일 수 있습니다(Windows에서는 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료한 뒤 `update all`을 다시 실행하세요.
+- Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 설치기가 사용자 언어로 알려 주며, 괄호 안에 시스템 원래 코드와 문구를 함께 표시합니다: 읽을 수 없는 매니페스트(`EBUSY`), 또는 파일 사용 중이거나 권한이 부족해 옮길 수 없는 폴더(Windows에서 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료하거나 폴더 권한을 확인한 뒤 `update all`을 다시 실행하세요.
 - 언어: Grid 크기 팝업 하단의 `English | 한국어`에서 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
 
 ## 기여

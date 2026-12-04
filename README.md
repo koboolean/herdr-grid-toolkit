@@ -107,7 +107,7 @@ Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-
 
 ## Getting Started
 
-1. Install, then show **Grid Toolkit**: `herdr-app do layout.switch '{"name":"grid-toolkit"}'` shows it directly, or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. In Windows PowerShell 5.1, escape the inner quotes: `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`. The installer never switches layouts for you.
+1. Install, then show **Grid Toolkit** directly with `herdr-app do layout.switch '{"name":"grid-toolkit"}'` on macOS and in Git Bash, or `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` in Windows PowerShell 5.1 (it drops unescaped inner quotes). Or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
 2. Click the grid icon at the top (or press Cmd+Option+G / Ctrl+Shift+G). The first time, choose rows and columns.
 3. In an empty cell, click `+` and pick a terminal from any space or machine.
 4. Press the same key or icon to go back to your tabs, and again to bring the Grid back as you left it.
@@ -197,7 +197,7 @@ git pull --ff-only
 
 This removes what the Toolkit installed: its Mods, the Grid Toolkit layout and its keys. herdr-git, another Mod's files and its own settings are never removed. Before anything changes it checks two things, and if either fails nothing is removed:
 
-- **The layout on screen.** The Grid Toolkit layout can't be removed while it is shown. Show another layout first (`herdr-app do layout.switch '{"name":"main"}'`, or Cmd+Shift+L / Ctrl+Shift+L for the next one). `--force` doesn't change this.
+- **The layout on screen.** The Grid Toolkit layout can't be removed while it is shown. Show another layout first (`herdr-app do layout.switch '{"name":"main"}'`; in Windows PowerShell 5.1 write the inner quotes as `\"`, see [Troubleshooting](#troubleshooting); or Cmd+Shift+L / Ctrl+Shift+L for the next one). `--force` doesn't change this.
 - **Changes made to the layout.** If its structure was changed since the Toolkit made it (blocks you added, moved or removed, including a block another Mod's instructions had you add, such as an external Usage Bar), the run stops and names the file, so your changes aren't lost by surprise. Sizes, folds, shown panels and the Grid's own cells don't count as changes.
 
 If you do want that changed layout gone, check what you added to it first, then run `./install.sh uninstall all --force` (`.\install.ps1 uninstall all --force`). The layout file is removed together with everything placed in it (your blocks and other Mods' blocks; the other Mods themselves stay installed). `--force` only lets a changed layout go (and lets the installer run without `herdr-app`); it doesn't remove the layout on screen and doesn't remove files the Toolkit didn't install. Using an external Usage Bar doesn't by itself mean you need `--force`: you can instead take its block out of the layout first.
@@ -218,7 +218,7 @@ Your clone's folder name doesn't matter. The version stays 0.1.0, so the install
 
 - **moves the installer's folder** `herdr-koboolean-toolkit/` to `herdr-grid-toolkit/` whole (manifest and every backup as they were; only the manifest's own references are updated). If both folders exist, it stops without merging anything; keep the one you want and run it again.
 - **copies the layout** `koboolean-toolkit` as `grid-toolkit` (titled Grid Toolkit) as it stands: the Grid, sizes, herdr-git's views, blocks you or other Mods added, and its key section (`layout:koboolean-toolkit` → `layout:grid-toolkit`). Your Grid, terminals, agents, machine connections, keys and settings stay as they are.
-- **never switches layouts for you.** Show Grid Toolkit with `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, or press Cmd+Shift+L / Ctrl+Shift+L (next layout) until it shows; `status` reminds you. After that, a later `update all` removes `koboolean-toolkit` and the Toolkit's own keys in its section, unless you changed it since it was copied (then it stays and is reported).
+- **never switches layouts for you.** Show Grid Toolkit with `herdr-app do layout.switch '{"name":"grid-toolkit"}'` (macOS, Git Bash) or `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` (Windows PowerShell 5.1), or press Cmd+Shift+L / Ctrl+Shift+L (next layout) until it shows; `status` reminds you. After that, a later `update all` removes `koboolean-toolkit` and the Toolkit's own keys in its section, unless you changed it since it was copied (then it stays and is reported).
 - **moves the language setting** to `grid-toolkit.language` the first time the Grid starts; until then it is read from `koboolean-toolkit.language`, which is never removed.
 
 Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in a folder of its own, and the only official way to copy them (`layout.clone`) switches layouts, so the new layout starts from the layout file's sizes and panels the first time you show it.
@@ -243,7 +243,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 - An install that fails changes nothing: files it wrote are put back or removed. A backup it made before failing stays.
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`), not on the repository's folders: their translations (`i18n/`) are copied in at install time.
 - `herdr-app do layout.switch` says `args are not JSON` in Windows PowerShell 5.1: it drops the inner double quotes, so write them as `\"` (`'{\"name\":\"grid-toolkit\"}'`). Git Bash takes the form without backslashes.
-- Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The message can be the system's own (on Windows `EBUSY` or `EPERM`). Close that program and run `update all` again.
+- Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The installer says so in your language, with the system's own code and text in brackets: a manifest it can't read (`EBUSY`), or a folder it can't move because a file in it is in use or permissions are missing (`EBUSY` or `EPERM` on Windows). Close that program (or fix the folder's permissions) and run `update all` again.
 - The language: choose `English | 한국어` at the bottom of the Grid size popup; Terminal Grid and Machine Login switch together without restarting Herdr.
 
 ## Contributing

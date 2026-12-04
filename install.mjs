@@ -282,6 +282,16 @@ export function linkedCollector(command) {
 
 /** The installer as a command that works from any folder, for messages: PowerShell on Windows, sh
  *  elsewhere. Single quotes, so nothing in the path is expanded. */
+/** D30: the command that shows layout `name` (Herdr's `layout.switch`), as the person can paste it. On
+ *  Windows the installer can't tell which shell ran it (install.ps1 only starts node), and Windows
+ *  PowerShell 5.1 drops inner double quotes from a native command's argument, so both verified forms are
+ *  given, each with its shell; elsewhere the one form. The installer itself never switches layouts. */
+export function layoutSwitchCommand(name, platform = process.platform) {
+  const plain = `herdr-app do layout.switch '{"name":"${name}"}'`;
+  if (platform !== "win32") return plain;
+  return t("installer.layout.switchWindows", { powershell: `herdr-app do layout.switch '{\\"name\\":\\"${name}\\"}'`, bash: plain });
+}
+
 export function installerCommand(source, platform = process.platform) {
   if (platform === "win32") return `& '${path.win32.join(source, "install.ps1").replace(/'/g, "''")}'`;
   return `cd '${source.replace(/'/g, "'\\''")}' && ./install.sh`;
@@ -592,7 +602,7 @@ export class Toolkit {
     Object.assign(own, { herdr: this.appVersion ?? null, base: "toolkit", design: DESIGN, shape: shapeKey(base) });
     delete own.git;
     this.unslot(manifest);
-    this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup })}`);
+    this.log(`  ${t(rebuild && entry ? "installer.layout.rebuilt" : "installer.layout.created", { layout: TOOLKIT_LAYOUT, backup, switch: layoutSwitchCommand(TOOLKIT_LAYOUT, this.platform) })}`);
   }
 
   /** Rebrand: the Toolkit layout is `grid-toolkit` now. One the installer made as `koboolean-toolkit` is
@@ -626,7 +636,7 @@ export class Toolkit {
       const login = manifest.features["machine-login"];
       if (login?.slots) login.slots = [...new Set(login.slots.map((name) => name === EARLIER_TOOLKIT_LAYOUT ? TOOLKIT_LAYOUT : name))];
       own.earlier = { layout: EARLIER_TOOLKIT_LAYOUT, shape: this.earlierShape(tree, own) };
-      this.log(`  ${t("installer.layout.renamed", { from: EARLIER_TOOLKIT_LAYOUT, layout: TOOLKIT_LAYOUT })}`);
+      this.log(`  ${t("installer.layout.renamed", { from: EARLIER_TOOLKIT_LAYOUT, layout: TOOLKIT_LAYOUT, switch: layoutSwitchCommand(TOOLKIT_LAYOUT, this.platform) })}`);
       return;   // just copied: it is the one on screen, if any, until the person switches
     }
     if (!own.earlier) return;
@@ -1338,7 +1348,7 @@ export function main(argv, env = process.env) {
       const names = bulk && options.command === "update" && known.length
         ? Object.keys(FEATURES).filter((name) => installed.includes(name)) : featureNames(options.names, true, installed);
       kit.install(names, { rebuild: options.rebuild });
-      console.log(t("installer.install.success"));
+      console.log(t("installer.install.success", { switch: layoutSwitchCommand(TOOLKIT_LAYOUT, kit.platform) }));
       break;
     }
     case "uninstall": {
