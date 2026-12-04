@@ -131,6 +131,7 @@ Toolkit에는 더 이상 Usage Bar가 없고 AI 사용량을 측정하지 않습
 - **대상 저장소:** herdr-git 자체 기준을 따릅니다. 포커스된 Pane의 폴더, Grid 모드에서는 포커스된 셀의 터미널(그 Machine), 그 외에는 Space 폴더입니다.
 - **설치 순서:** herdr-git을 먼저 설치했다면 `install all`이 패널을 추가합니다. 나중에 설치했다면 `.\install.ps1 update all`(`./install.sh update all`)을 한 번 실행하세요(자동 감시 없음). herdr-git을 제거하면 패널은 저절로 숨고(Mod가 없는 숨김 블록은 Herdr가 숨긴 채 유지) 버튼은 1분 안에 사라지며, 다음 `update`가 레이아웃에서 패널을 뺍니다. 다시 설치한 뒤 `update`하면 닫힌 상태로 다시 추가됩니다. `status`에 현재 상태가 표시됩니다. Toolkit을 제거해도 herdr-git은 그대로입니다.
 - **Windows (BLOCKED_UPSTREAM):** herdr-git은 환경 변수를 넘길 때(저장소를 찾는 단계부터) `env`로 `git`을 실행하며, Herdr의 `exec`에는 환경 변수를 직접 넘기는 방법이 없습니다. Git for Windows의 `env.exe`는 PATH에 없는 `Git\usr\bin`에 있어(PATH에는 `Git\cmd`만 있음) 이 컴퓨터의 폴더에서는 패널에 `herdr.exec: cannot run env: program not found`가 표시됩니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 다른 Machine의 폴더(원격 Space나 Grid 셀)는 동작합니다. Toolkit은 이를 우회하지 않습니다(PATH 변경, `env.exe` 복사, WSL 전환 없음). Toolkit의 나머지 기능(Grid, Usage Bar, Machine Login, 레이아웃, 창 제어)은 영향을 받지 않습니다.
+- **브랜치 위젯 하단 구분선(D28, BLOCKED_UPSTREAM, 릴리스 차단 아님):** herdr-git `3c891cf84c66bee71c5f03dae98f6b57673b47ba`(macOS M1에서 확인)에서는 상단 행의 하단 구분선이 브랜치 위젯 아래에서 끊깁니다. 이 행의 선은 각 블록이 직접 그리는데(Herdr 탭 바, Toolkit 버튼), herdr-git 위젯은 `140b9bb`에서는 그렸고 지금은 그리지 않습니다. Herdr 레이아웃 속성으로는 밖에서 같은 선을 이어 그릴 수 없습니다(`border`는 네 변 모두, `padding`은 위아래 같은 값, 그라데이션 `background`는 두 색만 받아 띠가 되고, herdr-git이 블록 id로 너비를 조절하므로 블록을 감쌀 수도 없음). 기능에는 영향이 없습니다. 위젯은 동작하고 다른 버튼과 높이도 맞습니다. Toolkit은 우회하지 않습니다(자기 선 유지, 선 전용 블록·위치 계산·herdr-git 버전 고정 없음). herdr-git 위젯이 선을 다시 그려야 해결됩니다.
 
 ## 문제 해결
 
