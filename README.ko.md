@@ -2,11 +2,9 @@
 
 # Herdr Grid Toolkit
 
-**하나의 Grid, 여러 Space, 여러 Machine.**
+**One grid. Multiple spaces. Multiple machines.**
 
-여러 Space와 Machine에서 실행 중인 터미널을 하나의 사용자 정의 Grid 화면에 배치하고 직접 조작할 수 있는 Herdr 확장 도구입니다.
-
-기존 터미널과 Agent를 종료하거나 다시 실행하지 않고 작업 화면을 구성할 수 있습니다.
+여러 Space와 연결된 Machine의 기존 터미널을 하나의 사용자 정의 Grid에 배치하고, 실행 중인 세션을 중단하지 않고 직접 작업할 수 있는 Herdr Toolkit입니다.
 
 [GitHub 저장소](https://github.com/koboolean/herdr-grid-toolkit) · MIT License
 

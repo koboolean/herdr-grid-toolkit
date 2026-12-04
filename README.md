@@ -4,9 +4,7 @@
 
 **One grid. Multiple spaces. Multiple machines.**
 
-Cross-machine, cross-space terminal grids for Herdr.
-
-Arrange and interact with existing terminals from multiple spaces and machines in a single customizable grid, without interrupting your running sessions.
+Cross-machine, cross-space terminal grids for Herdr. Arrange and interact with existing terminals from multiple spaces and machines in a single customizable grid, without interrupting your running sessions.
 
 [GitHub repository](https://github.com/koboolean/herdr-grid-toolkit) · MIT License
 
