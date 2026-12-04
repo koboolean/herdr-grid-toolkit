@@ -1,0 +1,81 @@
+# 검증 기록
+
+[English](VERIFICATION.md) | [한국어](VERIFICATION.ko.md)
+
+프로젝트를 진행하며 어떤 환경에서 무엇을 확인했는지 기록한 그대로 보존합니다. Herdr Grid Toolkit으로 이름을 바꾸기 전 항목은 이전 이름(Herdr Koboolean Toolkit)과 이전 식별자(`koboolean-toolkit`, `herdr-koboolean-toolkit/`)를 사용합니다.
+
+- macOS Herdr 0.1.18에서 4×5, 3+2 비정형 배치, Shell 교환·이동·복원, 축소·확장, 기존 탭 복귀를 명령으로 검증했습니다. 별도 Space 두 곳의 테스트 Shell에서 PTY 입력·출력, PID 유지 및 확대에 따른 PTY 변경을 확인했습니다.
+- 10×10은 기존 Herdr 0.1.18 macOS 검증 범위에서 이어받은 상한입니다. 가독성은 창 크기에 따라 달라집니다. 폰트 API는 레이아웃 루트에 적용되므로 Grid 폰트가 열린 Files·Changes 미리보기에도 영향을 줄 수 있습니다. 일반 모드로 돌아가면 이전 레이아웃 폰트가 적용됩니다.
+- macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼(D22 이전), English·한국어 전환, Light·Dark·System 테마, 두 모드에서 상단 더블클릭으로 창 최대화·복원을 검증했습니다.
+- Machine Login(macOS, Herdr 0.1.20): 사이드바 버튼으로 하는 실제 로그인은 사용자가 확인했습니다(Tailscale 연결을 중지했다가 복구해 로그인이 필요해진 Machine). 설치된 Mod에서는 0 px 블록에서도 동작해 15초마다 상태를 확인하는 것과, `terminals()`가 각 터미널의 `argv`를 정확히 제공해 로그인 터미널을 다시 찾을 수 있는 것을 확인했습니다. 종료 코드, Ctrl+C, 이름 처리, 중복 클릭, Grid 모드, 원격 Space 표시 중 실행, 늦거나 없는 `hc` 응답은 가상 Machine·터미널과 가짜 `hc`로 테스트했으며, 앱에서 하나하나 시도하지는 않았습니다. Linux와 Windows는 확인하지 않았습니다.
+- 앱 재실행 후 복원과 SSH는 미확인입니다.
+- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. 이는 Toolkit 레이아웃이 생기기 전의 결과입니다. 아직 Windows에서 확인하지 않은 항목: Toolkit 레이아웃, sheet 레이아웃의 Grid와 Machine Login, herdr-git 없는 `install all`(모두 `test/fixtures/windows/`의 실제 Windows 레이아웃 파일로만 테스트), 다른 Machine의 Claude 사용량 읽기, Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율.
+- Windows 11, Herdr 0.1.20, hc 0.1.23(독립 설치 전환 후): `npm test`가 통과합니다(`/bin/sh` 전용 테스트는 건너뜀). Usage Bar를 dock한 기존 herdr-git 환경에서 `update all`은 설치된 Usage Bar만 업데이트하고 레이아웃·키·설정은 바꾸지 않았습니다. `install all`은 Windows `main`으로 `koboolean-toolkit.json`을 만들되 전환하지 않았고, 자체 키 구역만 추가했으며, `main`, `git-tools`와 그 dock, 설정, Claude statusLine은 그대로였습니다. 반복 실행은 아무것도 바꾸지 않았고 백업도 만들지 않았습니다. Herdr 명령과 창 캡처로 확인: 레이아웃에 sheet 사이드바, 창 버튼이 있는 탭 막대, Usage Bar와 Grid 버튼이 있는 하단 행이 표시되고, Grid는 탭 막대를 유지한 채 들어가고 나옵니다(`terminal-grid.toggle`, `Ctrl+Shift+G`의 동작). 다른 Space나 다른 탭을 선택하면 Grid를 나가고, 사이드바 숨기기·표시와 `pane.go`는 유지합니다. 표시 중인 레이아웃에서 `uninstall toolkit-layout`은 거부되고, 그 외에는 해당 레이아웃과 키 구역만 제거합니다. `install toolkit-layout`과 `--rebuild`(백업 포함)는 레이아웃을 전환하지 않았습니다. `app.restart` 후 레이아웃, 실행 중인 Claude Code 세션을 포함한 모든 터미널, Machine 연결, 설정, Mod가 그대로였고 Grid도 전환됐습니다. Machine이 연결된 동안 Machine Login은 숨겨졌고, Windows의 로그인 터미널 형식은 실제 탭(`hc get`)에서 확인해 테스트로 인식합니다. Claude 사용량: 이 컴퓨터의 값이 표시되고, 다른 Machine의 캐시(같은 계정)는 읽었으나 더 오래되어 표시하지 않는 것이 맞았습니다. Windows 미확인: Grid의 실제 마우스·키보드 입력(셀, 드래그, 방향키), Pane gaps, Usage Bar Tooltip과 반복 새로고침 클릭, 실제 로그인과 레일 형식(로그인이 필요한 Machine이 없었음), 테마, 화면 배율.
+- macOS, Herdr 0.1.20(독립 설치 전환 후): `npm test`가 통과합니다(PowerShell 전용 테스트는 건너뜀). 기존 herdr-git 환경에서 `update all`은 레이아웃, 단축키, 설정을 바꾸지 않았고 레이아웃도 추가하지 않았으며, `git-tools`의 Grid 전환은 양방향 모두 정상이었습니다. `install toolkit-layout`은 `koboolean-toolkit.json`을 만들었지만 전환하지 않았고, 자체 단축키 섹션만 추가했으며, `main`, `git-tools`, 설정은 바꾸지 않았습니다. Koboolean Toolkit 레이아웃에서 실제 클릭과 키 입력으로 확인한 항목:
+- macOS, Herdr 0.1.20(Windows 수정 `c62fc9f` 이후 재확인): `npm test`가 통과합니다(96건, PowerShell 전용 1건 건너뜀). 기존 환경에서 `update all`을 실행해도 단축키, 설정, 모든 레이아웃, Claude 설정이 바뀌지 않았습니다. Mod 세 개가 `herdr-app check`를 통과했고, Grid 양방향 전환, Usage Bar 갱신, Machine Login 표시가 정상입니다. 이 Mac의 Toolkit 레이아웃도 Herdr가 f32 숫자로 다시 저장해 둔 상태였는데, 이제 수정되지 않은 것으로 판단되어 제거할 수 있습니다. 별도 폴더에서 확인한 결과, Herdr의 재저장, 크기 클릭, f32 수준의 숫자 차이는 제거를 막지 않고, pane gap·모양 값·prop 변경이나 블록 추가는 파일을 유지합니다. 수정 이전의 매니페스트도 마찬가지입니다. macOS 로그인 래퍼는 Windows PowerShell 형식과 함께 계속 인식됩니다(테스트). 상세 팝업의 새로고침으로 받은 값은 이제 하단 바에도 바로 반영되어 두 곳의 숫자가 같습니다(이전에는 하단 바의 다음 1분 갱신 전까지 다를 수 있었음).
+- macOS 27.2, Herdr 0.1.20, M3 Max(D18/D19, `d8ae1ce` 이후):
+  - 테스트: `npm test` 109건 중 108건 통과(`/bin/sh` 래퍼 테스트는 실행, PowerShell 전용 1건은 건너뜀).
+  - 업데이트: `update all`이 기존 Toolkit 레이아웃을 백업한 뒤 D18 디자인으로 한 번 이전했습니다. Grid, 패널, 사이드바 크기는 유지됐습니다(복사본으로 먼저 확인했고, 반복 실행 시 변경과 새 백업 없음). 단축키, 설정, `main`, `git-tools`, Claude 설정은 바뀌지 않았고 모든 터미널이 계속 실행 중입니다.
+  - 화면 구성(실제 클릭·키 입력으로 확인): 사이드바(Herdr, 검색, 접기, Spaces, Machine Login, Agents, Settings, Add machine), 하단 행(왼쪽 Usage Bar, 오른쪽 Machine·Agent 상태), 상단 행(신호등 버튼 → 탭 또는 Grid 툴바 → 오른쪽 Files·Changes·Git·Terminal·Grid). 두 모드에서 같은 배치이며 신호등 버튼과 겹치지 않습니다.
+  - D19: 1400–500pt에서 Git 라벨 → 아이콘 → Git과 모드 버튼 순으로 줄어들고, 넓히면 복원됩니다. 크기가 같은 동안에는 다시 쓰지 않습니다. 상단 행 더블클릭은 최대화와 복원이 한 번씩 동작합니다.
+  - D9/D9-1: 다른 Space·Agent 선택, Grid 셀에서 표시 중인 Agent 선택은 Grid를 종료합니다. 셀·포커스 이동, 사이드바 접기·스크롤, Usage Bar, Git 패널, 다른 앱 전환은 종료하지 않습니다. Grid 구성은 그대로 복원됩니다.
+  - Git 로그는 포커스된 Grid 셀의 저장소를 따릅니다.
+  - 하단 바와 상세 팝업은 새로고침 버튼과 다시 열기 후에도 같은 값을 표시합니다.
+  - 표시 중인 Space 재선택은 BLOCKED_UPSTREAM입니다.
+  - 미확인: Git 패널의 원격 저장소, 연결 가능한 원격 Machine에 대한 Machine Login(유일한 Machine이 사람의 로그인 입력이 필요한 상태).
+- Windows 11, Herdr 0.1.20(하단바·팝업 수정 `acfa282` 이후): `npm test`가 통과합니다(97건, `/bin/sh` 전용 1건 건너뜀). `update all`은 Usage Bar Mod만 바꿨고 레이아웃, 단축키, 설정, dock한 Usage Bar, Claude statusLine, Machine 연결은 그대로였습니다. 사용자가 상세 팝업 열기, 전체 새로고침, Claude Code 개별 새로고침, 하단바 새로고침, 팝업 다시 열기를 하는 동안 2초마다 캡처한 결과, 하단바와 팝업이 같은 Claude Code 값(5시간 15 %, 7일 78 %, 수신 13:41)을 표시했고, 새로고침할 때마다 표시된 확인 시각이 바뀌었으며, Codex와 Gemini CLI는 양쪽 모두 `미설치`로 끝났습니다. Claude Code 응답으로 5시간 값이 16 %가 되자 팝업이 닫힌 상태에서 하단바가 다음 확인 때 이를 표시했습니다. 팝업이 열린 동안의 값 변화는 보지 못했습니다. 다른 Machine의 값은 표시되지 않았습니다(이 컴퓨터 값이 더 최신). 팝업을 처음 열었을 때 Codex와 Gemini CLI가 팝업 새로고침 전까지 `조회 전`으로 표시됐는데, 직전 하단바는 `미설치`였습니다. 원인은 확인하지 못했습니다.
+- Windows 11, Herdr 0.1.20, Koboolean Toolkit 레이아웃 사용 중 실제 마우스·키보드 입력으로 확인(Windows 기본 입력 함수, 캡처와 `herdr-app status`로 결과 확인): Grid 버튼과 크기 선택, `Ctrl+Shift+G` 진입·종료, 셀에 터미널 추가, 셀 제거, 셀 경계 드래그, 나갔다 다시 들어왔을 때 셀·제거한 셀·크기 유지. `Alt+방향키`와 `Alt+H/L`이 셀 사이를 이동합니다(방향키가 모든 `pane.go` 단축키를 따르기 전에는 이동하지 않았음). 다른 Space, 다른 탭, Agent를 선택하면 Grid를 나가고, 셀 클릭, 사이드바 접기·펼치기·스크롤, Usage Bar 새로고침, `Alt+Tab`으로 나갔다 돌아오기에서는 유지됩니다. Pane gaps 8에서 sheet와 Grid가 정상 표시됐고 Off로 되돌렸습니다. 상세 팝업은 하단바와 별도의 모듈 상태와 저장소로 실행됐습니다. 수정 전에는 팝업을 열면 모든 서비스(Claude Code 포함)가 `조회 전`이거나 몇 시간 전 값이었고 하단바는 최신 값이었습니다. 이제 팝업은 열자마자 하단바의 상태를 보여 주고, 하단바는 팝업 새로고침 결과를 보여 줍니다. Grid 버튼은 Grid가 있는 레이아웃에만 있습니다. Windows의 herdr-git `git-tools`에는 없으므로(통합되지 않음) `git-tools`가 표시될 때는 버튼이 없었습니다. Windows 미확인: 로그인이 필요한 상태, 원격 값의 실제 표시, 테마, 화면 배율.
+- Windows 11, Herdr 0.1.20, Grid 모드 정책(D9-1, D9-2)을 실제 입력으로 확인: Grid에 들어가면 Grid 툴바가 탭 바 자리에 표시되고(툴바 행 중복 없음) 나오면 탭이 다시 표시됩니다(버튼, `Ctrl+Shift+G`, 빠른 4회 입력, 다른 Space 선택). 툴바의 최소화, 최대화·복원, 빈 부분 더블클릭이 동작했습니다. 현재 표시된 Agent를 다시 선택하면 Grid를 나가고, 현재 표시된 Space를 다시 선택하면 나가지 않습니다(신호 없음). 셀 클릭, 사이드바 접기·펼치기, Usage Bar 새로고침, `Alt+Tab`으로 나갔다 돌아오기에서는 유지되며, 다시 들어가면 같은 셀이 표시됐습니다. 툴바가 Grid 안에 있던 기존 sheet 레이아웃은 업데이트 후 Grid가 재구성 없이 새 형태로 옮겼습니다. 이전 실행에서 입력 없이 Grid가 종료된 1회(13:58)와 설명되지 않은 Grid 변경(셀 복원·채우기) 1회는 재현되지 않았습니다. 코드상 Grid 구성은 명시적인 컨트롤과 명령으로만 바뀌며, 포커스가 없는 순간은 더 이상 선택으로 읽지 않습니다. 이 변경 후 macOS에서는 다시 실행하지 않았습니다.
+- Windows 11, Herdr 0.1.20, herdr-git `7c299b7` 설치 상태(D17), 실제 입력으로 확인: `update all`이 Koboolean Toolkit 레이아웃에 패널을 닫힌 상태로 추가하고 하단 행에 Changes와 Git 버튼을 넣었으며, 반복 실행은 아무것도 바꾸지 않았습니다. Herdr Files·Changes는 꺼진 그대로였고 `git-tools.json`도 변하지 않았습니다. 각 버튼이 일반 모드와 Grid 모드에서 패널을 열고 닫으며, 모드를 바꿔도 패널 상태가 유지되고, Git Log 안의 클릭·스크롤과 버튼 조작에서 Grid와 셀 구성이 유지됐습니다. 원격 셀에 포커스가 있는 Grid 모드에서 Log는 그 저장소의 커밋을, Commit 패널은 변경 사항을 표시했습니다. 이 컴퓨터의 폴더에서는 herdr-git이 `env` 단계에서 실패합니다(herdr-git 자체 `git-tools` 레이아웃에서도 동일). 설치 순서, 제거, 재설치, 불완전 설치는 임시 설정 폴더의 테스트로 확인했으며 이 컴퓨터에서 직접 해 보지는 않았습니다.
+- Windows 11, Herdr 0.1.20, herdr-git 설치 상태, D18·D19를 실제 마우스·키보드 입력으로 확인: `update all`이 (그때 표시 중이던) D17 Toolkit 레이아웃을 재구성이나 레이아웃 전환 없이 새 디자인으로 옮겼고, Herdr 오류는 없었습니다. Grid(2×3, 셀과 모드), 터미널, Machine 연결, 단축키, 설정, `git-tools.json`, Herdr Files/Changes(꺼짐)가 유지됐고 반복 실행은 아무것도 바꾸지 않았습니다. 확인한 화면: 검색(Herdr Go to… 창이 열림)과 사이드바 접기(접기·펼치기)가 있는 브랜드 행, 하단의 Settings와 Add machine, 상단 행 `Changes · Git · >_ · ⊞ | 탭 | + – □ ×`, 탭 자리에 표시되는 Grid 툴바와 같은 자리의 버튼, 두 모드에서 Git Log와 Commit 패널 열기·닫기(Grid 유지), 하단 행 왼쪽 Usage Bar와 오른쪽 상태 정보, 두 모드의 Light 테마(설정은 되돌림), 상단 행으로 창 끌기, 가장자리로 크기 조절, 탭 바 버튼으로 최대화·복원. 좁은 창: D19 이전에는 약 1040 px 아래에서 닫기 버튼이 잘렸고, 이제 Toolkit 버튼이 자리를 내줘 사이드바를 펼친 상태에서 약 730 px까지(Grid 모드는 700 px 이하까지), 접은 상태에서 700 px 이하까지 최소화·최대화·닫기가 온전히 보입니다. Herdr 자체 `main`은 700 px 이하까지 유지합니다. 이 컴퓨터에서 해 보지 않은 것: macOS(우측 배치는 테스트로만 확인), 많은 탭, herdr-git 제거(테스트), 1.5배 외 배율.
+  - 표시: Herdr sheet 사이드바, 탭 바, Files/Changes, 하단 행이 모두 표시됩니다.
+  - Grid 진입·종료: 버튼, `Cmd+Alt+G`, 방향키 모두 동작하며 탭 바는 유지됩니다.
+  - Grid 종료 조건: 다른 Space·탭·Agent를 선택하면 Grid를 종료합니다. 셀 포커스, 사이드바 접기·펼치기·스크롤, Usage Bar 조작, 다른 앱으로 포커스 이동, 백그라운드 Agent 활동으로는 종료되지 않습니다.
+  - Grid 셀 구성은 다시 진입해도 그대로 복원됩니다.
+  - Pane gaps가 이 레이아웃에도 적용됩니다(확인 후 원복).
+  - `app.restart` 후 두 레이아웃, 실행 중인 Claude Code 세션을 포함한 모든 터미널, Grid, 설정, Mod 세 개가 그대로였습니다.
+  - Machine Login은 sheet 사이드바에서 로그인이 필요한 Machine과 접힌(rail) 상태의 표시를 확인했으며, 실제 로그인은 사용자가 확인했습니다.
+  - 다른 Machine의 Claude 사용량 표시는 그 Machine에서 사용자가 확인했습니다.
+  - 제한: 이미 선택된 항목을 다시 누르면 Grid가 종료되지 않습니다(해당 이벤트 없음). Linux는 확인하지 않았습니다.
+- macOS 27.2, Herdr 0.1.20, M3 Max, D21·D22(Usage 제거):
+  - `npm test` 81건 모두 통과.
+  - 복사본: 이전 버전으로 설치한 환경(그 아래 이전 서드파티 Usage Mod 파일, 함께 실행되는 statusLine, 캐시)을 `update all`로 이전했습니다. statusLine이 복원됐고, 이전 Mod의 `main.js`·`mod.json`이 바이트 단위로 돌아왔으며(`herdr-app check` 통과), 슬롯과 캐시는 제거됐습니다. 반복 실행 시 변경이 없었고, 일부러 실패시킨 실행은 Claude Code 설정을 포함해 모든 파일을 되돌렸습니다.
+  - 이 컴퓨터: Claude Code(2.x)는 `settings.json`을 바로 다시 읽습니다(실행 중인 세션 4개가 1초 안에 바뀐 statusLine을 실행. 무해한 인수로 확인 후 바이트 단위로 원복). `update all` 후 이전 수집기를 실행한 세션은 없었습니다.
+  - `update all`은 Toolkit 레이아웃(슬롯)과 statusLine 키만 바꿨고, statusLine은 Toolkit이 연동하기 전처럼 없음으로 돌아갔습니다. 단축키, 설정, `git-tools`, 터미널, Machine 연결은 그대로였고 Herdr 오류는 없었으며, 반복 실행 시 변경이 없었습니다.
+  - 브랜치 선택기는 표시 중인 Space의 브랜치를 보여 줬고(`dev`, Space 전환 시 `main`, herdr-git Changes도 같은 저장소), Grid 모드에서도 유지됐습니다.
+  - 미검증(화면 잠금): 팝업(검색, 목록, 하위 메뉴, 스크롤, 새로고침, Git 동작), 이를 포함한 좁은 창, Light 테마(같은 이름의 프리셋 없음).
+- macOS 27.2, Herdr 0.1.20, M3 Max, D21–D24 최종 확인(화면 잠금 해제, 실제 마우스·키보드):
+  - `npm test` 84건 모두 통과.
+  - Grid 버튼과 `Cmd+Alt+G`: 저장된 Grid가 크기 선택 없이 바로 돌아오고 다시 누르면 탭으로 돌아갑니다(반복 확인). 방향키로 셀 사이를 이동합니다. 다른 Space 선택(D9)과 표시 중인 Agent 재선택(D9-1)은 Grid를 종료하고, Grid 버튼으로 그대로 돌아옵니다. 툴바 크기 버튼은 10×10 선택표를 엽니다.
+  - D24: 지우개는 먼저 확인을 묻고, 취소하면 바뀌는 것이 없었습니다. 초기화는 셀만 비우고 Grid 모드, 구성, 모든 터미널을 유지했습니다(키보드가 셀에 있을 때도). 빈 Grid가 바로 돌아왔고, 터미널 선택으로 다시 할당했으며, 사용자의 Grid는 마지막에 정확히 복원했습니다.
+  - herdr-git 연동(Toolkit 책임 범위만): 브랜치 선택기·Changes·Log가 표시 중인 Space와 Grid 셀을 따랐고, 선택기 팝업은 두 모드에서 Grid를 종료하지 않고 열리고 닫혔으며 잘리지 않았습니다. 좁은 창에서 Grid 도구, 선택기, Git 이름이 Files/Changes와 모드 버튼보다 먼저 빠지고 원래 크기에서 모두 돌아왔습니다. 상단 행으로 창을 드래그할 수 있었습니다.
+  - 범위가 정해지기 전 임시 저장소에서 팝업의 Git 동작(체크아웃, 커밋, 푸시)을 한 번 실행했습니다. 이는 herdr-git의 기능으로 이제 OUT_OF_SCOPE입니다.
+  - 두 번 관찰했으나 네 번의 시도에서 재현되지 않음: 일반 모드에서 브랜치 선택기를 누르자 Grid가 표시된 경우(그 시점 사용자 입력 가능성 배제 못 함).
+  - 미검증: Herdr 재시작(승인 필요), Light 테마(정확한 원복 방법 없음).
+- macOS 27.2, Herdr 0.1.20, M3 Max, `b9b845b` 릴리스 회귀(Windows 최종 변경 반영 후, 실제 마우스·키보드):
+  - `npm test` 85건 모두 통과(`/bin/sh` 래퍼 테스트도 실행, 건너뜀 없음).
+  - 사용 중인 환경에서 `update all`은 Toolkit 레이아웃의 상단 행만 바꿨습니다(D26: 두 모드 모두 Changes, 브랜치 위젯, Git, 터미널, Grid 순서, 버튼 중복 없음). 반복 실행 시 변경과 백업이 없었고, 단축키·설정·`window.json`·`main`·`git-tools`·Claude 설정(statusLine 재생성 없음)·외부 Usage Bar 파일과 하단 블록은 그대로였습니다.
+  - D27: 위젯이 짧은 브랜치 이름에 맞고, Git 저장소가 없는 Space·Grid 셀에서는 빈 공간 없이 접히며, 저장소로 돌아가면 다시 표시됩니다. 좁은 창에서 자리를 내주고 원래 크기에서 돌아옵니다.
+  - Grid: 버튼과 `Cmd+Option+G` 진입·종료, 저장된 Grid 즉시 복귀, 방향키, 크기 선택표, D9·D9-1 종료, 셀 초기화, 모든 셀 초기화(취소·초기화, Grid 모드 유지, 터미널 9개 유지), 빈 Grid 즉시 복귀. 확인 후 Grid를 정확히 복원했습니다.
+  - herdr-git 연동: Grid 모드에서 팝업·Changes·Log가 Grid를 종료하지 않고 열리고 닫혔으며 셀의 저장소를 따랐습니다. 외부 Usage Bar는 두 모드와 좁은 창에서 Herdr 상태와 함께 표시됐습니다. Machine Login은 로그인이 필요한 Machine을 표시했습니다(로그인은 하지 않음).
+  - 미검증: Herdr 재시작(승인 필요), Light 테마, 최대화(창이 이미 화면을 채움), Usage Bar의 Claude 표시(Keychain 접근은 사용자가 승인할 사항).
+- Windows 11 (26300), Herdr 0.1.20, hc 0.1.23, Node.js 26, D21–D24·D26 최종 확인(`7cf7880`과 수정 사항, 실제 마우스·키보드):
+  - `npm test` 84건 중 83건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트).
+  - D22: `update all`이 Toolkit Usage Bar를 정리했습니다. Claude Code statusLine(Toolkit 연동 전에도 없었고 지금도 없음, 나머지 설정은 그대로, 실행 중인 세션은 계속 동작), Toolkit 레이아웃의 슬롯, `git-tools`의 dock 행(dock 전 파일과 내용이 같음: 노드와 값이 같고 키 순서만 Herdr 방식), Mod 파일 9개와 캐시 2개입니다. 이 컴퓨터에는 이전 Usage Mod가 없었습니다. 반복 실행은 아무것도 바꾸지 않았고 백업도 만들지 않았습니다(한 번 매니페스트의 백업 목록만 갱신). 임시 폴더에서 `usageRetired`가 업데이트마다 다른 Usage Mod의 `.claude-quota.json`을 Toolkit 것으로 보고 지우는 것을 재현해 수정했습니다(`7c59304`).
+  - D23: 저장된 Grid가 Grid 버튼과 `Ctrl+Shift+G`로 바로 돌아왔고, `Alt+방향키`와 `Alt+L`로 셀 사이를 이동했습니다. 셀 클릭은 Grid를 유지했고, 다른 Space 선택과 셀에서 현재 Agent 재선택은 Grid를 종료했습니다.
+  - D24: 지우개는 Grid 셀 도구 다음에 있고 툴팁은 `모든 셀 초기화` / `Clear All Cells`, 확인 팝업은 그 아래에 열립니다. 취소는 아무것도 바꾸지 않았고, 초기화는 1×2 Grid의 숨겨진 슬롯까지 비웠으며(2×3으로 늘려도 돌아오지 않음) Grid 모드·모양·크기·터미널을 유지하고 지우개를 비활성화했습니다. 헤더 ×는 셀 하나만 비웠습니다. 빈 Grid가 버튼과 단축키로 바로 돌아왔고, 선택 창으로 터미널을 다시 할당한 뒤 Grid 상태가 이전과 바이트 단위로 같았습니다.
+  - D21/D26: 브랜치 선택기가 두 모드에서 Changes와 Git 사이에 있습니다(`Changes · main · Git · >_ · ⊞`). 이 컴퓨터의 `tools` 폴더(저장소 아님)에서는 비어 있고, 팝업은 두 모드에서 잘림 없이 열리고 닫혔으며 Grid를 종료하지 않았습니다. 포커스된 Grid 셀의 저장소를 따랐습니다.
+  - D19: 1600 px에서 800 px까지 Git 이름 → 브랜치 선택기 → Git 버튼 → 모드 버튼 순으로 자리를 내줬고, Files/Changes와 최소화·최대화·닫기는 온전했으며 넓히면 모두 돌아왔습니다.
+  - 재현되지 않음: 브랜치 선택기 클릭 후 Grid 표시(D25 후보). 한 번 관찰, 같은 단계를 한 번 재실행해 재현되지 않음: Grid 키·클릭 확인 후 herdr-git Log 패널이 열려 있던 경우.
+  - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, M3 Max에서 사용하는 Mod)는 Windows를 지원하지 않는다고 명시해 설치하지 않았습니다(BLOCKED_UPSTREAM).
+  - 이 확인 이후: 다른 Mod의 파일이 있는 폴더에서는 늦게 기록된 캐시도 보존합니다(임시 폴더에서 S1–S5, `f873885`). 브랜치 위젯은 저장소가 아닌 Space에서 빈 240 px 블록을, 짧은 브랜치 이름 뒤에 빈 공간을 남기지 않으며, 창 크기 변경·최대화·복원, Grid 모드, 좁은 창에서도 마찬가지입니다(`78386f2`).
+  - 미검증: Herdr 재시작, Light 테마, 로그인이 필요한 Machine의 Machine Login.
+- macOS 27.0, Herdr 0.1.20, hc 0.1.23, Node.js 24, M1, `fa2ac3c` Clean Install(`herdr-app do`·`status`·`shot`과 레이아웃 파일로 확인. 이 Mac에서는 실제 마우스·키보드 입력 없음):
+  - 초기화: 기존 환경(Usage Bar가 있던 Toolkit 0.3.0, herdr-git, 외부 Usage Bar, 이전 `terminal-grid` 레이아웃)을 이전 설치기의 `uninstall all`로 제거하고, 남은 것은 설정 폴더 밖 백업으로 옮겼으며, 창을 닫은 상태에서 Toolkit 공유 상태·단축키 섹션·레이아웃 설정을 지웠습니다. 결과: Herdr `main`, 기본 Mod만, 매니페스트와 Claude statusLine 없음.
+  - Toolkit 단독(새 Clone, README 절차): `install all`이 레이아웃을 만들되 전환하지 않았고 자기 단축키 섹션만 추가했으며 `status`와 `herdr-app check`를 통과했습니다. `npm test` 85건 모두 통과. 일반·Grid 모드, 저장된 Grid가 없을 때 첫 Grid 버튼에서 크기 선택표 열림, 이 Mac과 연결된 Machine의 셀, 저장된 Grid 즉시 복귀, 방향 이동(`cmd-alt-방향키` 경로 포함), 셀 초기화와 모든 셀 초기화(터미널 유지). 로그인할 Machine이 없어 Machine Login은 0 px. Git 버튼과 Usage Bar 없음, 하단 행은 Herdr 상태 정보.
+  - herdr-git을 나중에 설치(`3c891cf`, `node install.mjs`)한 뒤 `update all`: 패널과 Changes·브랜치 위젯·Git이 두 모드에서 그 순서로 추가됐고 Grid는 유지됐으며 `git-tools`에는 Toolkit 노드가 없습니다. 저장소가 아닌 셀에서는 위젯이 빈 공간 없이 접혔습니다. 여기서 발견: 이 herdr-git에서 브랜치 위젯이 약 4 px 아래에 보임(D28, 수정함. `install toolkit-layout --rebuild`로 확인). 함께 수정: 설치기 안내가 macOS에서도 `Ctrl+Shift+L`이라고 했음(실제 키는 `Cmd+Shift+L`).
+  - 외부 Usage Bar(`berkeatac/herdr-usage-bar`, `422ae65`): 그 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하므로, 그 README의 수동 절차를 썼습니다(Mod 폴더 복사, Toolkit 레이아웃 하단 행의 Herdr 상태 왼쪽에 블록 하나). 두 모드에서 Codex 값과 함께 표시됐고 `update all`은 그 파일과 블록을 그대로 뒀습니다. `update all` 두 번: 두 번째는 변경도 백업도 없음(레이아웃을 직접 고친 뒤 첫 실행은 매니페스트만 다시 기록).
+  - 창 재시작 두 번(`app.quit` 후 Herdr 다시 열기): herdr-core 프로세스가 그대로였고 터미널 12개와 Machine 2대가 유지됐으며, 레이아웃·Grid·Git 컨트롤·Usage Bar가 그대로 돌아왔습니다.
+  - 미검증: 클릭과 드래그(크기 선택, 셀 선택 창, 셀 드래그, 경계), 좁은 창 순서(D19), 로그인이 필요한 Machine의 Machine Login, Usage Bar의 Claude 표시(Keychain 접근은 사용자가 승인할 사항), `bac5e44` 이전 herdr-git에서의 D28 여백, Light 테마.
+
+테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
