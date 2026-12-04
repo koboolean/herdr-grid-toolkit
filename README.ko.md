@@ -2,16 +2,16 @@
 
 # herdr-koboolean-toolkit
 
-Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid, AI Usage Bar, Machine Login 버튼을 추가하는 로컬 Toolkit입니다. 기존 Shell과 에이전트를 Herdr의 네이티브 터미널 블록으로 표시합니다.
+Herdr에 Cross-Space Terminal Grid, AI Usage Bar, Machine Login 버튼을 추가하는 로컬 Toolkit입니다. Herdr 기본 레이아웃을 바탕으로 만든 자체 레이아웃 **Koboolean Toolkit**을 제공하며, herdr-git의 `git-tools` 레이아웃에도 통합할 수 있습니다. 기존 Shell과 에이전트를 Herdr의 네이티브 터미널 블록으로 표시합니다.
 
 [GitHub 저장소](https://github.com/koboolean/herdr-koboolean-toolkit)
 
 ## 요구 사항
 
-- Herdr 0.1.18 이상과 Node.js 18 이상
-- 별도로 설치한 [git-tools](https://github.com/ukkiee/herdr-git) 레이아웃
+- Herdr 0.1.18 이상과 Node.js 18 이상. 설치 전에 Herdr를 한 번 실행해 `layouts/main.json`이 생성되어 있어야 합니다.
+- [herdr-git](https://github.com/ukkiee/herdr-git)은 **선택 사항**입니다. 그 `git-tools` 레이아웃에도 Toolkit을 넣고 싶을 때만 설치하세요.
 - 설치 전 확인 명령은 `herdr-app --version`, `hc --version`, `herdr-app status`입니다.
-- Windows: Node.js(예: `winget install OpenJS.NodeJS.LTS`)와 Git for Windows(git-tools에 `git`이 필요하고, Claude Code는 statusLine을 Git Bash로 실행합니다). git-tools는 자체 설치기로 먼저 설치합니다: `git clone https://github.com/ukkiee/herdr-git` 후 그 폴더에서 `node install.mjs`. 현재 Windows에서 되는 범위는 [Windows](#windows)를 참고하세요.
+- Windows: Node.js(예: `winget install OpenJS.NodeJS.LTS`). Git for Windows는 herdr-git에 필요하며, 설치되어 있으면 Claude Code가 statusLine을 그 Git Bash로 실행합니다. [Windows](#windows)를 참고하세요.
 
 ## 설치와 업데이트
 
@@ -22,11 +22,14 @@ Herdr의 `git-tools` 레이아웃에 Cross-Space Terminal Grid, AI Usage Bar, Ma
 | 상태 | `./install.sh status` | `.\install.ps1 status` |
 | 백업 | `./install.sh backup` | `.\install.ps1 backup` |
 | 설정 복원 | `./install.sh restore BACKUP_NAME` | `.\install.ps1 restore BACKUP_NAME` |
-| Grid 통합 제거 | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
+| 기존 환경에 Toolkit 레이아웃 추가 | `./install.sh install toolkit-layout` | `.\install.ps1 install toolkit-layout` |
+| 현재 Herdr main으로 Toolkit 레이아웃 다시 만들기 | `./install.sh install toolkit-layout --rebuild` | `.\install.ps1 install toolkit-layout --rebuild` |
+| herdr-git git-tools에 통합(선택) | `./install.sh install git-tools` | `.\install.ps1 install git-tools` |
+| git-tools의 Grid 통합 제거 | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
 | Claude Code 사용량 연동 | `./install.sh install claude-statusline` | `.\install.ps1 install claude-statusline` |
 | Claude Code 연동 해제 | `./install.sh uninstall claude-statusline` | `.\install.ps1 uninstall claude-statusline` |
 
-`all`은 git-tools 통합, Terminal Grid Mod, Usage Bar, Machine Login을 설치합니다. 기능 이름으로 `git-tools`, `terminal-grid`, `usage-bar`, `machine-login`을 지정할 수 있습니다. Grid를 사용하려면 `git-tools` 통합을 설치하세요. 전체 제거는 `uninstall all`입니다. Usage Bar를 이미 쓰던 레이아웃은 같은 Mod ID를 참조하며, `uninstall usage-bar`에서 교체 전 진입 파일을 복원합니다.
+`install all`은 Toolkit 레이아웃(`toolkit-layout`), Terminal Grid Mod, Usage Bar, Machine Login을 설치하며 herdr-git이 필요하지 않습니다. `git-tools` 통합은 이미 설치되어 있을 때만 포함합니다. `update all`은 **이미 설치된 기능만** 업데이트하고 새 기능을 추가하지 않습니다. 그래서 기존 `git-tools` 환경은 그대로 유지되며, `install toolkit-layout`을 실행하기 전까지 새 레이아웃이 생기지 않습니다. 아직 아무것도 설치하지 않았다면 `update all`은 `install all`과 같습니다. 기능 이름으로 `toolkit-layout`, `terminal-grid`, `usage-bar`, `machine-login`, `git-tools`를 지정할 수 있습니다. `uninstall all`은 Toolkit이 설치한 것을 모두 제거합니다(herdr-git 자체는 제거하지 않음). Usage Bar를 이미 쓰던 레이아웃은 같은 Mod ID를 참조하며, `uninstall usage-bar`에서 교체 전 진입 파일을 복원합니다.
 
 Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사용합니다. 설치기는 변경 전 백업 경로를 출력합니다. 설정 복원으로 레이아웃과 키 설정을 되돌릴 수 있습니다.
 
@@ -36,13 +39,18 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 
 다른 사용자 레이아웃 하단에 Usage Bar 행을 추가하려면 `--dock LAYOUT`을 사용합니다(`layouts/mine.json`이면 `./install.sh install usage-bar --dock mine`). Herdr 기본 레이아웃(`main`, `terminals`, `win98`)은 거부합니다. 행은 한 번만 추가되고 매니페스트에 기록되며, `uninstall usage-bar`에서 다시 제거됩니다.
 
+## Toolkit 레이아웃과 herdr-git
+
+`install all`(또는 `install toolkit-layout`)은 이 컴퓨터의 Herdr 기본 `main`을 개인 레이아웃으로 복사하고 Toolkit을 추가해 `layouts/koboolean-toolkit.json`(**Koboolean Toolkit**)을 만듭니다. Herdr 기본 레이아웃은 읽기 전용이고 실행할 때마다 원본으로 교체되므로, Toolkit은 `main` 자체를 수정하지 않습니다. 새 레이아웃으로 자동 전환하지 않으니 Ctrl+Shift+L(또는 `herdr-app do layout.switch '{"name":"koboolean-toolkit"}'`)로 선택하세요. `main`에서 조정한 크기와 Settings > Look 선택은 복사되지 않아 기본 크기와 옵션으로 시작합니다.
+
+- 업데이트는 이 레이아웃을 그대로 두며, Herdr가 `main`을 업데이트해도 마찬가지입니다. `install toolkit-layout --rebuild`는 현재 `main`으로 다시 만듭니다. 기존 파일을 먼저 백업하므로 직접 수정한 내용은 백업에 남습니다. 화면에 표시 중인 레이아웃은 다시 만들거나 제거하지 않습니다.
+- `uninstall toolkit-layout`은 파일과 그 단축키를 제거합니다. 구조를 직접 수정했다면(블록 추가·삭제) 파일을 그대로 두며, `--force`를 주면 백업 후 제거합니다. 크기, 접기, Grid 자체 상태는 수정으로 보지 않습니다.
+- Toolkit은 OS가 아니라 노드 구조로 두 가지 레이아웃을 구분합니다. 하나는 Herdr 0.1.20의 **sheet** 레이아웃(`sheet-tabs`, `sheet-side`, `sheet`, `work-bottom`. macOS와 Windows의 `main`이 같음)이고, 다른 하나는 Herdr 0.1.18로 만든 herdr-git의 `git-tools`(`git-tabs`, `work-body/main`, `status-row`)입니다. sheet 레이아웃에서는 Grid 버튼과 Usage Bar가 `work-bottom` 위의 28px 행을 함께 쓰고, Grid 툴바는 Grid 맨 위에 표시됩니다. Herdr 탭 바와 그 안의 창 버튼, Files/Changes는 그대로 남습니다. 활성 탭 블록이 둘 이상이거나, 탭 바가 없거나, Spaces 목록이 하나가 아닌 레이아웃은 아무것도 쓰기 전에 거부합니다.
+- herdr-git은 선택 사항입니다. `install git-tools`를 실행하면 그 레이아웃(두 구조 모두)에 Grid를 통합하고, Usage Bar와 Machine Login도 그곳에 추가합니다. herdr-git의 Git 패널(`git-work`, `git-log`, 패널 뷰)은 건드리지 않습니다. `install git-tools` 없이는 Toolkit이 `git-tools`를 수정하지 않습니다. `--dock`으로 이미 추가한 Usage Bar 행은 그 자리에 그대로 두며, 한 레이아웃에 Usage Bar가 둘 생기지 않습니다.
+
 ## Windows
 
-Windows 11, Herdr 0.1.20, hc 0.1.23에서 확인했습니다(자세한 내용은 [검증 범위와 제한](#검증-범위와-제한)). Windows 지원은 일부입니다.
-
-- `.\install.ps1 install all`은 `git-tools: the work-body/main active tab and the git-tabs area are required.`로 중단되며 아무것도 바꾸지 않습니다. Windows의 Herdr `main` 레이아웃은 Toolkit이 통합하는 macOS 레이아웃과 다른 레이아웃(`sheet-side`, `sheet-tabs` Mod가 그리는 "sheet" 레이아웃)입니다. herdr-git은 이를 바탕으로 `git-tabs` 행 없이 `git-tools`를 만들고(이 행은 macOS에서만 추가), 터미널 블록은 `work-body` 바로 아래가 아니라 `sheet` 안에 있으며, `spaces` Mod 블록과 `status-row`가 없습니다. 그래서 Windows에서는 아직 Terminal Grid와 Machine Login을 레이아웃에 넣을 수 없습니다.
-- Usage Bar는 동작합니다: `.\install.ps1 install usage-bar --dock git-tools`로 `git-tools` 레이아웃 하단에 행으로 추가합니다. herdr-git의 `node install.mjs`를 다시 실행하면 `main`에서 `git-tools`를 새로 만들면서 이 행이 빠지므로, 그 뒤에 dock 명령을 다시 실행하세요.
-- Claude Code 사용량: `.\install.ps1 install claude-statusline` ([Claude Code 연동](#claude-code-연동) 참고).
+Windows 11, Herdr 0.1.20, hc 0.1.23에서 확인했습니다(자세한 내용은 [검증 범위와 제한](#검증-범위와-제한)). Toolkit 레이아웃, sheet 레이아웃의 Grid, Machine Login은 실제 Windows 레이아웃 파일로 테스트했지만 아직 Windows에서 실행해 보지 않았습니다. Claude Code 사용량: `.\install.ps1 install claude-statusline` ([Claude Code 연동](#claude-code-연동) 참고).
 
 ## 언어
 
@@ -57,11 +65,12 @@ Herdr 0.1.18에는 Mod용 언어 설정이나 번역 API가 없어 Toolkit이 �
 
 ## Terminal Grid
 
-1. `git-tools` 탭 막대의 그리드 아이콘을 누릅니다. 마우스로 1–10행과 1–10열을 선택하고 클릭해 적용합니다. Grid 모드 툴바에서도 구성을 변경할 수 있습니다.
+1. 그리드 아이콘(Toolkit 레이아웃은 하단 행, herdr-git은 `git-tabs` 행)을 누릅니다. 마우스로 1–10행과 1–10열을 선택하고 클릭해 적용합니다. Grid 모드 툴바에서도 구성을 변경할 수 있습니다.
 2. 빈 셀의 추가 버튼에서 Space, 탭, 터미널 이름으로 검색합니다. 좁은 셀에서는 말줄임 버튼에서 셀의 조작 메뉴를 엽니다.
 3. 셀 경계를 드래그해 행 높이와 같은 행 안의 열 너비를 변경합니다. 균등 분할 버튼으로 복원합니다.
 4. 폰트는 터미널 영역과 분할 비율에 맞춰 자동 조절됩니다. `−`와 `+`로 7–32px 범위에서 바꾸고 `↺`로 자동 크기를 복원합니다.
 5. 일반 터미널 아이콘으로 탭 목록을 복원합니다. 대상 키가 비어 있으면 macOS의 `Cmd+Alt+G` 또는 Windows의 `Ctrl+Shift+G`로 전환할 수 있습니다.
+6. Grid 모드에서 사이드바나 탭 바의 Space, Agent, 탭을 선택하면 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 그대로 유지됩니다. Herdr는 이런 클릭을 Mod에 이벤트로 알려 주지 않으므로, Grid는 선택된 Space나 탭이 바뀌는 것을 신호로 사용합니다. 그래서 이미 선택된 항목을 다시 누르면 Grid가 유지되며, Grid 셀 포커스, 사이드바 접기·크기 조절, 메뉴, 상태 변경, Usage Bar 조작으로는 Grid가 종료되지 않습니다.
 
 Grid를 줄이면 보이지 않는 슬롯은 기억되고 다시 확장할 때 복원됩니다. 행·열 배치, 크기 비율, 수동 폰트는 구성별로 관리합니다. 정상적인 모드 전환으로 Shell의 소속이나 PID가 바뀌지 않습니다.
 
@@ -100,7 +109,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 
 ## Machine Login
 
-`hc machine add`로 추가한 Machine에 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`과 Copy 버튼을 표시합니다. Machine Login은 `git-tools` 사이드바의 Spaces 아래에 해당 Machine마다 한 줄을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 제공합니다.
+`hc machine add`로 추가한 Machine에 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`과 Copy 버튼을 표시합니다. Machine Login은 사이드바(Toolkit 레이아웃, 그리고 통합한 경우 `git-tools`)의 Spaces 아래에 해당 Machine마다 한 줄을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 제공합니다.
 
 - 명령은 이 컴퓨터에 있는 Space의 새 탭에서 실행됩니다. 현재 표시된 Space가 원격 Machine에 있어도 마찬가지이며, 로컬 Space가 없으면 새로 만듭니다. 실행된 터미널로 포커스가 이동합니다. 비밀번호나 코드는 그 터미널의 `hc`에 직접 입력하며, Toolkit은 이를 읽거나 저장하거나 전달하지 않습니다.
 - Machine 이름은 `hc machine ls`에서 가져와 인자로 전달하며, Shell 명령 문자열에 넣지 않습니다. `hc` 규칙(`a-z 0-9 . _ -`)에 맞지 않는 이름은 실행하지 않습니다.
@@ -127,7 +136,8 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - macOS에서 실제 마우스·키보드 이벤트로 Grid 버튼, 선택기 Hover, 셀 전체 Drag & Drop, 텍스트 복사·붙여넣기, Usage Bar 버튼, English·한국어 전환, Light·Dark·System 테마, 두 모드에서 상단 더블클릭으로 창 최대화·복원을 검증했습니다.
 - Machine Login(macOS, Herdr 0.1.20): 사이드바 버튼으로 하는 실제 로그인은 사용자가 확인했습니다(Tailscale 연결을 중지했다가 복구해 로그인이 필요해진 Machine). 설치된 Mod에서는 0 px 블록에서도 동작해 15초마다 상태를 확인하는 것과, `terminals()`가 각 터미널의 `argv`를 정확히 제공해 로그인 터미널을 다시 찾을 수 있는 것을 확인했습니다. 종료 코드, Ctrl+C, 이름 처리, 중복 클릭, Grid 모드, 원격 Space 표시 중 실행, 늦거나 없는 `hc` 응답은 가상 Machine·터미널과 가짜 `hc`로 테스트했으며, 앱에서 하나하나 시도하지는 않았습니다. Linux와 Windows는 확인하지 않았습니다.
 - 앱 재실행 후 복원과 SSH는 미확인입니다.
-- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. Windows 미확인: Terminal Grid, Machine Login, `install all`([Windows](#windows)의 레이아웃 차이로 차단), Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율. Windows 변경 후 macOS와 Linux에서는 다시 실행하지 않았습니다.
+- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. 이는 Toolkit 레이아웃이 생기기 전의 결과입니다. 아직 Windows에서 확인하지 않은 항목: Toolkit 레이아웃, sheet 레이아웃의 Grid와 Machine Login, herdr-git 없는 `install all`(모두 `test/fixtures/windows/`의 실제 Windows 레이아웃 파일로만 테스트), 다른 Machine의 Claude 사용량 읽기, Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율.
+- macOS, Herdr 0.1.20(독립 설치 전환 후): `npm test`가 통과합니다(PowerShell 전용 테스트는 건너뜀). 기존 herdr-git 환경에서 `update all`은 레이아웃, 단축키, 설정을 바꾸지 않았고 레이아웃도 추가하지 않았으며, `git-tools`의 Grid 전환은 양방향 모두 정상이었습니다. `install toolkit-layout`은 `koboolean-toolkit.json`을 만들었지만 전환하지 않았고, 자체 단축키 섹션만 추가했으며, `main`, `git-tools`, 설정은 바꾸지 않았습니다. 아직 확인하지 않은 항목: Toolkit 레이아웃을 실제로 화면에 표시(전환), Space·Agent·탭 선택으로 Grid 종료(D9), 앱 재시작 후 레이아웃 유지. 다른 Machine의 Claude 사용량: 설치된 Mod에서 원격 읽기와 계정 확인이 동작했으며, 두 번째 컴퓨터의 표시는 그 사용자가 확인합니다. Linux는 확인하지 않았습니다.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
 

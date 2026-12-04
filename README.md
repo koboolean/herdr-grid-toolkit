@@ -2,16 +2,16 @@
 
 # herdr-koboolean-toolkit
 
-A local toolkit that adds a Cross-Space Terminal Grid, an AI Usage Bar and a Machine Login button to Herdr's `git-tools` layout. Existing shells and agents are shown as Herdr's own terminal blocks.
+A local toolkit that adds a Cross-Space Terminal Grid, an AI Usage Bar and a Machine Login button to Herdr. It brings its own layout, **Koboolean Toolkit**, built from Herdr's default layout, and can also integrate with herdr-git's `git-tools` layout. Existing shells and agents are shown as Herdr's own terminal blocks.
 
 [GitHub repository](https://github.com/koboolean/herdr-koboolean-toolkit)
 
 ## Requirements
 
-- Herdr 0.1.18 or later and Node.js 18 or later
-- The [git-tools](https://github.com/ukkiee/herdr-git) layout, installed separately
+- Herdr 0.1.18 or later and Node.js 18 or later. Open Herdr once before installing, so it writes `layouts/main.json`.
+- [herdr-git](https://github.com/ukkiee/herdr-git) is **optional**: install it only if you want the Toolkit inside its `git-tools` layout too.
 - Before installing, check `herdr-app --version`, `hc --version` and `herdr-app status`.
-- On Windows: Node.js (for example `winget install OpenJS.NodeJS.LTS`) and Git for Windows (git-tools needs `git`, and Claude Code runs a statusLine through its Git Bash). Install git-tools first with its own installer: `git clone https://github.com/ukkiee/herdr-git`, then `node install.mjs` in that folder. See [Windows](#windows) for what works there today.
+- On Windows: Node.js (for example `winget install OpenJS.NodeJS.LTS`). Git for Windows is needed for herdr-git, and Claude Code runs a statusLine through its Git Bash when it is there. See [Windows](#windows).
 
 ## Install and update
 
@@ -22,11 +22,14 @@ A local toolkit that adds a Cross-Space Terminal Grid, an AI Usage Bar and a Mac
 | Status | `./install.sh status` | `.\install.ps1 status` |
 | Backup | `./install.sh backup` | `.\install.ps1 backup` |
 | Restore settings | `./install.sh restore BACKUP_NAME` | `.\install.ps1 restore BACKUP_NAME` |
-| Remove the Grid integration | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
+| Add the Toolkit layout to an existing setup | `./install.sh install toolkit-layout` | `.\install.ps1 install toolkit-layout` |
+| Rebuild the Toolkit layout from Herdr's current main | `./install.sh install toolkit-layout --rebuild` | `.\install.ps1 install toolkit-layout --rebuild` |
+| Integrate with herdr-git's git-tools (optional) | `./install.sh install git-tools` | `.\install.ps1 install git-tools` |
+| Remove the Grid integration from git-tools | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
 | Link Claude Code usage | `./install.sh install claude-statusline` | `.\install.ps1 install claude-statusline` |
 | Unlink Claude Code usage | `./install.sh uninstall claude-statusline` | `.\install.ps1 uninstall claude-statusline` |
 
-`all` installs the git-tools integration, the Terminal Grid Mod, the Usage Bar and Machine Login. Name features to install them one by one: `git-tools`, `terminal-grid`, `usage-bar`, `machine-login`. The Grid needs the `git-tools` integration. `uninstall all` removes everything. A layout that already used a Usage Bar keeps the same Mod ID, and `uninstall usage-bar` restores the entry file that was there before.
+`install all` installs the Toolkit layout (`toolkit-layout`), the Terminal Grid Mod, the Usage Bar and Machine Login; herdr-git is not needed. It adds the `git-tools` integration only when that is already installed. `update all` updates **what is installed** and never adds a feature: an existing `git-tools` setup stays as it is and gets no new layout until you run `install toolkit-layout`. With nothing installed yet, `update all` works like `install all`. Name features to install them one by one: `toolkit-layout`, `terminal-grid`, `usage-bar`, `machine-login`, `git-tools`. `uninstall all` removes everything the Toolkit installed (never herdr-git itself). A layout that already used a Usage Bar keeps the same Mod ID, and `uninstall usage-bar` restores the entry file that was there before.
 
 Use `--home` or `HERDR_APP_HOME` for another Herdr settings folder. The installer prints the backup it makes before each change, and restoring brings layouts and key bindings back.
 
@@ -36,13 +39,18 @@ Backups are kept under `herdr-koboolean-toolkit/backups/` in the settings folder
 
 To add a Usage Bar row at the bottom of another personal layout, use `--dock LAYOUT` (`./install.sh install usage-bar --dock mine` for `layouts/mine.json`). Herdr's shipped layouts (`main`, `terminals`, `win98`) are refused. The row is added once and recorded in the manifest, and `uninstall usage-bar` takes it out again.
 
+## The Toolkit layout and herdr-git
+
+`install all` (or `install toolkit-layout`) writes `layouts/koboolean-toolkit.json`, shown as **Koboolean Toolkit**, as a personal copy of Herdr's own `main` on this computer with the Toolkit added. Herdr's shipped layouts are read-only and replaced on every start, so the Toolkit never edits `main` itself. The new layout is not switched to: pick it with Ctrl+Shift+L (or `herdr-app do layout.switch '{"name":"koboolean-toolkit"}'`). It starts at default sizes and options, since your clicks and Settings > Look choices on `main` aren't copied.
+
+- Updates keep the layout as it is, even after Herdr updates `main`. `install toolkit-layout --rebuild` builds it again from the current `main`; the previous file goes into the backup first, so hand edits there aren't lost. Rebuilding or removing it is refused while it is the layout on screen.
+- `uninstall toolkit-layout` removes the file and its keys. If you changed its structure by hand (added or removed blocks), it is kept, and `--force` removes it anyway after a backup; sizes, folds and the Grid's own state don't count as changes.
+- The Toolkit works with two layout shapes, told apart by their nodes, not by the OS: Herdr 0.1.20's **sheet** layout (`sheet-tabs`, `sheet-side`, `sheet` and `work-bottom`; the same `main` on macOS and Windows), and herdr-git's `git-tools` made from Herdr 0.1.18 (`git-tabs`, `work-body/main`, `status-row`). In a sheet layout, the Grid button and the Usage Bar share a 28 px row above `work-bottom`, the Grid toolbar heads the Grid itself, and Herdr's tab bar with its window buttons and Files/Changes stays. A layout with more than one active-tab block, no tab bar or no single Spaces list is refused before anything is written.
+- herdr-git is optional. `install git-tools` integrates the Grid into its layout (either shape), and the Usage Bar and Machine Login then go there too; herdr-git's Git panel (`git-work`, `git-log`, its panel views) is left alone. Without `install git-tools`, the Toolkit never touches `git-tools`. A Usage Bar row already added with `--dock` stays where it is, and a layout never gets a second Usage Bar.
+
 ## Windows
 
-Checked on Windows 11 with Herdr 0.1.20 and hc 0.1.23 (details under [Verified and not verified](#verified-and-not-verified)). Windows support is partial:
-
-- `.\install.ps1 install all` stops with `git-tools: the work-body/main active tab and the git-tabs area are required.` and changes nothing. Herdr's `main` layout on Windows is a different layout (a "sheet" layout drawn by the `sheet-side` and `sheet-tabs` Mods) from the macOS one the Toolkit integrates with. herdr-git builds `git-tools` from it without the `git-tabs` row (it adds that row on macOS only), the terminal block sits inside `sheet` rather than directly in `work-body`, and there is no `spaces` Mod block and no `status-row`. So the Terminal Grid and Machine Login have no place in the layout on Windows yet.
-- The Usage Bar works: `.\install.ps1 install usage-bar --dock git-tools` adds it as a row at the bottom of the `git-tools` layout. Running herdr-git's `node install.mjs` again rebuilds `git-tools` from `main` and drops that row; run the dock command again afterwards.
-- Claude Code usage: `.\install.ps1 install claude-statusline` (see [Linking Claude Code](#linking-claude-code)).
+Checked on Windows 11 with Herdr 0.1.20 and hc 0.1.23 (details under [Verified and not verified](#verified-and-not-verified)). The Toolkit layout, the sheet-layout Grid and Machine Login are tested against the real Windows layout files but haven't been run on Windows yet. Claude Code usage: `.\install.ps1 install claude-statusline` (see [Linking Claude Code](#linking-claude-code)).
 
 ## Language
 
@@ -57,11 +65,12 @@ Herdr 0.1.18 has no language setting or translation API for Mods, so the Toolkit
 
 ## Terminal Grid
 
-1. Click the grid icon in the `git-tools` tab bar. Move the pointer over 1–10 rows and 1–10 columns and click to apply. The Grid toolbar changes the arrangement too.
+1. Click the grid icon (in the bottom row of the Toolkit layout, or in herdr-git's `git-tabs` row). Move the pointer over 1–10 rows and 1–10 columns and click to apply. The Grid toolbar changes the arrangement too.
 2. In an empty cell, the add button searches spaces, tabs and terminals by name. In a narrow cell, the ellipsis button opens the cell's actions.
 3. Drag the borders between cells to change row heights and the column widths within a row. The even-split button restores them.
 4. Fonts follow the terminal area and split ratios. `−` and `+` set 7–32 px, and `↺` goes back to the automatic size.
 5. The terminal icon brings the tab list back. When the key is free, `Cmd+Alt+G` on macOS or `Ctrl+Shift+G` on Windows toggles the Grid.
+6. Picking a space, an agent or a tab in the sidebar or tab bar while the Grid shows leaves the Grid and shows what you picked; the Grid's cells stay for the next time. Herdr gives Mods no event for those clicks, so the Grid reacts to the selected space or tab changing: picking what is already selected keeps the Grid, and focusing a Grid cell, folding or resizing the sidebar, menus, status changes and the Usage Bar never leave it.
 
 Shrinking the Grid remembers the slots that are no longer visible and brings them back when it grows again. Rows and columns, size ratios and manual fonts are kept per arrangement. Switching modes never changes where a shell lives or its PID.
 
@@ -100,7 +109,7 @@ Values arrive when Claude Code finishes a reply. With several sessions, the most
 
 ## Machine Login
 
-When a machine you added with `hc machine add` needs a login, Herdr shows `needs a login: run hc machine login <name>` with Copy. Machine Login adds a row under Spaces in the `git-tools` sidebar for each such machine, with a **Login** button that runs that command for you:
+When a machine you added with `hc machine add` needs a login, Herdr shows `needs a login: run hc machine login <name>` with Copy. Machine Login adds a row under Spaces in the sidebar (of the Toolkit layout, and of `git-tools` when integrated) for each such machine, with a **Login** button that runs that command for you:
 
 - It runs in a new tab of a space on this computer, even when the shown space is on another machine (with no local space, a new one is made), and that terminal gets the focus. You type the password or code into `hc` there; the Toolkit never reads, stores or passes it.
 - The machine name comes from `hc machine ls` and is passed as an argument, never inside a shell command. Names `hc` wouldn't give (outside `a-z 0-9 . _ -`) are refused.
@@ -127,7 +136,8 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 - Real mouse and keyboard events on macOS verified Grid buttons, picker hover, whole-cell drag and drop, text copy and paste, Usage Bar buttons, switching between English and Korean, the Light, Dark and System themes, and maximizing and restoring the window by double-clicking the top bar in both modes.
 - Machine Login on macOS with Herdr 0.1.20: a real login from the sidebar button (a machine that needed a login after its Tailscale connection was stopped and restored) was verified by the user. Checked on the installed Mod: its 0 px block runs and checks every 15 seconds, and `terminals()` reports each terminal's exact `argv`, which finds login terminals again. Exit codes, Ctrl+C, names, duplicate clicks, Grid mode, a remote shown space and late or missing `hc` answers are covered by tests with synthetic machines, terminals and a fake `hc`, not each tried in the app. Linux and Windows have not been verified.
 - Restoring after an app restart and SSH have not been verified.
-- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test` passes (the `/bin/sh`-only Machine Login wrapper test is skipped). In the app, the Usage Bar docked in `git-tools` showed Claude Code's 5-hour and 7-day values received through the statusLine, and Codex and Gemini CLI as `Not installed` (looked up on `PATH` × `PATHEXT`). A real Claude Code session ran the linked statusLine through Git Bash (bash 5.2, `MSYSTEM=MINGW64`). A failed `install all` left the settings folder unchanged. Not verified on Windows: the Terminal Grid, Machine Login and `install all` (blocked by the layout difference under [Windows](#windows)); a real Claude Code session on a Windows without Git Bash (the PowerShell form is tested by running the same command lines); themes, the Korean UI and display scaling. macOS and Linux were not run again after the Windows changes.
+- Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test` passes (the `/bin/sh`-only Machine Login wrapper test is skipped). In the app, the Usage Bar docked in `git-tools` showed Claude Code's 5-hour and 7-day values received through the statusLine, and Codex and Gemini CLI as `Not installed` (looked up on `PATH` × `PATHEXT`). A real Claude Code session ran the linked statusLine through Git Bash (bash 5.2, `MSYSTEM=MINGW64`). A failed `install all` left the settings folder unchanged. That was before the Toolkit layout existed. Not verified on Windows yet: the Toolkit layout, the sheet-layout Grid and Machine Login, `install all` without herdr-git (all tested only against the real Windows layout files in `test/fixtures/windows/`), Claude usage read from other machines, a real Claude Code session on a Windows without Git Bash (the PowerShell form is tested by running the same command lines), themes, the Korean UI and display scaling.
+- macOS, Herdr 0.1.20, after the standalone change: `npm test` passes (the PowerShell-only test is skipped). On the existing herdr-git setup, `update all` changed no layout, key or setting and added no layout; the Grid still switches both ways in `git-tools`. `install toolkit-layout` made `koboolean-toolkit.json` without switching to it, added only its own key section and left `main`, `git-tools` and settings unchanged. Not verified yet: the Toolkit layout on screen (switching to it), leaving the Grid by picking a space, agent or tab (D9), and the layout after an app restart. Claude usage from another machine: the bar's own remote read and account check worked in the installed Mod; what the second computer's bar shows is checked by its user. Linux is not verified.
 
 Run the tests with `npm test`. Install, update and restore tests use temporary settings folders and synthetic data.
 
