@@ -18,7 +18,8 @@ const { t: tx } = i18n;
 const CHECK_EVERY = 15_000;   // as often as the Spaces sidebar asks hc: a login can expire any time
 const FAST_EVERY = 3_000;     // while a login runs, and for FAST_FOR after a click
 const FAST_FOR = 120_000;
-const CHECK_STALE = 30_000;   // a check that never came back (its copy closed) stops blocking after this
+const CHECK_STALE = 30_000;   // a check unanswered this long counts as failed, and another may start
+const MAX_PENDING = 2;        // hc() has no timeout or cancel: never more unanswered checks than this
 const START_WAIT = 5_000;     // for the login terminal to show up in terminals()
 const GRID_WAIT = 3_000;      // for Terminal Grid to switch back to the tab view
 
@@ -44,7 +45,9 @@ export default class MachineLogin extends View {
     this.machines = null;   // the last list hc gave
     this.failed = false;    // the latest check couldn't read it
     this.checkedAt = 0;
-    this.inFlight = false;
+    this.generation = 0;    // the latest check: only its answer counts
+    this.waiting = false;   // that check hasn't answered yet
+    this.pending = 0;       // checks started and not answered, the latest included
     this.fastUntil = 0;
     this.running = new Set();
     this.errors = {};       // machine -> catalog key of why its last click didn't start a login
@@ -65,8 +68,12 @@ export default class MachineLogin extends View {
   }
 
   check(cx) {
-    if (this.inFlight && Date.now() - this.checkedAt < CHECK_STALE) return;   // one hc at a time
-    this.inFlight = true;
+    if (this.waiting && Date.now() - this.checkedAt < CHECK_STALE) return;   // one hc at a time
+    if (this.waiting && !this.failed) { this.failed = true; cx.notify(); }   // no answer: unknown
+    if (this.pending >= MAX_PENDING) return;
+    const generation = ++this.generation;
+    this.waiting = true;
+    this.pending++;
     this.checkedAt = Date.now();
     cx.spawn(async (cx) => {
       let machines = null;
@@ -74,7 +81,9 @@ export default class MachineLogin extends View {
         const result = await hc(["machine", "ls", "--json"]);
         if (result.code === 0) machines = parseMachines(result.stdout);
       } catch { /* unknown, not judged */ }
-      this.inFlight = false;
+      this.pending--;
+      if (generation !== this.generation) return;   // an older check: the newer one decides
+      this.waiting = false;
       this.failed = machines === null;
       if (machines) this.machines = machines;
       cx.notify();

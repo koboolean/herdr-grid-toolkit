@@ -1339,6 +1339,8 @@ function loginHarness({ machines = [{ name: "m3-max", state: "needs_login" }], t
       h.hc++;
       const next = h.plan.shift();
       if (next === "hang") return new Promise(() => {});
+      if (next?.defer) return new Promise((resolve) => { next.answer = (machines) => resolve(machines === null
+        ? { code: 1, stdout: "", stderr: "no core" } : { code: 0, stdout: JSON.stringify({ machines }) }); });
       if (next === "fail") return Promise.resolve({ code: 1, stdout: "", stderr: "no core" });
       return Promise.resolve({ code: 0, stdout: JSON.stringify({ machines: h.machines }) });
     },
@@ -1567,4 +1569,61 @@ test("machine-login installs with all, adds its block once, survives update, and
   plain.kit.install(["machine-login"]);
   assert.deepEqual(plain.read(gitFile), original);
   assert.ok(logs.some((line) => /machine-login/.test(line)), logs.join("\n"));
+});
+
+test("machine login Mod: a late answer never overrides a newer check; unanswered checks are capped", async () => {
+  const h = loginHarness();
+  const view = h.view(); await h.settle();
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const tick = (ms) => { h.clock.now += ms; h.tick(); };
+  const names = () => h.render(view).filter((text) => ["m3-max", "box"].includes(text));
+  // A hangs past 30 s: B starts; B answers first, then A's older answer arrives.
+  const a = { defer: true }, b = { defer: true };
+  h.plan.push(a, b);
+  tick(15_000);
+  assert.equal(h.hc, 2);
+  tick(15_000);
+  assert.equal(h.hc, 2, "A still due: no second hc");
+  tick(15_000);
+  assert.equal(h.hc, 3, "A unanswered for 30 s: B starts");
+  assert.ok(h.render(view).includes("Status unknown"), "A never answered: unknown, not judged");
+  b.answer([{ name: "box", state: "needs_login" }]); await flush();
+  assert.deepEqual(names(), ["box"]);
+  a.answer([{ name: "m3-max", state: "needs_login" }]); await flush();
+  assert.deepEqual(names(), ["box"], "A's older answer is ignored");
+  // B in flight when A answers: A neither applies nor ends B's wait.
+  const c = { defer: true }, d = { defer: true };
+  h.plan.push(c, d);
+  tick(15_000);                                  // C
+  tick(30_000);                                  // C stale: D
+  assert.equal(h.hc, 5);
+  c.answer(null); await flush();
+  assert.equal(view.waiting, true, "D still being waited for");
+  tick(3_000);
+  assert.equal(h.hc, 5, "no third check while D is due");
+  // An older failure is ignored too: D's success stands.
+  d.answer([{ name: "m3-max", state: "needs_login" }]); await flush();
+  assert.deepEqual(names(), ["m3-max"]);
+  assert.equal(h.render(view).includes("Status unknown"), false);
+  // Checks that never answer: at most two at once, then none until one answers.
+  const e = { defer: true }, f = { defer: true };
+  h.plan.push(e, f);
+  tick(15_000); tick(30_000);
+  assert.equal(h.hc, 7);
+  tick(30_000); tick(30_000); tick(30_000);
+  assert.equal(h.hc, 7, "capped at two unanswered checks");
+  assert.ok(h.render(view).includes("Status unknown"));
+  e.answer(null); await flush();
+  tick(3_000); await flush();
+  assert.equal(h.hc, 8, "a slot freed: checking again");
+  assert.deepEqual(names(), ["m3-max"], "recovered with a normal answer");
+  // A closed copy's late answer reaches only that copy: a new copy starts fresh.
+  const g = { defer: true };
+  h.plan.push(g);
+  tick(15_000);
+  await view.close();
+  const fresh = h.view();
+  g.answer([{ name: "box", state: "needs_login" }]); await flush();
+  await flush();
+  assert.deepEqual(h.render(fresh).filter((text) => ["m3-max", "box"].includes(text)), ["m3-max"]);
 });
