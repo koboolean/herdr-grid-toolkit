@@ -2795,7 +2795,7 @@ test("D30: the command that shows a layout is given in forms that work where it 
   assert.equal(r.status, 0, r.stderr);
   const expected = layoutSwitchCommand("grid-toolkit", process.platform);
   assert.ok(r.stdout.includes("or run " + expected + "). Backup:"), r.stdout);
-  assert.ok(r.stdout.includes("; " + expected + " shows Grid Toolkit directly."), r.stdout);
+  assert.ok(r.stdout.includes("; to show Grid Toolkit directly, run " + expected + "."), r.stdout);
   assert.doesNotMatch(r.stdout, /\{switch\}/);
   // The rebrand's "copied" line too, for either platform's form.
   for (const platform of ["win32", "darwin"]) {

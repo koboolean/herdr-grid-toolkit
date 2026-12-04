@@ -73,7 +73,7 @@ export default {
   "installer.backup": "backup: {path}",
   "installer.check.passed": "check: {mod} passes herdr-app check",
   "installer.check.failed": "herdr-app check failed for {mod}:\n{output}",
-  "installer.install.success": "Installed. The Terminal Grid button is in the Grid Toolkit layout, and in git-tools when integrated. Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows goes to the next layout; {switch} shows Grid Toolkit directly.",
+  "installer.install.success": "Installed. The Terminal Grid button is in the Grid Toolkit layout, and in git-tools when integrated. Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows goes to the next layout; to show Grid Toolkit directly, run {switch}.",
   "installer.error.noHome": "No Herdr app home at {home}. Start Herdr once, or pass --home / set HERDR_APP_HOME.",
   "installer.error.noHerdr": "herdr-app was not found on PATH, so its version can't be checked. Install Herdr, or pass --force.",
   "installer.error.oldHerdr": "Herdr {version} is older than {minimum}, the oldest version this installer supports. Update Herdr, or pass --force.",
