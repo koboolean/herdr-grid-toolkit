@@ -1168,6 +1168,25 @@ test("installer and Usage Bar name the installer command of this platform, never
   assert.doesNotMatch(shown, /\.\/install\.sh/);
 });
 
+test("installer: the Grid's direction keys follow every pane.go binding, whatever the platform's keymap (D14)", (t) => {
+  const { kit, write, read } = fixture(t);
+  // Herdr 0.1.20 on Windows: pane.go on alt-arrows and alt-h/j/k/l, alt-up/down pick agents. Grid cells aren't
+  // panes, so without these the Grid had no direction keys there (only ctrl-alt-arrows were looked at).
+  const global = { "alt-left": "pane.go:left", "alt-right": "pane.go:right", "alt-h": "pane.go:left", "alt-j": "pane.go:down",
+    "alt-k": "pane.go:up", "alt-l": "pane.go:right", "alt-up": "agent.prev", "alt-down": "agent.next" };
+  write("keys.json", { global, terminal: { "alt-l": "send:x" } });
+  kit.install(["terminal-grid", "git-tools"]);
+  const keys = read("keys.json");
+  assert.deepEqual(keys.global, global, "global keys stay");
+  assert.deepEqual(keys["layout:git-tools"], {
+    "cmd-alt-g": "terminal-grid.toggle",
+    "alt-left": "terminal-grid.direction-left-pane", "alt-right": "terminal-grid.direction-right-pane",
+    "alt-h": "terminal-grid.direction-left-pane", "alt-j": "terminal-grid.direction-down-pane", "alt-k": "terminal-grid.direction-up-pane",
+  }, "every pane.go key, not agent keys, and not one the terminal section takes (alt-l)");
+  kit.uninstall(["git-tools"]);
+  assert.equal(read("keys.json")["layout:git-tools"], undefined, "and they go again with the integration");
+});
+
 test("installer: a shortcut left alone is reported, and restore without a name goes back to the oldest backup", (t) => {
   const { kit, write, read } = fixture(t);
   const logs = [];

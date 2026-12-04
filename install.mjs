@@ -571,12 +571,12 @@ export class Toolkit {
     } else {
       mine[toggle] = "terminal-grid.toggle";
     }
-    for (const direction of ["left", "right", "up", "down"]) {
-      const key = `${this.platform === "darwin" ? "cmd" : "ctrl"}-alt-${direction}`;
-      const original = cleaned.global?.[key];
-      if (cleaned.terminal?.[key] === undefined && original === `pane.go:${direction}`) {
-        mine[key] = `terminal-grid.direction-${direction}-pane`;
-      }
+    // Grid cells aren't panes, so plain pane.go can't move between them: every key the person uses for
+    // pane.go goes to the Grid's own direction command. The bindings decide, not the OS: Herdr's macOS
+    // keymap uses cmd-alt-arrows, its Windows keymap alt-arrows and alt-h/j/k/l.
+    for (const [key, action] of Object.entries(cleaned.global ?? {})) {
+      const direction = /^pane\.go:(left|right|up|down)$/.exec(text(action))?.[1];
+      if (direction && cleaned.terminal?.[key] === undefined) mine[key] = `terminal-grid.direction-${direction}-pane`;
     }
     for (const [key, action] of Object.entries(cleaned.global ?? {})) {
       if (cleaned.terminal?.[key] === undefined && cleaned[section]?.[key] === undefined &&
