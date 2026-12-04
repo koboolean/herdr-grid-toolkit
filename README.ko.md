@@ -50,7 +50,7 @@ Herdr 설정 경로를 지정하려면 `--home` 또는 `HERDR_APP_HOME`을 사�
 
 ## Windows
 
-Windows 11, Herdr 0.1.20, hc 0.1.23에서 확인했습니다(자세한 내용은 [검증 범위와 제한](#검증-범위와-제한)). Toolkit 레이아웃, sheet 레이아웃의 Grid, Machine Login은 실제 Windows 레이아웃 파일로 테스트했지만 아직 Windows에서 실행해 보지 않았습니다. Claude Code 사용량: `.\install.ps1 install claude-statusline` ([Claude Code 연동](#claude-code-연동) 참고).
+Windows 11, Herdr 0.1.20, hc 0.1.23에서 확인했습니다(자세한 내용은 [검증 범위와 제한](#검증-범위와-제한)). `.\install.ps1 install all`은 herdr-git 없이 Herdr의 Windows `main`으로 Koboolean Toolkit 레이아웃을 만들며 그 레이아웃으로 전환하지 않습니다. Grid, Usage Bar, Machine Login이 이 레이아웃에서 동작하고, 기존 herdr-git `git-tools`와 dock한 Usage Bar는 그대로 둡니다. Claude Code 사용량: `.\install.ps1 install claude-statusline` ([Claude Code 연동](#claude-code-연동) 참고).
 
 ## 언어
 
@@ -117,7 +117,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - `needs_login` 상태인 Machine만 표시합니다. 연결된 Machine, 이 컴퓨터, 연결할 수 없는 Machine(로그인으로 해결되지 않는 네트워크 문제)은 표시하지 않습니다. `hc machine ls`가 응답하지 않으면 추측하지 않고 `상태 확인 불가`로 표시합니다. 표시할 줄이 없으면 블록 높이는 0 px입니다.
 - 상태는 15초마다(Spaces 사이드바와 같은 간격), 로그인 중과 클릭 후 2분 동안은 3초마다, 로그인 터미널이 닫히면 즉시 확인합니다. Herdr에는 Mod용 Machine 상태 이벤트가 없습니다. 가장 최근 조회의 응답만 반영하며, 30초 동안 응답이 없으면 `상태 확인 불가`로 표시합니다. Mod는 `hc` 실행을 취소할 수 없으므로 응답 없는 조회는 최대 두 개까지만 남깁니다.
 - Grid 모드에서는 먼저 탭 화면으로 전환하고(Grid의 "원본으로 이동"과 같은 방식), 전환이 끝난 뒤 터미널을 엽니다. 셀과 Grid 설정은 유지되며, 로그인 후 Grid로 자동 복귀하지는 않습니다.
-- Windows에는 `/bin/sh`가 없어 `hc machine login <name>`을 직접 실행합니다. 이 경우 명령이 끝나면 실패 메시지와 함께 탭이 바로 닫힙니다.
+- Windows에는 `/bin/sh`가 없어 `hc machine login <name>`을 직접 실행합니다. Windows의 Herdr 0.1.20은 탭 명령을 `powershell.exe -NoExit -Command "& 'hc' 'machine' 'login' '<name>'"`로 실행합니다. `hc`가 앞에서 실행되는 동안 이 형식에서 로그인을 인식하며, 끝나면 메시지가 PowerShell 프롬프트 위에 남고 탭은 직접 닫을 때까지 열려 있습니다.
 
 `uninstall machine-login`은 사이드바 블록과 Mod 파일만 제거합니다.
 
@@ -137,6 +137,7 @@ Claude Code가 개인 플랜 한도를 외부 프로그램에 공식적으로 �
 - Machine Login(macOS, Herdr 0.1.20): 사이드바 버튼으로 하는 실제 로그인은 사용자가 확인했습니다(Tailscale 연결을 중지했다가 복구해 로그인이 필요해진 Machine). 설치된 Mod에서는 0 px 블록에서도 동작해 15초마다 상태를 확인하는 것과, `terminals()`가 각 터미널의 `argv`를 정확히 제공해 로그인 터미널을 다시 찾을 수 있는 것을 확인했습니다. 종료 코드, Ctrl+C, 이름 처리, 중복 클릭, Grid 모드, 원격 Space 표시 중 실행, 늦거나 없는 `hc` 응답은 가상 Machine·터미널과 가짜 `hc`로 테스트했으며, 앱에서 하나하나 시도하지는 않았습니다. Linux와 Windows는 확인하지 않았습니다.
 - 앱 재실행 후 복원과 SSH는 미확인입니다.
 - Windows 11, Herdr 0.1.20, hc 0.1.23, Node.js 26, Git for Windows: `npm test`가 통과합니다(`/bin/sh` 전용 Machine Login 래퍼 테스트는 건너뜀). 앱에서는 `git-tools`에 dock한 Usage Bar가 statusLine으로 받은 Claude Code 5시간·7일 값을 표시하고, Codex와 Gemini CLI를 `미설치`로 표시했습니다(`PATH` × `PATHEXT`로 확인). 실제 Claude Code 세션이 연동된 statusLine을 Git Bash(bash 5.2, `MSYSTEM=MINGW64`)로 실행했습니다. 실패한 `install all`은 설정 폴더를 바꾸지 않았습니다. 이는 Toolkit 레이아웃이 생기기 전의 결과입니다. 아직 Windows에서 확인하지 않은 항목: Toolkit 레이아웃, sheet 레이아웃의 Grid와 Machine Login, herdr-git 없는 `install all`(모두 `test/fixtures/windows/`의 실제 Windows 레이아웃 파일로만 테스트), 다른 Machine의 Claude 사용량 읽기, Git Bash가 없는 Windows의 실제 Claude Code 세션(PowerShell 형식은 같은 명령줄 실행으로만 테스트), 테마, 한국어 UI, 화면 배율.
+- Windows 11, Herdr 0.1.20, hc 0.1.23(독립 설치 전환 후): `npm test`가 통과합니다(`/bin/sh` 전용 테스트는 건너뜀). Usage Bar를 dock한 기존 herdr-git 환경에서 `update all`은 설치된 Usage Bar만 업데이트하고 레이아웃·키·설정은 바꾸지 않았습니다. `install all`은 Windows `main`으로 `koboolean-toolkit.json`을 만들되 전환하지 않았고, 자체 키 구역만 추가했으며, `main`, `git-tools`와 그 dock, 설정, Claude statusLine은 그대로였습니다. 반복 실행은 아무것도 바꾸지 않았고 백업도 만들지 않았습니다. Herdr 명령과 창 캡처로 확인: 레이아웃에 sheet 사이드바, 창 버튼이 있는 탭 막대, Usage Bar와 Grid 버튼이 있는 하단 행이 표시되고, Grid는 탭 막대를 유지한 채 들어가고 나옵니다(`terminal-grid.toggle`, `Ctrl+Shift+G`의 동작). 다른 Space나 다른 탭을 선택하면 Grid를 나가고, 사이드바 숨기기·표시와 `pane.go`는 유지합니다. 표시 중인 레이아웃에서 `uninstall toolkit-layout`은 거부되고, 그 외에는 해당 레이아웃과 키 구역만 제거합니다. `install toolkit-layout`과 `--rebuild`(백업 포함)는 레이아웃을 전환하지 않았습니다. `app.restart` 후 레이아웃, 실행 중인 Claude Code 세션을 포함한 모든 터미널, Machine 연결, 설정, Mod가 그대로였고 Grid도 전환됐습니다. Machine이 연결된 동안 Machine Login은 숨겨졌고, Windows의 로그인 터미널 형식은 실제 탭(`hc get`)에서 확인해 테스트로 인식합니다. Claude 사용량: 이 컴퓨터의 값이 표시되고, 다른 Machine의 캐시(같은 계정)는 읽었으나 더 오래되어 표시하지 않는 것이 맞았습니다. Windows 미확인: Grid의 실제 마우스·키보드 입력(셀, 드래그, 방향키), Pane gaps, Usage Bar Tooltip과 반복 새로고침 클릭, 실제 로그인과 레일 형식(로그인이 필요한 Machine이 없었음), 테마, 화면 배율.
 - macOS, Herdr 0.1.20(독립 설치 전환 후): `npm test`가 통과합니다(PowerShell 전용 테스트는 건너뜀). 기존 herdr-git 환경에서 `update all`은 레이아웃, 단축키, 설정을 바꾸지 않았고 레이아웃도 추가하지 않았으며, `git-tools`의 Grid 전환은 양방향 모두 정상이었습니다. `install toolkit-layout`은 `koboolean-toolkit.json`을 만들었지만 전환하지 않았고, 자체 단축키 섹션만 추가했으며, `main`, `git-tools`, 설정은 바꾸지 않았습니다. Koboolean Toolkit 레이아웃에서 실제 클릭과 키 입력으로 확인한 항목:
   - 표시: Herdr sheet 사이드바, 탭 바, Files/Changes, 하단 행이 모두 표시됩니다.
   - Grid 진입·종료: 버튼, `Cmd+Alt+G`, 방향키 모두 동작하며 탭 바는 유지됩니다.

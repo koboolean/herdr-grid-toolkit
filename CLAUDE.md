@@ -17,7 +17,7 @@ herdr-app status                                      # running window: layout, 
 
 `install.ps1` (Windows) runs the same `install.mjs` (`.\install.ps1 install all`, ...). There is no build or lint step; Node 18+, no dependencies.
 
-Windows (Herdr 0.1.20) is only partly supported: its `main`, and so the `git-tools` herdr-git builds from it, is a "sheet" layout (`sheet-side`/`sheet-tabs` Mods) with no `git-tabs` row, `main` nested in `sheet`, no `spaces` Mod block and no `status-row`. The git-tools integration (Grid) and Machine Login's `addBlock` find nothing to attach to, so `install all` fails there and changes nothing; the Usage Bar works through `install usage-bar --dock git-tools`. Don't add Windows-only layout branches before the layout integration is redesigned (open item D7).
+Windows (Herdr 0.1.20) uses the same sheet `main` as macOS, so `install all` builds `koboolean-toolkit.json` there too; the layout code has no OS branches and must not get any. A herdr-git `git-tools` built from that `main` has no `git-tabs` row and stays unintegrated (a Usage Bar docked into it with `--dock git-tools` is left alone). Herdr on Windows runs a `tab.new` argv as `powershell.exe -NoExit -Command "& 'a' 'b' ..."` (one string; the shell stays after the program ends), and its `foreground` is the program while it runs: see `loginMachine()`.
 
 ## Layout and install model
 
@@ -26,7 +26,7 @@ Windows (Herdr 0.1.20) is only partly supported: its `main`, and so the `git-too
 - The installer tracks every file it wrote by hash in `herdr-koboolean-toolkit/manifest.json`, backs up before changing anything (`backups/<stamp>/`, Claude settings under `backups/claude/`), refuses to overwrite Mod files the user edited, and must stay idempotent (repeat install = no change, no new backup).
 - `transaction()` snapshots every file a run may write (Mod files, the `i18n/` copies, manifest, keys, settings, layouts) and on an error puts them back, removes files and folders the run created and the empty `herdr-koboolean-toolkit/` it made for its lock. Preconditions that need no writes (e.g. `layouts/git-tools.json` for `git-tools`) are checked before the first copy. Add any new written path to its target list.
 - `status` judges `git-tools` and `toolkit-layout` by their layout file and `isIntegrated()`, not by the `terminal-grid` Mod folder.
-- Removing `toolkit-layout` compares `shapeKey()` (ids, types, contents; not sizes, hidden, active) of the layout without Toolkit nodes against the one recorded when built: hand edits keep the file unless `--force`. The layout on screen is never rebuilt or removed.
+- Removing `toolkit-layout` compares `shapeKey()` (ids, types, contents; not sizes, hidden, active) of the layout without Toolkit nodes against the one recorded when built: hand edits keep the file unless `--force`. The layout on screen is never rebuilt or removed. Contents are compared with sorted keys and f32 numbers (`Math.fround`), because Herdr writes the file back that way after the Grid bar's `layout.set` (seen on Windows: `veil` 0.15 became 0.15000000596046448); manifests from before that recorded `shapeKey(..., { raw: true })` and are still accepted.
 - Commands shown to the person (installer hints, Usage Bar reasons) take the installer from `installerCommand()` / runtime `INSTALLER` through a `{command}` placeholder: never write `./install.sh` or `install.ps1` into a catalog string.
 
 ## Herdr Mod runtime rules that shaped this code
@@ -58,7 +58,7 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 
 ## Machine Login (`features/machine-login/mods/machine-login/`)
 
-- `login.js` is pure (shared with the installer and tests); `main.js` is the sidebar block `toolkit-machine-login` under Spaces in git-tools. It lists machines in `needs_login` from `hc machine ls --json` (15 s, 3 s while a login runs) and runs `hc machine login <name>` with `tab.new` in a *local* space. The machine name only ever travels as argv (`$1` of a fixed `/bin/sh` script; Windows runs hc directly).
+- `login.js` is pure (shared with the installer and tests); `main.js` is the sidebar block `toolkit-machine-login` under Spaces in git-tools. It lists machines in `needs_login` from `hc machine ls --json` (15 s, 3 s while a login runs) and runs `hc machine login <name>` with `tab.new` in a *local* space. The machine name only ever travels as argv (`$1` of a fixed `/bin/sh` script; Windows runs hc directly, and `terminals()` then shows it inside PowerShell's `-Command "& 'hc' 'machine' 'login' '<name>'"`, which `loginMachine()` also recognises; the tab stays at a PowerShell prompt after hc ends).
 - A copy only starts once its block has shown, so the block is never `hidden`: with no rows it is resized to 0 px. Login terminals are found again from `terminals()` argv (verified on Herdr 0.1.20: exact argv array; `hc ls --json` itself omits argv); no stored state. Click claims follow the owner + expiry latch rule. `hc()` has no timeout or cancel: only the latest check's answer counts (generation) and at most two checks stay unanswered.
 
 ## i18n
