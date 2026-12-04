@@ -69,7 +69,7 @@ async function claude() {
   if (auth.loggedIn !== true) return result("error");
   if (auth.authMethod !== "claude.ai") return result("unsupported");
   const account = accountKey(auth);
-  if (account) await saveAccount(account).catch(() => {});
+  const since = account ? await saveAccount(account).catch(() => null) : null;
   // From here every answer names the account, so the Usage Bar knows which remote caches are its own.
   const result = (status, extra = {}) => ({ status, ...extra, ...(account && { account }) });
   let settings = {};
@@ -79,6 +79,8 @@ async function claude() {
   try {
     const cache = JSON.parse(await readFile(claudeCache, "utf8"));
     if (!Number.isSafeInteger(cache.at) || cache.at > Date.now() + 60_000 || !Array.isArray(cache.windows)) return result("waiting");
+    // Received before this account signed in here: the earlier account's limits, not these.
+    if (Number.isSafeInteger(since) && cache.at < since) return result("waiting");
     const windows = cache.windows.map(x => quota(x.usedPercent, x.minutes, x.resetsAt))
       .filter(x => x && (!x.resetsAt || x.resetsAt * 1000 > Date.now()));
     // `at` is when Claude Code last handed the limits over, not when this read ran.
@@ -86,14 +88,20 @@ async function claude() {
   } catch { return result("waiting"); }
 }
 
-/** Records the account key next to the cache, written only when it changes. */
+/** Records the account key next to the cache, written only when it changes, and returns `since`:
+ *  when another account replaced the recorded one (a cache older than that is the earlier
+ *  account's), else null. The first record has none: the cache already there is taken as its own. */
 async function saveAccount(account) {
-  try { if (JSON.parse(await readFile(claudeAccount, "utf8"))?.account === account) return; } catch { /* first time */ }
+  let recorded = null;
+  try { recorded = JSON.parse(await readFile(claudeAccount, "utf8")); } catch { /* first time */ }
+  if (recorded?.account === account) return Number.isSafeInteger(recorded.since) ? recorded.since : null;
+  const since = recorded?.account ? Date.now() : null;
   const temporary = claudeAccount + "." + randomUUID();
   try {
-    await writeFile(temporary, JSON.stringify({ account }), { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, JSON.stringify(since ? { account, since } : { account }), { mode: 0o600, flag: "wx" });
     await rename(temporary, claudeAccount);
   } finally { await rm(temporary, { force: true }); }
+  return since;
 }
 
 function codex() {

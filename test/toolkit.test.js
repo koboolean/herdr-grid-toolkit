@@ -1951,3 +1951,105 @@ test("collector: the account is kept only as a one-way key, next to the cache, r
   c.run(["claude"]);
   assert.equal(fs.statSync(file).mtimeMs, mtime, "unchanged: not rewritten");
 });
+
+test("Claude usage: refresh reads this computer and the other machines at once, within the same guards", async () => {
+  const u = await claudeAcross();
+  u.remote("m3-max", { at: u.clock.now, five: 50 });
+  await u.round();
+  assert.deepEqual(u.claude(), ["50%", "70%"]);
+  const reads = () => u.reads.filter((r) => r.startsWith("m3-max:")).length;
+  u.clock.now += 5_000;                                                 // long before the next minute
+  u.remote("m3-max", { at: u.clock.now, five: 62 });
+  const before = { reads: reads(), calls: u.calls.length };
+  u.click(u.bar, "kb-usage-refresh");
+  await settled(); await settled();
+  assert.deepEqual(u.claude(), ["62%", "70%"], "the newer remote cache shows at once");
+  assert.match(u.tip(), /from m3-max/);
+  assert.deepEqual(u.calls.slice(before.calls).sort(), ["claude", "codex", "gemini"], "Codex and Gemini refresh as before");
+  for (let i = 0; i < 5; i++) u.click(u.bar, "kb-usage-refresh");     // a burst of clicks
+  await settled(); await settled();
+  assert.equal(reads() - before.reads, 2, "one read (two files), not one per click");
+  // A read still waiting: another click doesn't start a second one to that machine.
+  let answer;
+  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { answer = resolve; }) };
+  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled();
+  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled();
+  assert.equal(reads() - before.reads, 3);
+  // This computer newer: a refresh shows it, and the tooltip says so.
+  u.local = { at: u.clock.now, five: 64, week: 71 };
+  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled(); await settled();
+  assert.deepEqual(u.claude(), ["64%", "71%"]);
+  assert.doesNotMatch(u.tip(), / from /);
+  answer(JSON.stringify({ account: "acct-a" }));
+  // The remote cache is old: a refresh can't make it newer, and says it is stale.
+  u.remote("m3-max", { at: u.clock.now - 3_600_000, five: 90 });
+  u.local = { at: u.clock.now - 3_600_000, five: 64, week: 71 };
+  u.clock.now += 5_000; u.click(u.bar, "kb-usage-refresh"); await settled(); await settled();
+  assert.deepEqual(u.claude(), ["64%*", "71%*"]);
+});
+
+test("Claude usage: signing out, another account or no account stops remote values at once", async () => {
+  const u = await claudeAcross();
+  u.remote("m3-max", { at: u.clock.now + 30_000, five: 80 });
+  await u.round();
+  assert.deepEqual(u.claude(), ["80%", "70%"]);
+  const old = u.reply.claude;
+  // Another account signs in here: the cache read for the earlier one is not shown.
+  u.reply.claude = () => ({ ...old(), account: "acct-b" });
+  await u.round();
+  assert.deepEqual(u.claude(), ["40%", "60%"], "only this computer's own");
+  // A read started for acct-a that answers after the change is not shown either.
+  u.reply.claude = old;
+  await u.round();
+  let answer;
+  u.files["m3-max"] = { [`${DIR}/.claude-account.json`]: () => new Promise((resolve) => { answer = resolve; }),
+    [`${DIR}/.claude-quota.json`]: JSON.stringify({ at: u.clock.now + 50_000, windows: [{ usedPercent: 95, minutes: 300, resetsAt: null }] }) };
+  u.clock.now += 120_000; await u.round();
+  u.reply.claude = () => ({ ...old(), account: "acct-b" });
+  await u.round();
+  answer(JSON.stringify({ account: "acct-a" })); await settled(); await settled();
+  assert.deepEqual(u.claude(), ["40%", "60%"]);
+  // Signed out, or the collector failed: no account, nothing remote, nothing read.
+  for (const reply of [() => ({ status: "auth" }), () => ({ status: "error" })]) {
+    const s = await claudeAcross();
+    s.remote("m3-max", { at: s.clock.now + 30_000, five: 80 });
+    await s.round();
+    s.reply.claude = reply;
+    await s.round();                                                    // this reply clears the account
+    assert.equal(s.claude().includes("80%"), false, "nothing remote shown without an account");
+    const before = s.reads.length;
+    await s.round(); await s.round();
+    assert.equal(s.reads.length, before, "and nothing read any more");
+  }
+  // A remote cache older than its machine's account change belongs to the earlier account.
+  const w = await claudeAcross();
+  w.remote("m3-max", { at: w.clock.now + 30_000, five: 77 });
+  w.files["m3-max"][`${DIR}/.claude-account.json`] = JSON.stringify({ account: "acct-a", since: w.clock.now + 40_000 });
+  await w.round();
+  assert.deepEqual(w.claude(), ["40%", "60%"]);
+});
+
+test("collector: after another account signs in, the earlier account's cache is not reported as this one's", async (t) => {
+  const c = claudeFixture(t, {});
+  c.kit.linkClaude({ env: c.env });
+  const bin = c.env.PATH.split(path.delimiter)[0];
+  const signIn = (email) => {
+    const auth = { loggedIn: true, authMethod: "claude.ai", orgId: "org-1", email };
+    if (process.platform === "win32") fs.writeFileSync(path.join(bin, "claude.cmd"), `@echo ${JSON.stringify(auth)}\r\n`);
+    else fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\necho '${JSON.stringify(auth)}'\n`, { mode: 0o755 });
+  };
+  signIn("a@example.com");
+  c.run(["claude-statusline"], payload(40, 60));
+  assert.equal(JSON.parse(c.run(["claude"]).stdout).status, "ok", "the first record keeps the cache it finds");
+  const file = path.join(c.home, "mods", "usage-bar", ".claude-account.json");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).since, undefined);
+  signIn("b@example.com");
+  const switched = JSON.parse(c.run(["claude"]).stdout);
+  assert.equal(switched.status, "waiting", "the 40% was the other account's");
+  assert.ok(Number.isSafeInteger(JSON.parse(fs.readFileSync(file, "utf8")).since));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  c.run(["claude-statusline"], payload(7, 8));                          // the new account's first reply
+  const fresh = JSON.parse(c.run(["claude"]).stdout);
+  assert.equal(fresh.status, "ok");
+  assert.equal(fresh.windows[0].usedPercent, 7);
+});

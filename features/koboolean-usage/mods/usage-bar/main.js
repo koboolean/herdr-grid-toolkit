@@ -96,7 +96,7 @@ const REMOTE_EVERY = 60_000;   // with Claude Code's own 60 s
 const REMOTE_STALE = 90_000;   // a read unanswered past the next round no longer blocks a new one
 const REMOTE_PENDING = 2;      // readTextFile can't be cancelled: never more unanswered reads per machine
 const remote = new Map();      // machine -> { usage, generation, reading, pending }
-let remoteNext = 0;
+let remoteNext = 0, remoteAsked = 0;
 
 /** A remote cache the bar may show: the same account, a time not in the future, valid windows still
  *  running. Null otherwise (missing, another account, unreadable). */
@@ -108,7 +108,10 @@ function remoteUsage(accountText, cacheText, account, now) {
     const windows = cache.windows.filter(w => Number.isFinite(w?.usedPercent) && w.usedPercent >= 0 && w.usedPercent <= 100
       && Number.isSafeInteger(w?.minutes) && w.minutes > 0 && (!w.resetsAt || w.resetsAt * 1000 > now))
       .map(w => ({ usedPercent: w.usedPercent, minutes: w.minutes, resetsAt: Number.isSafeInteger(w.resetsAt) ? w.resetsAt : null }));
-    return windows.length ? { at: cache.at, windows } : null;
+    // A cache from before this account was signed in there belongs to the earlier account.
+    const since = JSON.parse(accountText)?.since;
+    if (Number.isSafeInteger(since) && cache.at < since) return null;
+    return windows.length ? { at: cache.at, windows, account } : null;
   } catch { return null; }
 }
 
@@ -135,9 +138,12 @@ async function readMachine(name, account) {
   entry.usage = usage;
 }
 
-function readRemote(cx) {
+/** Reads the connected machines' caches: every REMOTE_EVERY, or at once when asked (refresh), but
+ *  never more than one read per machine at a time and not more often than MANUAL_GAP. */
+function readRemote(cx, manual = false) {
   const account = states.get("claude")?.account;
-  if (!account || Date.now() < remoteNext) return;
+  if (!account || (manual ? Date.now() - remoteAsked < MANUAL_GAP : Date.now() < remoteNext)) return;
+  remoteAsked = Date.now();
   remoteNext = Date.now() + REMOTE_EVERY;
   const connected = machines().filter(m => m.name && m.layout === "ready").map(m => m.name);
   for (const name of remote.keys()) if (!connected.includes(name)) remote.delete(name);
@@ -148,11 +154,16 @@ function readRemote(cx) {
 function best(service, state) {
   const own = state?.success ? { ...state.success, machine: null } : null;
   if (service.id !== "claude") return own;
+  // Only caches read for the account this computer is signed in to now.
   return [...remote.entries()].reduce((pick, [machine, entry]) =>
-    entry.usage && entry.usage.at > (pick?.at ?? -Infinity) ? { ...entry.usage, machine } : pick, own);
+    entry.usage && state.account && entry.usage.account === state.account && entry.usage.at > (pick?.at ?? -Infinity)
+      ? { ...entry.usage, machine } : pick, own);
 }
 
 async function collect(service, state, cx, owner, manual = false) {
+  // A refresh also asks the other computers at once (their own guards still apply), even while
+  // this computer's own check is running.
+  if (manual && service.id === "claude") readRemote(cx, true);
   if (busy(state)) return;
   if (manual ? Date.now() - (state.attempted ?? 0) < MANUAL_GAP : Date.now() < state.next) return;
   const run = { owner, at: Date.now() };
@@ -162,12 +173,13 @@ async function collect(service, state, cx, owner, manual = false) {
   try {
     const command = await runCollector(service.id);
     if (state.running !== run) return;
-    if (command.failed) { state.status = command.failed; state.checked = Date.now(); return; }
+    // No account known (signed out, not identified, the collector failed): nothing remote is used.
+    if (command.failed) { state.status = command.failed; state.checked = Date.now(); state.account = null; return; }
     if (command.code !== 0) throw new Error();
     const data = JSON.parse(command.stdout);
     state.status = data.status;
     state.checked = Date.now();
-    if (data.account) state.account = data.account;
+    state.account = data.account ?? null;
     if (data.status === "ok" && data.windows?.length) {
       state.success = { at: data.at, windows: data.windows };
       writeJson(service.id, state.success);
@@ -175,7 +187,7 @@ async function collect(service, state, cx, owner, manual = false) {
       state.success = null;
       localStorage.removeItem(KEY(service.id));
     }
-  } catch { if (state.running === run) { state.status = "error"; state.checked = Date.now(); } }
+  } catch { if (state.running === run) { state.status = "error"; state.checked = Date.now(); state.account = null; } }
   finally {
     // A newer run took over after this one expired or its copy closed: leave its state alone.
     if (state.running === run) {
