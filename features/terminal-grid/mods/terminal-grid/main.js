@@ -540,14 +540,20 @@ export default class TerminalGrid extends View {
   /** D9: a space, tab or agent picked outside the Grid (sidebar, tab bar) leaves the Grid, so what was
    *  picked shows. Herdr gives Mods no click event for those, so the signal is the selected space or
    *  tab changing to a tab's pane. A Grid cell taking focus (no pane: a terminal block) is not one,
-   *  nor is anything else in the window: sizes, folds, menus, statuses. Re-picking what is already
-   *  selected changes nothing, so it can't be seen. */
+   *  nor is anything else in the window: sizes, folds, menus, statuses.
+   *  D9-1: picking the agent already shown keeps the space and tab but moves the keyboard from a Grid
+   *  cell to that agent's pane, so that leaves too, while the cell's terminal is still there (one that
+   *  closed isn't a pick). Re-picking the space already shown moves nothing at all: no signal.
+   *  A moment without focus (focused() null) is skipped, never compared (D16). */
   followSelection(cx) {
     const now = focused();
-    const selection = now ? `${now.space}\n${now.tab}` : null;
-    const before = this.selection;
+    if (!now) return;
+    const selection = `${now.space}\n${now.tab}`;
+    const before = this.selection, cell = this.cellFocus;
     this.selection = selection;
-    if (!onGrid() || before === undefined || before === selection || !now?.pane) return;
+    this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
+    if (!onGrid() || before === undefined || !now.pane) return;
+    if (before === selection && !(cell && shells().some((shell) => shell.address === cell))) return;
     cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
   }
 

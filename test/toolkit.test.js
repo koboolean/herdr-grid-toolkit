@@ -2378,6 +2378,42 @@ test("Grid: a space, tab or agent picked elsewhere leaves the Grid; cells, re-pi
   assert.equal(grid.active(), false);
 });
 
+test("Grid (D9-1): re-picking the agent already shown leaves the Grid; a closed cell or a moment without focus doesn't", async () => {
+  // As Herdr 0.1.20 reports it (seen on Windows): picking the shown agent again keeps the space and tab
+  // and moves the keyboard from a Grid cell (no pane) to that agent's pane. Re-picking the shown space
+  // moves nothing at all, so it has no signal.
+  const grid = gridHarness();
+  grid.tree = setIntegratedMode(installGrid(original), normalize(), true, 13);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  const cell = { space: "s1", tab: "tab1", pane: null, terminal: "t1" };          // a Grid cell has the keyboard
+  const agentPane = { space: "s1", tab: "tab1", pane: "p-agent", terminal: "a1" };
+  await show(agentPane);                                                          // the keyboard on the shown tab's pane already
+  await show(agentPane);
+  await show(null);                                                               // a moment without focus
+  await show(agentPane);
+  assert.equal(grid.active(), true, "a moment without focus is never read as a pick (D16)");
+  await show(cell);
+  await show(cell);
+  assert.equal(grid.active(), true, "a cell taking focus and re-renders keep the Grid");
+  await show(cell);
+  await show(agentPane);                                                          // the shown agent picked again
+  assert.equal(grid.active(), false, "re-picking the shown agent shows its tab");
+  await show(cell);
+  await show(agentPane);
+  assert.equal(grid.active(), false, "normal mode: nothing to leave");
+
+  const closed = gridHarness();
+  closed.tree = setIntegratedMode(installGrid(original), normalize(), true, 13);
+  const bar2 = closed.bar();
+  const cx2 = { ...asyncCx(closed.clock), timer: { after: (_ms, fn) => fn(cx2), every() {} }, spawn: (fn) => fn(cx2) };
+  const show2 = async (focus) => { closed.focus = focus; bar2.render(cx2); await settled(); await settled(); };
+  await show2({ space: "s1", tab: "tab1", pane: null, terminal: "gone" });        // its terminal ended since
+  await show2(agentPane);
+  assert.equal(closed.active(), true, "focus falling back from a closed cell is not a pick");
+});
+
 test("--force only lets a hand-edited Toolkit layout go: every other protection stays", (t) => {
   const { kit, write, read, exists } = fixture(t);
   fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
