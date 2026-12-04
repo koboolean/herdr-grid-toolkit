@@ -28,7 +28,8 @@ export const TOP_SIZES = { bar: 60, label: 78, icon: 32, pad: 6, widget: 240, wi
 /** D19: what the Toolkit's top-row blocks may show in a row `row` px wide, so that Herdr's tab bar (or
  *  the Grid toolbar in its place) keeps `+`, Files/Changes (`panels` shown) and, when the system draws
  *  none (`buttons`), the window's minimize/maximize/close whole: the Toolkit gives way first, Git labels,
- *  then the Git buttons, then the mode buttons. `git`: how many Git buttons there are. */
+ *  then the Git buttons, then the mode buttons. `git`: how many Git buttons there are. `widget`: the width
+ *  herdr-git's branch widget asks for (true: TOP_SIZES.widget; D27: a few px with no repository). */
 export function topRoom(row, { buttons = true, panels = 0, git = 0, widget = false } = {}) {
   const keep = (buttons ? 135 : 45) + panels * 80;
   const avail = row - keep;
@@ -37,12 +38,14 @@ export function topRoom(row, { buttons = true, panels = 0, git = 0, widget = fal
   const labels = git * TOP_SIZES.label + TOP_SIZES.pad, icons = git * TOP_SIZES.icon + TOP_SIZES.pad;
   // D21, what gives way as the row narrows: Git labels, the branch widget's width, the branch widget,
   // the Git buttons (then the mode buttons, above). Each step leaves 160 px for the tabs.
-  const steps = !git ? [["hidden", 0]] : widget
-    ? [["labels", TOP_SIZES.widget], ["icons", TOP_SIZES.widget], ["icons", TOP_SIZES.widgetSmall], ["icons", 0]]
+  const full = widget === true ? TOP_SIZES.widget : Number(widget) || 0;
+  const small = Math.min(TOP_SIZES.widgetSmall, full);
+  const steps = !git ? [["hidden", 0]] : full
+    ? [["labels", full], ["icons", full], ["icons", small], ["icons", 0]]
     : [["labels", 0], ["icons", 0]];
   const fits = ([face, px]) => face === "hidden" || (face === "icons" && !px ? left >= icons : left - (face === "labels" ? labels : icons) - px >= 160);
   const [shown, widgetPx] = steps.find(fits) ?? ["hidden", 0];
-  return { bar, git: shown, gitPx: shown === "labels" ? labels : shown === "icons" ? icons : 0, ...(widget && { widget: widgetPx }) };
+  return { bar, git: shown, gitPx: shown === "labels" ? labels : shown === "icons" ? icons : 0, ...(full ? { widget: widgetPx } : {}) };
 }
 
 /** The row meter under the Toolkit's top row; false when there is no top row or it has one. Changes `tree`. */

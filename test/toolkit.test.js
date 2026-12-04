@@ -2342,6 +2342,25 @@ test("D21: the row meter sizes the shown branch widget, only when that changes; 
   assert.deepEqual(JSON.parse(JSON.stringify(small.runs)), [["layout.resize", { id: "git-vcs-widget", px: 0 }]]);
   const hidden = meter(added); hidden.view.measureRow(450);
   assert.equal(hidden.runs.some(([, args]) => args.id === "git-vcs-widget"), false, "without herdr-git it stays as it is");
+  // D27: herdr-git fits the block to what it shows itself: 4 px with no repository, a short branch
+  // narrower than 240. The Toolkit leaves that width alone (before, it set 240 px again on every window
+  // resize: an empty gap between Changes and Git), narrows or hides it only for room, and gives it back.
+  const empty = structuredClone(shown);
+  findNode(empty, "git-vcs-widget").size = { px: 4 };
+  const none = meter(empty); none.view.measureRow(1400);
+  assert.deepEqual(none.runs, [], "no repository: herdr-git's 4 px stay");
+  const branch = structuredClone(shown);
+  findNode(branch, "git-vcs-widget").size = { px: 90 };
+  const tree = { current: branch };
+  const live = meter(new Proxy({}, { get: (_t, key) => tree.current[key] }));
+  live.view.measureRow(1400);
+  assert.deepEqual(live.runs, [], "a short branch keeps its own width");
+  live.view.measureRow(450);
+  assert.deepEqual(JSON.parse(JSON.stringify(live.runs)), [["layout.resize", { id: "git-vcs-widget", px: 0 }]], "no room: hidden");
+  findNode(tree.current, "git-vcs-widget").size = { px: 0 };
+  live.runs.length = 0;
+  live.view.measureRow(1400);
+  assert.deepEqual(JSON.parse(JSON.stringify(live.runs)), [["layout.resize", { id: "git-vcs-widget", px: 90 }]], "room again: herdr-git's width back, not 240");
 });
 
 test("D21: update adds only the branch widget to a Toolkit layout that has herdr-git's panels, once; it goes and comes with herdr-git", (t) => {

@@ -547,10 +547,16 @@ export default class TerminalGrid extends View {
     // Herdr's tab bar shows Changes itself when it is on: then only the Git button is the Toolkit's.
     const git = gitBlock ? (enabled.includes("changes") ? 1 : 2) : 0;
     const widget = findNode(tree, GIT_WIDGET);
-    const room = topRoom(width / zoom, { buttons: Boolean(appWindow()?.buttons), panels: enabled.length, git, widget: Boolean(widget && !widget.hidden) });
+    // D27: herdr-git sizes the widget's block to what it shows itself (its fit(): a few px with no
+    // repository). That width is its own: the Toolkit only narrows or hides the block for room, and gives
+    // it back. A width the Toolkit didn't set is herdr-git's latest.
+    const shownWidget = Boolean(widget && !widget.hidden);
+    const widgetNow = widget?.size?.px ?? TOP_SIZES.widget;
+    if (shownWidget && widgetNow !== this.widgetSet) this.widgetNatural = widgetNow;
+    const room = topRoom(width / zoom, { buttons: Boolean(appWindow()?.buttons), panels: enabled.length, git, widget: shownWidget && (this.widgetNatural ?? widgetNow) });
     const bar = findNode(tree, BAR_ID);
     if (bar && (bar.size?.px ?? TOP_SIZES.bar) !== room.bar) run("layout.resize", { id: BAR_ID, px: room.bar });
-    if (room.widget !== undefined && (widget.size?.px ?? TOP_SIZES.widget) !== room.widget) run("layout.resize", { id: GIT_WIDGET, px: room.widget });
+    if (room.widget !== undefined && widgetNow !== room.widget) { run("layout.resize", { id: GIT_WIDGET, px: room.widget }); this.widgetSet = room.widget; }
     // Back from 0 px: room first, then each block fits what it shows. With the Git button in a block of its
     // own (D26), the Git buttons' block holds Changes only, which isn't there while Herdr's tab bar has it.
     const logBlock = findNode(tree, GIT_LOG_BUTTON);
