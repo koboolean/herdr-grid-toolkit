@@ -220,14 +220,29 @@ function gitWidget(source, top) {
   return { id: GIT_WIDGET, type: "block", size: { px: TOP_SIZES.widget }, hidden: true, ...(top && { window_drag: true }), content };
 }
 
-/** `tree` with the branch widget just before the Git buttons, or null when it has it or no Git buttons
- *  (D21: Toolkit layouts that got herdr-git's panels before the widget existed). Changes `tree`'s copy. */
-export function addGitWidget(tree, source) {
-  if (findNode(tree, GIT_WIDGET) || !findNode(tree, GIT_BUTTONS)) return null;
+/** D26: the Git button (herdr-git's Log panel) in a block of its own, right of the branch widget, so the
+ *  Git controls read Changes, branch, Git with nothing between: the Git buttons' block then draws Changes. */
+export const GIT_LOG_BUTTON = "tg-git-log-button";
+const gitLogButton = (top) => ({ id: GIT_LOG_BUTTON, type: "block", size: { px: 60 }, ...(top && { window_drag: true }),
+  content: { mod: MOD, props: { role: "git", part: "log" } } });
+
+/** `tree` with herdr-git's controls in their order, `tg-git-buttons` (Changes), the branch widget, the Git
+ *  button, or null when they are in it already or there are no Git buttons. Layouts that got herdr-git's
+ *  panels before the widget existed (D21) get it; ones with the widget before Changes (D21, D26) are put
+ *  in order, the widget's own block and state kept. Changes `tree`'s copy. */
+export function arrangeGitControls(tree, source) {
+  const hit = only(tree, (node) => node.id === GIT_BUTTONS);
+  if (!hit?.parent?.children) return null;
+  const order = hit.parent.children.map((child) => child.id);
+  const at = order.indexOf(GIT_BUTTONS);
+  if (order[at + 1] === GIT_WIDGET && order[at + 2] === GIT_LOG_BUTTON) return null;
   const next = clone(tree);
-  const row = only(next, (node) => node.id === GIT_BUTTONS)?.parent;
-  if (!row?.children) return null;
-  row.children.splice(row.children.findIndex((child) => child.id === GIT_BUTTONS), 0, gitWidget(source, row.id === TOP_ROW_ID));
+  const row = only(next, (node) => node.id === GIT_BUTTONS).parent;
+  const top = row.id === TOP_ROW_ID;
+  const widget = row.children.find((child) => child.id === GIT_WIDGET) ?? gitWidget(source, top);
+  const log = row.children.find((child) => child.id === GIT_LOG_BUTTON) ?? gitLogButton(top);
+  row.children = row.children.filter((child) => child.id !== GIT_WIDGET && child.id !== GIT_LOG_BUTTON);
+  row.children.splice(row.children.findIndex((child) => child.id === GIT_BUTTONS) + 1, 0, widget, log);
   return next;
 }
 const GIT_WRAP = "git-work";
@@ -251,9 +266,11 @@ export function addGitPanels(tree, source) {
   changes.content = clone(source.changes);
   files.content = clone(source.files);
   const at = row.children.findIndex((child) => child.id === BAR_ID);
-  row.children.splice(at < 0 ? row.children.length : at, 0, gitWidget(source, row.id === TOP_ROW_ID),
-    { id: GIT_BUTTONS, type: "block", size: { px: 150 }, ...(row.id === TOP_ROW_ID && { window_drag: true }),
-      content: { mod: MOD, props: { role: "git" } } });
+  const top = row.id === TOP_ROW_ID;
+  row.children.splice(at < 0 ? row.children.length : at, 0,
+    { id: GIT_BUTTONS, type: "block", size: { px: 150 }, ...(top && { window_drag: true }),
+      content: { mod: MOD, props: { role: "git" } } },
+    gitWidget(source, top), gitLogButton(top));
   return { tree: next, original };
 }
 
@@ -270,8 +287,9 @@ export function removeGitPanels(tree, original) {
     if (["changes", "files"].includes(child.id) && child.content?.mod === "git-tools" && original?.[child.id]) child.content = original[child.id];
   }
   const top = findNode(next, TOP_ROW_ID);
-  if (top?.children?.some((child) => child.id === GIT_BUTTONS)) top.children = top.children.filter((child) => child.id !== GIT_BUTTONS && child.id !== GIT_WIDGET);
-  else if (buttons) { removeFromStatusRow(next, GIT_WIDGET); removeFromStatusRow(next, GIT_BUTTONS); }
+  const ours = [GIT_BUTTONS, GIT_WIDGET, GIT_LOG_BUTTON];
+  if (top?.children?.some((child) => child.id === GIT_BUTTONS)) top.children = top.children.filter((child) => !ours.includes(child.id));
+  else if (buttons) for (const id of ours) removeFromStatusRow(next, id);
   return next;
 }
 

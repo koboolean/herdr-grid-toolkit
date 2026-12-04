@@ -11,7 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, addGitWidget, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -807,8 +807,9 @@ export class Toolkit {
       entry.git = added.original;
       this.log(`  ${t("installer.git.added", { layout: TOOLKIT_LAYOUT })}`);
     } else if (source && hasGitPanels(tree)) {
-      // D21: a layout that got herdr-git's panels before the branch widget existed gets the widget only.
-      const next = addGitWidget(tree, source);
+      // D21/D26: herdr-git's controls in order (Changes, branch widget, Git): the widget added to a layout
+      // that got the panels before it existed, the Git button given its own block. Nothing else moves.
+      const next = arrangeGitControls(tree, source);
       if (!next) return;
       this.backup();
       writeJson(file, next);

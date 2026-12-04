@@ -26,7 +26,7 @@ import {
   closeCell, clearCells, hasAssigned, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { GIT_BUTTONS, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
 import { createI18n, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
@@ -278,11 +278,12 @@ export default class TerminalGrid extends View {
         if ((found !== null) !== this.gitMod) {
           this.gitMod = found !== null;
           // Back from 0 px: room for the buttons first, then fitGit measures them.
-          if (this.gitMod && !findNode(layout(), GIT_BUTTONS)?.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: 150 });
+          if (this.gitMod && !findNode(layout(), this.gitBlock())?.size?.px) run("layout.resize", { id: this.gitBlock(), px: this.gitBlock() === GIT_BUTTONS ? 150 : 60 });
           cx.notify();
         }
-        // herdr-git's branch widget (D21) shows only while its Mod is there (authored hidden).
-        const widget = findNode(layout(), GIT_WIDGET);
+        // herdr-git's branch widget (D21) shows only while its Mod is there (authored hidden); the Changes
+        // block's copy sees to it.
+        const widget = this.gitBlock() === GIT_BUTTONS ? findNode(layout(), GIT_WIDGET) : null;
         if (widget && Boolean(widget.hidden) === this.gitMod) run(this.gitMod ? "layout.show" : "layout.hide", { id: GIT_WIDGET });
       });
       this.gitMod = null;   // not known yet: nothing is fitted before the first look
@@ -550,7 +551,13 @@ export default class TerminalGrid extends View {
     const bar = findNode(tree, BAR_ID);
     if (bar && (bar.size?.px ?? TOP_SIZES.bar) !== room.bar) run("layout.resize", { id: BAR_ID, px: room.bar });
     if (room.widget !== undefined && (widget.size?.px ?? TOP_SIZES.widget) !== room.widget) run("layout.resize", { id: GIT_WIDGET, px: room.widget });
-    if (gitBlock && room.git !== "hidden" && !gitBlock.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: room.gitPx });
+    // Back from 0 px: room first, then each block fits what it shows. With the Git button in a block of its
+    // own (D26), the Git buttons' block holds Changes only, which isn't there while Herdr's tab bar has it.
+    const logBlock = findNode(tree, GIT_LOG_BUTTON);
+    const one = room.git === "labels" ? TOP_SIZES.label : TOP_SIZES.icon;
+    const own = logBlock ? (git === 2 ? one + TOP_SIZES.pad : 0) : room.gitPx;
+    if (gitBlock && room.git !== "hidden" && own && !gitBlock.size?.px) run("layout.resize", { id: GIT_BUTTONS, px: own });
+    if (logBlock && room.git !== "hidden" && !logBlock.size?.px) run("layout.resize", { id: GIT_LOG_BUTTON, px: one + TOP_SIZES.pad });
     if (shared(ROOM_KEY) !== room.git) setShared(ROOM_KEY, room.git);
   }
 
@@ -728,16 +735,20 @@ export default class TerminalGrid extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(action).child(svg(icon).size(14)).when(!compact, el => el.child(label));
     const changesOn = Boolean(panel && !panel.hidden && body?.active === "changes");
+    // D26: the Git button's own block draws Git; the Git buttons' block draws Changes, and Git too in a
+    // layout that doesn't have that block yet (before its next update).
+    const drawLog = this.gitBlock() === GIT_LOG_BUTTON || !findNode(tree, GIT_LOG_BUTTON);
+    const drawChanges = this.gitBlock() === GIT_BUTTONS;
     const buttons = h_flex().id("tg-git-buttons-row").flex_none().items_center().gap(3)
       .on_size_change((size) => this.fitGit(size.width));
     return h_flex().id("tg-git-root").size_full().overflow_hidden().items_center().justify_end().px(3).bg(t.chrome)
       .border_b(1).border_color(t.border)
       .child(buttons
-      .when(shown && !herdrChanges, el => el.child(button("tg-git-changes", "mods/changes/changes.svg", tx("grid.git.changes"), tx("grid.git.changesTip"), changesOn, () => {
+      .when(shown && !herdrChanges && drawChanges, el => el.child(button("tg-git-changes", "mods/changes/changes.svg", tx("grid.git.changes"), tx("grid.git.changesTip"), changesOn, () => {
         if (changesOn) run("layout.hide", { id: "panel" });
         else { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); }
       })))
-      .when(shown, el => el.child(button("tg-git-log", "mods/workspace-chrome/git-branch.svg", tx("grid.git.log"), tx("grid.git.logTip"),
+      .when(shown && drawLog, el => el.child(button("tg-git-log", "mods/workspace-chrome/git-branch.svg", tx("grid.git.log"), tx("grid.git.logTip"),
         !log.hidden, () => run("layout.toggle", { id: "git-log" })))));
   }
 
@@ -747,10 +758,13 @@ export default class TerminalGrid extends View {
     if (checking() || this.gitMod === null) return;
     const zoom = Number(settings()?.zoom) || 1;
     const px = width > 0 ? Math.ceil(width / zoom) + 6 : 0;
-    const now = findNode(layout(), GIT_BUTTONS)?.size?.px;
+    const now = findNode(layout(), this.gitBlock())?.size?.px;
     if (now === undefined || Math.abs(now - px) <= 1) return;
-    run("layout.resize", { id: GIT_BUTTONS, px });
+    run("layout.resize", { id: this.gitBlock(), px });
   }
+
+  /** D26: which block this Git copy is: the Git button's own (`part: "log"`), else the Git buttons' block. */
+  gitBlock() { return props()?.part === "log" ? GIT_LOG_BUTTON : GIT_BUTTONS; }
 
   // ---- header ---------------------------------------------------------------------------
 

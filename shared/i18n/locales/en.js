@@ -94,7 +94,7 @@ export default {
   "installer.layout.migrated": "layout {layout}: moved to the Toolkit's new design (D18), keeping its Grid, panels and sizes. The previous file is in the backup: {backup}",
   "installer.layout.migrateKept": "layout {layout}: changed by hand, so it keeps its earlier design. To get the new one, back it up yourself if needed, switch to another layout and run: {command} install toolkit-layout --rebuild",
   "installer.error.migrateFailed": "Herdr reported errors after layout {layout} moved to the new design, so every file was put back: {errors}",
-  "installer.git.widgetAdded": "herdr-git: its branch widget is now in layouts/{layout}.json, left of the Git buttons",
+  "installer.git.widgetAdded": "herdr-git: its controls in layouts/{layout}.json are in order: Changes, the branch widget, Git",
   "installer.git.added": "herdr-git: its Git panels and the Git buttons are in layouts/{layout}.json (closed until you open them)",
   "installer.git.removed": "herdr-git is no longer usable here: its panels and the Git buttons were taken out of layouts/{layout}.json",
   "installer.status.gitIn": "panels in the {layout} layout",

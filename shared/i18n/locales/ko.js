@@ -93,7 +93,7 @@ export default {
   "installer.layout.migrated": "레이아웃 {layout}: Grid, 패널, 크기를 유지한 채 Toolkit의 새 디자인(D18)으로 옮겼습니다. 이전 파일은 백업에 있습니다: {backup}",
   "installer.layout.migrateKept": "레이아웃 {layout}: 직접 수정되어 이전 디자인을 그대로 둡니다. 새 디자인이 필요하면 필요한 경우 직접 백업하고 다른 레이아웃으로 전환한 뒤 실행하세요: {command} install toolkit-layout --rebuild",
   "installer.error.migrateFailed": "레이아웃 {layout}을 새 디자인으로 옮긴 뒤 Herdr가 오류를 보고해 모든 파일을 되돌렸습니다: {errors}",
-  "installer.git.widgetAdded": "herdr-git: 브랜치 위젯을 layouts/{layout}.json의 Git 버튼 왼쪽에 추가했습니다",
+  "installer.git.widgetAdded": "herdr-git: layouts/{layout}.json의 Git 컨트롤을 Changes, 브랜치 위젯, Git 순서로 정리했습니다",
   "installer.git.added": "herdr-git: Git 패널과 Git 버튼을 layouts/{layout}.json에 추가했습니다 (열기 전까지 닫혀 있음)",
   "installer.git.removed": "herdr-git을 더 이상 사용할 수 없어 layouts/{layout}.json에서 패널과 Git 버튼을 뺐습니다",
   "installer.status.gitIn": "{layout} 레이아웃에 패널 있음",
