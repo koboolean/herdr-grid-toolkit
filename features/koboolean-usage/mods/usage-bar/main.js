@@ -30,8 +30,9 @@ const statusText = status => tx(STATUS_KEYS[status] ?? "usage.status.loading");
 const REASONS = { claude: ["link", "waiting", "unsupported"], gemini: ["unsupported"] };
 // Failures explain themselves the same way for every service.
 const FAILED = ["error", "timeout", "runtime"];
-const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`)
-  : ["error", "runtime"].includes(status) ? tx(`usage.reason.${status}`) : null;
+// The command named in a reason is the same one `fix` offers to copy (PowerShell on Windows, sh elsewhere).
+const reason = (service, status) => REASONS[service.id]?.includes(status) ? tx(`usage.reason.${service.id}.${status}`, { command: fix(service, status) })
+  : ["error", "runtime"].includes(status) ? tx(`usage.reason.${status}`, { command: fix(service, status) }) : null;
 // What to run in a terminal to get out of a status. The popup shows it whole, with a copy button.
 const FIXES = { "claude:link": "install claude-statusline", runtime: "update usage-bar", error: "update usage-bar" };
 const fix = (service, status) => {

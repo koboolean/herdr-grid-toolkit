@@ -24,8 +24,28 @@ export function claudeWindows(payload) {
  *  first to tell "not installed" apart from "failed". `exists` is injected for tests. */
 export function onWindowsPath(command, env, exists) {
   const extensions = (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-  return (env.Path ?? env.PATH ?? "").split(";").filter(Boolean)
-    .some(dir => extensions.some(ext => exists(`${dir.replace(/^"|"$/g, "").replace(/[\\/]+$/, "")}\\${command}${ext}`)));
+  return windowsPath(env).some(dir => extensions.some(ext => exists(`${dir}\\${command}${ext}`)));
+}
+
+/** PATH's folders on Windows, unquoted and without a trailing separator. */
+const windowsPath = (env) => (env.Path ?? env.PATH ?? "").split(";").filter(Boolean)
+  .map(dir => dir.replace(/^"|"$/g, "").replace(/[\\/]+$/, ""));
+
+/** [file, args] that run a statusLine `command` on Windows the way Claude Code does: through Git Bash
+ *  when it is installed, else through PowerShell (code.claude.com/docs/en/statusline), never cmd.exe.
+ *  Git Bash is CLAUDE_CODE_GIT_BASH_PATH when that names an existing bash.exe or sh.exe, else the
+ *  bin\bash.exe of the Git for Windows whose git.exe is on PATH. A bare `bash` on PATH may be WSL's
+ *  (System32\bash.exe), so it is never used. `exists` is injected for tests. */
+export function windowsShell(command, env, exists) {
+  const given = env.CLAUDE_CODE_GIT_BASH_PATH;
+  let bash = given && /^(bash|sh)(\.exe)?$/i.test(given.split(/[\\/]/).pop()) && exists(given) ? given : null;
+  for (const dir of bash ? [] : windowsPath(env)) {
+    if (!exists(`${dir}\\git.exe`)) continue;
+    // Git\cmd\git.exe, Git\bin\git.exe and Git\mingw64\bin\git.exe all belong to Git\bin\bash.exe.
+    const candidate = `${dir.replace(/[\\/](cmd|bin|mingw64[\\/]bin)$/i, "")}\\bin\\bash.exe`;
+    if (exists(candidate)) { bash = candidate; break; }
+  }
+  return bash ? [bash, ["-c", command]] : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]];
 }
 
 // ---- Claude Code statusLine link (shared by the installer and collect.mjs) ----------------------

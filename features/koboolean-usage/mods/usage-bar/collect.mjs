@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { claudeWindows, codexWindows, onWindowsPath, quota, statusLineKind } from "./protocol.mjs";
+import { claudeWindows, codexWindows, onWindowsPath, quota, statusLineKind, windowsShell } from "./protocol.mjs";
 
 const claudeCache = join(dirname(process.argv[1]), ".claude-quota.json");
 // <HERDR_HOME>/mods/usage-bar/collect.mjs -> <HERDR_HOME>/herdr-koboolean-toolkit/claude-statusline.json:
@@ -16,12 +16,14 @@ const claudeSettings = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(
 const result = (status, extra = {}) => ({ status, ...extra });
 
 function launch(command, args) {
-  // Windows npm shims require cmd.exe. All command names and arguments here are fixed.
-  if (process.platform === "win32" && !onWindowsPath(command, process.env, existsSync)) {
+  const options = { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] };
+  if (process.platform !== "win32") return spawn(command, args, options);
+  // Windows npm shims require cmd.exe. All command names and arguments here are fixed words, so the
+  // line cmd.exe gets is them joined, as shell:true with an argument list did (without DEP0190).
+  if (!onWindowsPath(command, process.env, existsSync)) {
     throw Object.assign(new Error(`${command} not found`), { code: "ENOENT" });
   }
-  return spawn(command, args, { shell: process.platform === "win32", windowsHide: true,
-    stdio: ["pipe", "pipe", "ignore"] });
+  return spawn([command, ...args].join(" "), { ...options, shell: true });
 }
 
 function processResult(command, args, read) {
@@ -153,7 +155,10 @@ async function runWrapped(input) {
   try { original = JSON.parse(await readFile(wrapFile, "utf8"))?.original; } catch { return 0; }
   if (original?.type !== "command" || typeof original.command !== "string" || !original.command) return 0;
   return new Promise(resolve => {
-    const child = spawn(original.command, { shell: true, stdio: ["pipe", "inherit", "inherit"], windowsHide: true });
+    const options = { stdio: ["pipe", "inherit", "inherit"], windowsHide: true };
+    // On Windows Claude Code runs it through Git Bash (else PowerShell), not the cmd.exe of shell:true.
+    const child = process.platform === "win32" ? spawn(...windowsShell(original.command, process.env, existsSync), options)
+      : spawn(original.command, { ...options, shell: true });
     child.on("error", () => resolve(1));
     child.on("close", code => resolve(code ?? 1));
     child.stdin.on("error", () => {});

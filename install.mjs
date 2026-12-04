@@ -12,7 +12,7 @@ import {
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
 import { GIT_LAYOUT, compactGridBar, installGrid, isIntegrated, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
-import { STATUSLINE_MARKER, statusLineKind } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
+import { STATUSLINE_MARKER, statusLineKind, windowsShell } from "./features/koboolean-usage/mods/usage-bar/protocol.mjs";
 import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -202,9 +202,11 @@ export function claudeSettingsFile(env = process.env) {
 
 /** The statusLine command: absolute node and collect.mjs, quoted (spaces), forward slashes
  *  (Claude Code runs it through Git Bash or PowerShell on Windows, through sh elsewhere). */
-export function claudeCommand(node, collect) {
+export function claudeCommand(node, collect, powershell = false) {
   const slash = (p) => p.replace(/\\/g, "/");
-  return `"${slash(node)}" "${slash(collect)}" ${CLAUDE_LINK}`;
+  // PowerShell (Windows without Git Bash) runs a quoted path only after its call operator `&`,
+  // which Git Bash and sh reject: the form follows the shell Claude Code will use.
+  return `${powershell ? "& " : ""}"${slash(node)}" "${slash(collect)}" ${CLAUDE_LINK}`;
 }
 
 /** The installer as a command that works from any folder, for the Usage Bar's copy buttons:
@@ -300,7 +302,8 @@ export class Toolkit {
     if (state.kind === "invalid") throw fail("installer.claude.invalidJson", { path: paths.settings });
     if (state.kind === "unsupported") throw fail("installer.claude.unsupportedLine");
     if (!exists(paths.collect)) throw fail("installer.claude.needUsage");
-    const command = claudeCommand(node, paths.collect);
+    const powershell = this.platform === "win32" && windowsShell("", env, exists)[0] === "powershell.exe";
+    const command = claudeCommand(node, paths.collect, powershell);
     const next = structuredClone(state.value);
     if (state.kind === "toolkit" && next.statusLine.command === command) { this.log(`  ${t("installer.claude.upToDate")}`); return "unchanged"; }
     const backup = this.claudeBackup(paths.settings);
@@ -412,6 +415,7 @@ export class Toolkit {
   }
 
   transaction(operation, { dock, restore = false } = {}) {
+    const ownCreated = !exists(this.own);
     fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
     const lock = path.join(this.own, "install.lock");
     const fd = fs.openSync(lock, "wx", 0o600);
@@ -425,15 +429,21 @@ export class Toolkit {
       if (dock) targets.add(path.join(this.home, "layouts", `${dock}.json`));
       for (const name of dockedLayouts(manifest)) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
+      const i18n = listFiles(path.join(this.source, "shared", "i18n")).map((rel) => `i18n/${rel}`);
       for (const name of MODS) {
         const mod = FEATURES[name].mod;
         const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
-        for (const file of [...listFiles(source), ...Object.keys(manifest.features[name]?.files ?? {})]) {
+        for (const file of [...listFiles(source), ...i18n, ...Object.keys(manifest.features[name]?.files ?? {})]) {
           if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(this.home, "mods", mod, file));
         }
       }
       const before = new Map([...targets].map((file) => [file, exists(file) ? fs.readFileSync(file) : null]));
+      // Folders a failed run created for those files go too, deepest first; earlier ones stay.
+      const created = new Set();
+      for (const file of targets) {
+        for (let dir = path.dirname(file); dir.startsWith(this.home + path.sep) && !exists(dir); dir = path.dirname(dir)) created.add(dir);
+      }
       try {
         return operation();
       } catch (error) {
@@ -442,11 +452,16 @@ export class Toolkit {
           if (data === null && current !== null) fs.rmSync(file);
           if (data !== null && !current?.equals(data)) writeWhole(file, data);
         }
+        for (const dir of [...created].sort((a, b) => b.length - a.length)) {
+          if (exists(dir) && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+        }
         throw error;
       }
     } finally {
       fs.closeSync(fd);
       fs.rmSync(lock);
+      // Only the lock was in it: a run that changed nothing leaves no folder of ours behind.
+      if (ownCreated && !fs.readdirSync(this.own).length) fs.rmdirSync(this.own);
     }
   }
 
@@ -568,6 +583,10 @@ export class Toolkit {
       this.preflight();
       const manifest = this.manifest();
       const configured = new Set(names);
+      // Checked before any file is written: the integration needs the layout, other features don't.
+      if (configured.has(GIT_LAYOUT) && !exists(path.join(this.home, "layouts", `${GIT_LAYOUT}.json`))) {
+        throw fail("installer.error.noGitTools");
+      }
       if (configured.has(GIT_LAYOUT)) configured.add("terminal-grid");
       for (const name of MODS) {
         if (!configured.has(name)) continue;
@@ -744,10 +763,18 @@ export class Toolkit {
       : state.running ? t("installer.status.running", { layout: state.layout ?? "?" }) : t("installer.status.notRunning");
     this.log(t("installer.status.herdr", { version: state.version ?? t("installer.status.notFound"), connection }));
     this.log(t("installer.status.toolkit", { version: VERSION, minimum: MIN_APP }));
+    const gitFile = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
+    let integrated = null;   // null: no git-tools layout (or one that can't be read)
+    try { integrated = isIntegrated(readJson(gitFile)); } catch { /* missing or invalid */ }
     for (const [name, feature] of Object.entries(FEATURES)) {
       const entry = manifest.features[name];
-      const dir = exists(path.join(this.home, "mods", feature.mod));
-      this.log(`${name.padEnd(14)} ${entry ? t("installer.status.installed", { version: entry.version }) : dir ? t("installer.status.present") : t("installer.status.notInstalled")}`);
+      // git-tools is an integration into a layout, not a Mod folder: judge it by that layout.
+      const present = name === GIT_LAYOUT ? integrated : exists(path.join(this.home, "mods", feature.mod));
+      const state = name === GIT_LAYOUT && integrated === null ? t("installer.status.noGitLayout")
+        : name === GIT_LAYOUT && !integrated ? t("installer.status.notIntegrated")
+        : entry ? t("installer.status.installed", { version: entry.version })
+        : present ? t("installer.status.present") : t("installer.status.notInstalled");
+      this.log(`${name.padEnd(14)} ${state}`);
     }
     this.log(t("installer.status.backups", { list: (manifest.backups ?? []).length ? manifest.backups.join(", ") : t("installer.status.none") }));
     return manifest;
@@ -809,7 +836,7 @@ export function main(argv, env = process.env) {
       } else kit.install(names, { dock: options.dock ?? null });
       console.log(t("installer.install.success"));
       if (names.includes("usage-bar") && kit.claudeLink(env).kind !== "toolkit" && kit.claudeLink(env).kind !== "missing") {
-        console.log(t("installer.install.claudeHint"));
+        console.log(t("installer.install.claudeHint", { command: `${installerCommand(kit.source, kit.platform)} install ${CLAUDE_LINK}` }));
       }
       break;
     }
