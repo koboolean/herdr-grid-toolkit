@@ -245,6 +245,12 @@ function movedOriginals(manifest) {
     for (const rel of Object.keys(feature?.originals ?? {})) feature.originals[rel] = movedRel(feature.originals[rel]);
   }
 }
+/** D41: a path the manifest names, relative to a folder the installer writes in: nothing absolute and no
+ *  `..`, split on "/" and "\" alike (Windows reads both, so `..\` would leave the folder). */
+function unsafeRel(rel) {
+  return typeof rel !== "string" || !rel || rel.split(/[\\/]/).includes("..")
+    || path.isAbsolute(rel) || path.win32.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel);
+}
 /** Whether a process with this pid exists (EPERM: it does, owned by someone else). */
 function processRuns(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === "EPERM"; }
@@ -256,7 +262,13 @@ function writeWhole(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(temp, data);
-  fs.renameSync(temp, file);
+  try {
+    fs.renameSync(temp, file);
+  } catch (error) {
+    // D45: refused (on Windows a read-only file can't be replaced): the file stays, no temporary left by it.
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
 }
 const writeJson = (file, value) => writeWhole(file, JSON.stringify(value, null, 2) + "\n");
 
@@ -537,24 +549,50 @@ export class Toolkit {
    *  host and its pid no longer runs. Anything else (a live pid, another host, an older lock with no
    *  owner) stops the run and says how to clear it. */
   lock(file) {
+    const locked = () => fail("installer.error.locked", { path: file });
+    let ended = null;
     for (let attempt = 0; ; attempt++) {
       try {
         const fd = fs.openSync(file, "wx", 0o600);
         fs.writeSync(fd, JSON.stringify({ pid: process.pid, host: os.hostname() }));
+        if (ended) this.log(`  ${t("installer.lockStale", { path: file, pid: ended })}`);
         return fd;
       } catch (error) {
+        // Another run got there first (Windows may also refuse a lock being removed: EPERM, EACCES).
+        if (attempt && ["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error?.code)) throw locked();
         if (error?.code !== "EEXIST" || attempt) throw error;
       }
       let raw = "", owner = null;
       try { raw = fs.readFileSync(file, "utf8"); owner = JSON.parse(raw); } catch { /* empty or not ours: unknown */ }
       const known = Number.isInteger(owner?.pid) && owner.pid > 0 && owner.host === os.hostname();
-      if (!known || processRuns(owner.pid)) throw fail("installer.error.locked", { path: file });
-      // Only the lock that was read: another run that took it over meanwhile keeps its own.
-      let now = null;
-      try { now = fs.readFileSync(file, "utf8"); } catch { /* gone meanwhile: just try again */ }
-      if (now !== null && now !== raw) throw fail("installer.error.locked", { path: file });
-      if (now !== null) fs.rmSync(file);
-      this.log(`  ${t("installer.lockStale", { path: file, pid: owner.pid })}`);
+      if (!known || processRuns(owner.pid)) throw locked();
+      // Only the lock that was read is taken away, moved aside in one step (one run gets that file):
+      // removing by name could take a newer lock another run made meanwhile (on Windows a held lock can
+      // be removed and made again), letting two runs in. A newer one moved by mistake goes back.
+      const aside = `${file}.ended-${process.pid}`;
+      fs.rmSync(aside, { force: true });
+      try { fs.renameSync(file, aside); } catch { throw locked(); }
+      let moved = null;
+      try { moved = fs.readFileSync(aside, "utf8"); } catch { /* unreadable: not the one read */ }
+      if (moved !== raw) {
+        try { fs.linkSync(aside, file); } catch { /* a newer lock is there already: it stays */ }
+        fs.rmSync(aside, { force: true });
+        throw locked();
+      }
+      fs.rmSync(aside, { force: true });
+      ended = owner.pid;
+    }
+  }
+
+  /** D41: a recorded original is read back over a Mod's file, so it is taken only from the installer's
+   *  backups; one anywhere else stops the run before anything is written. */
+  checkOriginals(manifest) {
+    const roots = [this.own, this.earlier, this.legacy].map((root) => path.join(root, "backups") + path.sep);
+    for (const feature of Object.values(manifest.features ?? {})) {
+      for (const rel of Object.values(feature?.originals ?? {})) {
+        const file = unsafeRel(rel) ? null : path.resolve(this.home, rel);
+        if (!file || !roots.some((root) => file.startsWith(root))) throw fail("installer.error.invalidManifest");
+      }
     }
   }
 
@@ -567,6 +605,7 @@ export class Toolkit {
     this.backedUp = null;
     try {
       const manifest = this.manifest();
+      this.checkOriginals(manifest);
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
         path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)]);
@@ -577,7 +616,7 @@ export class Toolkit {
         const mod = FEATURES[name].mod;
         const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
         for (const file of [...listFiles(source), ...i18n, ...Object.keys(manifest.features[name]?.files ?? {})]) {
-          if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
+          if (unsafeRel(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(this.home, "mods", mod, file));
         }
       }
@@ -586,7 +625,7 @@ export class Toolkit {
         // Its files (and earlier ones put back over them), its caches and lock, Claude Code's settings.
         const dir = path.join(this.home, "mods", RETIRED);
         for (const file of Object.keys(retired.files ?? {})) {
-          if (file.split("/").includes("..") || path.isAbsolute(file)) throw fail("installer.error.invalidManifest");
+          if (unsafeRel(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(dir, file));
         }
         for (const name of [...USAGE_CACHES, CACHE_LOCK, ...this.cacheTemporaries()]) targets.add(path.join(dir, name));

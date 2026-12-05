@@ -8,7 +8,7 @@ import vm from "node:vm";
 import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
 import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
 import { Toolkit, installerCommand, linkedCollector, modReferences, parseArgs, undockUsage, removeUsageSlot, shapeKey } from "../install.mjs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
 import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
@@ -3517,7 +3517,42 @@ test("D41: originals recorded with backslashes (Windows) follow the folder move;
   kit2.log = (line) => lines.push(line);
   kit2.install([]);
   assert.ok(fs.existsSync(path.join(home, "mods/usage-bar/main.js")), "not removed without its original");
-  assert.match(lines.join("\n"), /recorded at .* is gone/);
+  assert.match(lines.join("\n"), /recorded at .* is gone, so the Toolkit's copy was left where it is/);
+});
+
+test("D41 (Windows): a manifest path leading out with \"\\\" or \"/\", or an original outside the backups, stops the run; nothing outside is removed or read", (t) => {
+  // Seen on Windows: a files entry `..\..\..\x` passed the "/"-only check and uninstall removed a file
+  // outside the home; an original anywhere was read back over a Mod's file.
+  const digest = (data) => crypto.createHash("sha256").update(data).digest("hex").slice(0, 16);
+  for (const sep of ["\\", "/"]) {
+    const s = standalone(t);
+    assert.equal(s.run("install", "all").status, 0);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-outside-"));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    const victim = path.join(outside, "victim.txt");
+    fs.writeFileSync(victim, "someone else's file\n");
+    const file = path.join(s.home, "herdr-grid-toolkit", "manifest.json");
+    const clean = fs.readFileSync(file, "utf8");
+    const manifest = JSON.parse(clean);
+    manifest.features["terminal-grid"].files[path.relative(path.join(s.home, "mods", "terminal-grid"), victim).split(path.sep).join(sep)] = digest(fs.readFileSync(victim));
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    let r = s.run("uninstall", "all");
+    assert.equal(r.status, 1, `${sep}: stops`);
+    assert.match(r.stderr + r.stdout, /Invalid manifest file path/);
+    assert.ok(fs.existsSync(victim), `${sep}: the file outside stays`);
+    assert.ok(s.has("mods/terminal-grid/main.js"), `${sep}: nothing uninstalled`);
+
+    const main = fs.readFileSync(path.join(s.home, "mods", "terminal-grid", "main.js"));
+    const reading = JSON.parse(clean);
+    reading.features["terminal-grid"].originals = { "main.js": path.relative(s.home, victim).split(path.sep).join(sep) };
+    fs.writeFileSync(file, JSON.stringify(reading));
+    r = s.run("uninstall", "all");
+    assert.equal(r.status, 1, `${sep}: an original outside the backups stops it too`);
+    assert.ok(fs.readFileSync(path.join(s.home, "mods", "terminal-grid", "main.js")).equals(main), `${sep}: never read back over the Mod's file`);
+    // An original in the backups written with "\" (D41) still goes through.
+    fs.writeFileSync(file, clean);
+    assert.equal(s.run("update", "all").status, 0);
+  }
 });
 
 test("D42: uninstall toolkit-layout before the rebrand move takes the layout under its earlier name; terminal-grid then goes too", (t) => {
@@ -3553,6 +3588,49 @@ test("D43: a lock left by a run that ended is taken over; a live, foreign or own
   fs.rmSync(lock);
 });
 
+test("D43: runs started together over a lock left by an ended run: one at a time, the others told it's locked", async (t) => {
+  // Seen on Windows (real processes): every run that found the ended run's lock said it took it over,
+  // then most stopped with a bare EEXIST, ENOENT or EPERM; and as a held lock there can be removed and
+  // made again, a run removing it by name could take a newer run's lock away.
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const lock = path.join(s.home, "herdr-grid-toolkit", "install.lock");
+  const out = path.join(s.home, "runs.jsonl");
+  const run = path.join(s.home, "run.mjs");
+  fs.writeFileSync(run, `
+import fs from "node:fs";
+const { Toolkit } = await import(${JSON.stringify(new URL("../install.mjs", import.meta.url).href)});
+const [home, out, start] = process.argv.slice(2);
+const said = [];
+const kit = new Toolkit({ home, app: false, log: (line) => said.push(line), env: { ...process.env, CLAUDE_CONFIG_DIR: home + "/claude" } });
+kit.appState = () => ({ version: "0.1.20", running: false, layout: null });
+while (Date.now() < Number(start)) {}
+const row = { said };
+try { kit.transaction(() => { row.a = Date.now(); while (Date.now() - row.a < 400) {} row.b = Date.now(); }); }
+catch (error) { row.error = error.message; }
+fs.appendFileSync(out, JSON.stringify(row) + String.fromCharCode(10));
+`);
+  for (let round = 0; round < 3; round++) {
+    fs.writeFileSync(lock, JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid, host: os.hostname() }));
+    fs.rmSync(out, { force: true });
+    const start = Date.now() + 800;
+    const runs = Array.from({ length: 5 }, () => spawn(process.execPath, [run, s.home, out, String(start)]));
+    await Promise.all(runs.map((child) => new Promise((done) => child.on("exit", done))));
+    const rows = fs.readFileSync(out, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(rows.length, 5);
+    const ran = rows.filter((row) => row.a).sort((x, y) => x.a - y.a);
+    assert.ok(ran.length >= 1);
+    for (let i = 1; i < ran.length; i++) assert.ok(ran[i].a >= ran[i - 1].b, "never two runs at once");
+    for (const row of rows.filter((row) => row.error)) {
+      assert.match(row.error, /may hold .*install\.lock/, "a run that didn't get in is told why");
+      assert.equal(row.said.some((line) => /taken over/.test(line)), false, "and never says it took the lock over");
+    }
+    assert.equal(rows.filter((row) => row.said.some((line) => /taken over/.test(line))).length, 1, "one run took it over");
+    assert.equal(fs.existsSync(lock), false, "no lock left");
+    assert.deepEqual(fs.readdirSync(path.dirname(lock)).filter((name) => name.startsWith("install.lock")), []);
+  }
+});
+
 test("D44: restore reads a backed-up layout saved with a BOM and writes it back as it was", (t) => {
   const s = standalone(t);
   assert.equal(s.run("install", "all").status, 0);
@@ -3579,4 +3657,19 @@ test("D45: a rolled-back file keeps its permissions", { skip: process.platform =
   kit.integrateGrid = () => { throw new Error("later step failed"); };
   assert.throws(() => kit.install(["terminal-grid", "toolkit-layout", "machine-login"]), /later step failed/);
   assert.equal(fs.statSync(keys).mode & 0o777, 0o600);
+});
+
+test("D45 (Windows): a read-only file the run must replace stops it; the file and its attribute stay, and no temporary is left", { skip: process.platform !== "win32" && "read-only files are replaced by rename on POSIX" }, (t) => {
+  // Seen on Windows: the run stopped (EPERM, rename over a read-only keys.json) and left keys.json.tmp-<pid>.
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);                                            // so the run rewrites keys.json
+  const keys = path.join(s.home, "keys.json");
+  const before = fs.readFileSync(keys);
+  fs.chmodSync(keys, 0o444);
+  assert.throws(() => toolkitOf(s, "koboolean-toolkit").install(["terminal-grid", "toolkit-layout", "machine-login"]), { code: "EPERM" });
+  assert.ok(fs.readFileSync(keys).equals(before));
+  assert.equal(fs.statSync(keys).mode & 0o200, 0, "still read-only");
+  assert.deepEqual(fs.readdirSync(s.home).filter((name) => name.includes(".tmp-")), []);
+  fs.chmodSync(keys, 0o666);
 });

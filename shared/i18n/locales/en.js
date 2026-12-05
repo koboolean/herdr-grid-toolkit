@@ -145,7 +145,7 @@ export default {
   "installer.usage.restored": "Usage Bar: the earlier Usage Mod's files the Toolkit had replaced were put back: {files}",
   "installer.usage.blockRemoved": "Usage Bar: the Toolkit's Usage Bar block was taken out of layouts/{layout}.json",
   "installer.usage.edited": "Usage Bar: {path} was changed since the Toolkit wrote it, so it was left as it is",
-  "installer.usage.originalMissing": "Usage Bar: the earlier file recorded at {path} is gone, so the Toolkit's copy was removed without putting it back",
+  "installer.usage.originalMissing": "Usage Bar: the earlier file recorded at {path} is gone, so the Toolkit's copy was left where it is",
   "installer.usage.cachesRemoved": { one: "Usage Bar: removed {count} usage cache file its collector wrote", other: "Usage Bar: removed {count} usage cache files its collector wrote" },
   "installer.usage.cacheBusy": "Usage Bar: its usage cache is being written right now, so it stays until the next update",
   "installer.usage.checkFailed": "Usage Bar: the earlier Usage Mod put back doesn't pass herdr-app check (it isn't the Toolkit's, so it was left as it is):\n{output}",

@@ -144,7 +144,7 @@ export default {
   "installer.usage.restored": "Usage Bar: Toolkit이 대체했던 이전 Usage Mod 파일을 복원했습니다: {files}",
   "installer.usage.blockRemoved": "Usage Bar: Toolkit이 추가한 Usage Bar 블록을 layouts/{layout}.json에서 제거했습니다",
   "installer.usage.edited": "Usage Bar: {path}은(는) Toolkit이 쓴 뒤 변경되었으므로 그대로 둡니다",
-  "installer.usage.originalMissing": "Usage Bar: 기록된 이전 파일 {path}이(가) 없어 복원하지 않고 Toolkit 파일만 제거했습니다",
+  "installer.usage.originalMissing": "Usage Bar: 기록된 이전 파일 {path}이(가) 없어 Toolkit 파일을 그대로 두었습니다",
   "installer.usage.cachesRemoved": "Usage Bar: 수집기가 만든 사용량 캐시 파일 {count}개를 제거했습니다",
   "installer.usage.cacheBusy": "Usage Bar: 사용량 캐시를 지금 기록하는 중이므로 다음 업데이트까지 그대로 둡니다",
   "installer.usage.checkFailed": "Usage Bar: 복원한 이전 Usage Mod가 herdr-app check를 통과하지 못했습니다(Toolkit 소유가 아니므로 그대로 둡니다):\n{output}",
