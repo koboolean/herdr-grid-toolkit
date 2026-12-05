@@ -70,6 +70,18 @@ It doesn't start agents or split one terminal into panes; it arranges the termin
 
 ## Installation
 
+### Install with AI
+
+You can install Herdr Grid Toolkit with Claude Code, Codex, or your preferred coding agent. Copy the following prompt into your agent:
+
+```text
+Read https://github.com/koboolean/herdr-grid-toolkit/blob/main/INSTALL.md and install Herdr Grid Toolkit following the instructions.
+```
+
+The agent will guide you through installation and ask whether you would like to install optional integrations, including Git Integration and Usage Bar.
+
+For manual installation, see the [Installation Guide](INSTALL.md), which installs the latest release. The commands below install the code on `main`:
+
 ```sh
 git clone https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
