@@ -141,10 +141,23 @@
   - 변경 후(`npm test` 97건 모두 통과) `update terminal-grid`(백업 1개, `herdr-app check` 통과), 실제 마우스 클릭으로: 셀 클릭 6번 모두 그 셀의 Space가 Spaces 사이드바에서 선택되고(탭도 선택) 키보드는 셀에 남았으며 Grid가 유지됐습니다. 셀이 보여 주는 Space 2개(사이드바)와 Agent 2개(Agents 목록)를 선택하면 Grid가 유지되고 그 셀로 키보드가 갔습니다. 셀이 보여 주지 않는 Space와 Agent는 Grid를 종료하고 그 대상을 표시했습니다. 상단 행의 Grid 버튼으로 나가면 선택돼 있던 셀의 Space, 탭, Pane이 표시됐습니다.
   - 같은 셀에 포커스를 둔 Grid로 되돌렸고, 셀과 Grid 상태는 그대로입니다.
   - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
+- Windows 11 (26300), Herdr 0.1.20, Windows PowerShell 5.1, `2b278c7`의 D34(Grid와 Spaces 사이드바):
+  - `npm test` 97건 중 96건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트). `update terminal-grid`(백업 1개, `herdr-app check` 통과, 설치된 Mod 파일이 저장소와 같음).
+  - 저장된 Grid 상태가 없어서 사용자 승인을 받아 2x2 Grid에 세 Space의 셀 3개를 두었습니다: PowerShell 터미널이 있는 새 로컬 Space, 연결된 Machine의 Agent(`koboolean-m1/...`), 로컬 Agent. 두 번째 새 로컬 Space는 Grid에 넣지 않았습니다.
+  - 아래는 모두 Win32 실제 마우스·키 입력으로 관찰했고, 단계마다 `herdr-app status`와 레이아웃 파일을 기록했습니다.
+  - 셀 3개를 각각 2번씩 클릭하면 셀의 Space와 탭이 선택되고(Spaces 사이드바에 표시, 원격 Space는 Machine 접두어 포함) 키보드는 셀(`tg-term-*`)에 남았으며 Grid가 유지됐습니다. 클릭 후 약 40ms부터 `herdr-app status`를 연속으로 읽어도 중간 값은 없었고, 클릭 직후 입력한 글자는 검증용 터미널의 셀에 들어갔습니다.
+  - 셀이 보여 주는 Space(원격 포함)를 사이드바에서, 셀이 보여 주는 Agent(이미 표시 중인 Agent 재선택 포함)를 Agents 목록에서 고르면 Grid가 유지되고 그 셀로 키보드가 갔습니다.
+  - 셀이 보여 주지 않는 Space와, 셀을 비운 뒤 다른 셀에서 고른 셀에 없는 Agent(2번)는 Grid를 종료하고 그 대상을 표시했습니다.
+  - 셀을 클릭한 뒤 Ctrl+Shift+G, Grid 버튼, 터미널 아이콘으로 각각 나가면 그 셀의 Space, 탭, 실제 Pane이 표시됐습니다.
+  - Alt+Left/Right와 Alt+J/K로 셀 사이를 이동했고(가장자리 너머나 빈 셀로는 이동하지 않음) 이동할 때마다 Space가 따라 바뀌고 Grid가 유지됐습니다. Windows의 Herdr는 Alt+Up/Down을 `pane.go`가 아닌 `agent.prev`/`agent.next`에 묶어 두므로 이 키는 이전·다음 Agent를 선택하며, 셀이 보여 주는 Agent를 고르면 Grid가 그 셀에서 유지됐습니다.
+  - 셀의 `×`와 Clear All 후에도 Grid와 모든 터미널이 유지됐습니다. 키보드가 있던 셀을 `×`로 비우면 Herdr가 키보드를 Grid 뒤의 그 터미널 Pane으로 옮깁니다(D24, 설계대로).
+  - Grid 툴바의 최대화/복원, 최소화 버튼이 동작했고 창은 다시 최대화했습니다. 상단 행의 herdr-git Changes 버튼은 Grid와 키보드를 유지한 채 패널을 열고 닫았습니다(Windows에서 알려진 herdr-git `env` 알림).
+  - 복원: 셀 할당 해제, 검증용 Space 2개 닫음(Herdr의 최근 목록에는 남음), 시작 때처럼 일반 모드에서 로컬 Agent의 Space, 탭, Pane 표시, 오류 없음. `terminal-grid.state`에는 빈 2x2 Grid가 남았습니다(시작 때는 없음).
+  - 여기서 확인하지 않음: 화면 캡처와 status로 보이는 것 이상의 클릭과 사이드바 표시 사이 번쩍임, Grid 툴바의 Files(사용자 `workspace.panels`가 비어 있어 두 바 모두 Files·Changes를 그리지 않음), 창 닫기 버튼(누르지 않음), 셀이 보여 주는 Space 안의 다른 Agent를 다시 고르는 D9-1(한 Space에 Agent가 둘인 환경 없음), PowerShell 7.
 - macOS 27.2, Herdr 0.1.20, M3 Max, D35(Grid 뒤에 숨은 터미널로 키보드 입력 방지), 사용 중인 환경과 검증용 Space·zsh Shell(검증 후 닫음):
   - `npm test` 98건 모두 통과, `update terminal-grid`(백업 1개, `herdr-app check` 통과).
   - 키보드가 없는 셀 제거는 포커스를 유지했고, 키보드가 있는 셀 제거는 남은 셀로 옮겼습니다. 마지막 셀 제거, Clear All, 빈 Grid 진입 모두 Grid가 유지됐습니다.
-  - 이때 Herdr `status`는 숨은 Pane을 계속 보고하므로 입력은 검증용 Shell로만 확인했습니다. 셀에서는 입력이 들어갔고, 셀을 비운 뒤(×, Clear All) 입력한 글자는 어디에도 들어가지 않았으며 Cmd+Option+G는 Herdr에 전달됐습니다. 이전 빌드(D34)로 같은 단계를 반복해도 숨은 Shell에 글자가 들어가지 않아, macOS에서는 입력 누출이 재현되지 않았습니다. D35의 효과는 Windows 보고로만 확인됩니다.
+  - 이때 Herdr `status`는 숨은 Pane을 계속 보고하므로 입력은 검증용 Shell로만 확인했습니다. 셀에서는 입력이 들어갔고, 셀을 비운 뒤(×, Clear All) 입력한 글자는 어디에도 들어가지 않았으며 Cmd+Option+G는 Herdr에 전달됐습니다. 이전 빌드(D34)로 같은 단계를 반복해도 숨은 Shell에 글자가 들어가지 않아, macOS에서는 입력 누출이 재현되지 않았습니다(Windows D34 검증은 키보드가 숨은 Pane으로 옮겨 간 것을 `status`로만 봤고 실제 입력은 시험하지 않았습니다).
   - 빈 Grid에 터미널을 추가하면 그 셀로 포커스가 갔고, 빈 Grid에서 사이드바 Agent를 선택하면 그 Agent로 Grid를 나갔으며, Grid 종료는 선택한 셀의 Pane(빈 Grid는 Herdr 기본 포커스)을 표시했습니다.
   - 셀 t1, t1c를 `terminal-grid.show-*`로 복원했고 크기, 비율, 글자 크기, 제거한 셀은 그대로입니다. 4번 슬롯의 터미널(t3b)은 검증 전에 종료돼 Grid가 해제했으므로 복원하지 않았습니다. 일반 모드, infra-worker로 되돌렸고 검증용 Shell 외의 터미널에는 아무것도 입력하지 않았습니다.
   - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
