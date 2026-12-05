@@ -699,6 +699,9 @@ export default class TerminalGrid extends View {
   followSelection(cx) {
     const now = focused();
     if (!now) return;
+    // A D9 leave is being written (the Grid still on screen): frames meanwhile (an agent's status redraws
+    // every Mod) must not read the pick as a lost keyboard and pull it back to a cell. Owned by this copy.
+    if (this.leaving > Date.now()) return;
     const selection = `${now.space}\n${now.tab}`;
     const before = this.selection, cell = this.cellFocus, seenOnGrid = this.selectionOnGrid;
     this.selection = selection;
@@ -734,7 +737,8 @@ export default class TerminalGrid extends View {
     const target = inGrid.find((item) => item.address === now.terminal)
       ?? (changed ? inGrid.find((item) => item.tab === now.tab) ?? inGrid.find((item) => item.space === now.space) : undefined);
     if (target) { this.showCell(target, now); return; }
-    cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
+    this.leaving = Date.now() + WRITE_STALE;
+    cx.timer.after(1, cx => cx.spawn(async cx => { try { await toggleMode(cx, this, false); } finally { this.leaving = 0; } }));
   }
 
   /** D35: in Grid mode a tab's pane is behind the Grid, so a keyboard left on one (a cell the Grid

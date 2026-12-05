@@ -2090,6 +2090,25 @@ test("Grid: a space, tab or agent picked elsewhere leaves the Grid; cells, re-pi
   assert.equal(grid.active(), false);
 });
 
+test("Grid (D9): a frame while the leave is still being written doesn't pull the selection back to a cell", async () => {
+  // Seen on macOS: picking a space whose agent was working (Mods redraw on its status) left the Grid on the
+  // cell's space, because a frame between the leave and its layout write read the pick as a lost keyboard.
+  const grid = gridHarness();
+  grid.tree = setIntegratedMode(installGrid(original), normalize(), true, 13);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  grid.runs.length = 0;
+  grid.plan.push("hang");                                                         // the leave's layout.set still running
+  const pick = { space: "s9", tab: "tab9", pane: "p9", terminal: "a9" };
+  await show(pick);
+  await show(pick);                                                               // an agent's status redraws every Mod
+  assert.deepEqual(grid.runs, [], "the pick stays shown");
+  assert.equal(grid.shares.filter((key) => key === "terminal-grid.focus-empty").length, 0, "no empty cell is asked for the keyboard");
+});
+
 test("Grid (D9-1): re-picking the agent already shown leaves the Grid; a closed cell or a moment without focus doesn't", async () => {
   // As Herdr 0.1.20 reports it (seen on Windows): picking the shown agent again keeps the space and tab
   // and moves the keyboard from a Grid cell (no pane) to that agent's pane. Re-picking the shown space
