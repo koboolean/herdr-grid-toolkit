@@ -129,6 +129,8 @@ export default {
   "installer.error.dataDirInUse": "{path}의 Toolkit 데이터 파일을 다른 프로그램이 사용 중이어서 아무것도 옮기지 않았습니다. 그 파일을 사용 중인 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)을 종료한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
   "installer.error.dataDirMoveDenied": "{path}의 Toolkit 데이터 디렉터리를 이전할 수 없어 아무것도 옮기지 않았습니다. 파일이 사용 중이거나 접근 권한이 부족할 수 있습니다. 열린 파일과 디렉터리 접근 권한을 확인한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
   "installer.error.manifestInUse": "{path}의 Toolkit 매니페스트를 읽을 수 없습니다. 다른 프로그램에서 파일을 사용 중일 수 있습니다. 해당 프로그램을 종료한 뒤 업데이트를 다시 실행하세요. ({code}: {detail})",
+  "installer.error.locked": "다른 설치기 실행이 {path}을(를) 사용 중일 수 있습니다. 실행 중인 설치기가 없다면(중단되었거나 비정상 종료된 경우) 그 파일을 지운 뒤 다시 실행하세요.",
+  "installer.lockStale": "잠금: 종료된 실행(프로세스 {pid})이 남긴 {path}을(를) 이어받았습니다",
   "installer.error.dataDirBusy": "다른 설치기 실행이 {path}을(를) 사용 중입니다(install.lock). 끝난 뒤 다시 실행하세요.",
   "installer.layout.renamed": "레이아웃: {from}을(를) {layout}(Grid Toolkit)으로 복사했습니다. Grid, 크기, 블록, 단축키가 그대로입니다. Grid Toolkit으로 전환하세요(macOS Cmd+Shift+L, Windows Ctrl+Shift+L은 다음 레이아웃으로 넘어가며, {switch}로 바로 전환). 이후 업데이트에서 {from}이(가) 정리됩니다",
   "installer.layout.switchWindows": "Windows PowerShell 5.1에서는 {powershell}, Git Bash에서는 {bash}",

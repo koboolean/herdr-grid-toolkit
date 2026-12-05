@@ -233,6 +233,22 @@ export function migrateToolkit(old, built) {
 // ---- files -------------------------------------------------------------------------------------
 
 const hash = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 16);
+/** A path the manifest records in the installer's folder, after the rebrand move. Windows recorded
+ *  originals with "\\" before D41: compared and rewritten with "/" (path.join takes both). */
+function movedRel(rel) {
+  if (typeof rel !== "string") return rel;
+  const plain = rel.replaceAll("\\", "/"), from = `${EARLIER_DATA_DIR}/`;
+  return plain.startsWith(from) ? `${DATA_DIR}/${plain.slice(from.length)}` : rel;
+}
+function movedOriginals(manifest) {
+  for (const feature of Object.values(manifest.features ?? {})) {
+    for (const rel of Object.keys(feature?.originals ?? {})) feature.originals[rel] = movedRel(feature.originals[rel]);
+  }
+}
+/** Whether a process with this pid exists (EPERM: it does, owned by someone else). */
+function processRuns(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error?.code === "EPERM"; }
+}
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
 const exists = (file) => fs.existsSync(file);
 
@@ -343,6 +359,8 @@ export class Toolkit {
       if (error?.code !== "EBUSY") throw error;
       throw Object.assign(fail("installer.error.manifestInUse", { path: file, code: error.code, detail: error.message }), { code: error.code, cause: error });
     }
+    // D41: a move run before D41 on Windows left "\\" originals pointing into the earlier folder.
+    if (file === this.manifestFile && !exists(this.earlier)) movedOriginals(manifest);
     for (const root of [this.legacy, this.earlier, this.own]) {
       const backupsDir = path.join(root, "backups");
       if (!exists(backupsDir)) continue;
@@ -503,12 +521,8 @@ export class Toolkit {
     try {
       if (exists(this.manifestFile)) {
         const manifest = readJson(this.manifestFile);
-        const from = `${EARLIER_DATA_DIR}/`, to = `${DATA_DIR}/`;
-        const moved = (rel) => typeof rel === "string" && rel.startsWith(from) ? to + rel.slice(from.length) : rel;
-        manifest.backups = (manifest.backups ?? []).map(moved);
-        for (const feature of Object.values(manifest.features ?? {})) {
-          for (const rel of Object.keys(feature?.originals ?? {})) feature.originals[rel] = moved(feature.originals[rel]);
-        }
+        manifest.backups = (manifest.backups ?? []).map(movedRel);
+        movedOriginals(manifest);
         writeJson(this.manifestFile, manifest);
       }
     } catch (error) {
@@ -518,19 +532,45 @@ export class Toolkit {
     this.log(`  ${t("installer.data.moved", { from: this.earlier, to: this.own })}`);
   }
 
+  /** D43: takes install.lock, holding who has it (pid, host). A lock left by a run that ended without
+   *  removing it (killed, crashed) is taken over only when its process is known gone: written by this
+   *  host and its pid no longer runs. Anything else (a live pid, another host, an older lock with no
+   *  owner) stops the run and says how to clear it. */
+  lock(file) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const fd = fs.openSync(file, "wx", 0o600);
+        fs.writeSync(fd, JSON.stringify({ pid: process.pid, host: os.hostname() }));
+        return fd;
+      } catch (error) {
+        if (error?.code !== "EEXIST" || attempt) throw error;
+      }
+      let raw = "", owner = null;
+      try { raw = fs.readFileSync(file, "utf8"); owner = JSON.parse(raw); } catch { /* empty or not ours: unknown */ }
+      const known = Number.isInteger(owner?.pid) && owner.pid > 0 && owner.host === os.hostname();
+      if (!known || processRuns(owner.pid)) throw fail("installer.error.locked", { path: file });
+      // Only the lock that was read: another run that took it over meanwhile keeps its own.
+      let now = null;
+      try { now = fs.readFileSync(file, "utf8"); } catch { /* gone meanwhile: just try again */ }
+      if (now !== null && now !== raw) throw fail("installer.error.locked", { path: file });
+      if (now !== null) fs.rmSync(file);
+      this.log(`  ${t("installer.lockStale", { path: file, pid: owner.pid })}`);
+    }
+  }
+
   transaction(operation, { restore = false } = {}) {
     this.moveDataDir();
     const ownCreated = !exists(this.own);
     fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
     const lock = path.join(this.own, "install.lock");
-    const fd = fs.openSync(lock, "wx", 0o600);
+    const fd = this.lock(lock);
     this.backedUp = null;
     try {
       const manifest = this.manifest();
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
         path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)]);
-      for (const name of [...dockedLayouts(manifest), ...slotsOf(manifest.features[RETIRED])]) targets.add(path.join(this.home, "layouts", `${name}.json`));
+      for (const name of [EARLIER_TOOLKIT_LAYOUT, ...dockedLayouts(manifest), ...slotsOf(manifest.features[RETIRED]), ...slotsOf(manifest.features["machine-login"])]) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       const i18n = listFiles(path.join(this.source, "shared", "i18n")).map((rel) => `i18n/${rel}`);
       for (const name of MODS) {
@@ -555,6 +595,7 @@ export class Toolkit {
         targets.add(claude.wrap);
       }
       const before = new Map([...targets].map((file) => [file, exists(file) ? fs.readFileSync(file) : null]));
+      const modes = new Map([...before.keys()].filter((file) => before.get(file)).map((file) => [file, fs.statSync(file).mode & 0o777]));
       // Folders a failed run created for those files go too, deepest first; earlier ones stay.
       const created = new Set();
       for (const file of targets) {
@@ -566,7 +607,7 @@ export class Toolkit {
         for (const [file, data] of before) {
           const current = exists(file) ? fs.readFileSync(file) : null;
           if (data === null && current !== null) fs.rmSync(file);
-          if (data !== null && !current?.equals(data)) writeWhole(file, data);
+          if (data !== null && !current?.equals(data)) { writeWhole(file, data); fs.chmodSync(file, modes.get(file)); }
         }
         for (const dir of [...created].sort((a, b) => b.length - a.length)) {
           if (exists(dir) && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
@@ -819,7 +860,7 @@ export class Toolkit {
           const backup = this.backup();
           const original = path.join(backup, "mods", FEATURES[feature].mod, rel);
           writeWhole(original, current);
-          originals[rel] = path.relative(this.home, original);
+          originals[rel] = path.relative(this.home, original).split(path.sep).join("/");
         }
         if (hash(current) === files[rel]) continue;
       }
@@ -1024,7 +1065,11 @@ export class Toolkit {
       this.backup();
       const original = entry.originals?.[rel] ? path.join(this.home, entry.originals[rel]) : null;
       if (original && exists(original)) { writeWhole(file, fs.readFileSync(original)); restored.push(rel); continue; }
-      if (original) this.log(`  ${t("installer.usage.originalMissing", { path: original })}`);
+      if (original) {
+        // Never removed without its original back (D41): it stays, the person's now.
+        this.log(`  ${t("installer.usage.originalMissing", { path: original })}`);
+        continue;
+      }
       fs.rmSync(file);
       removed++;
     }
@@ -1139,18 +1184,21 @@ export class Toolkit {
         throw fail("installer.error.removeLayoutFirst");
       }
       const own = manifest.features["toolkit-layout"];
-      const ownFile = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
+      const earlierFile = path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`);
+      // D42: no run since the rebrand moved it: the Toolkit's layout is still the one under its earlier name.
+      const unmoved = Boolean(own && !own.earlier && !exists(path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)) && exists(earlierFile));
+      const ownName = unmoved ? EARLIER_TOOLKIT_LAYOUT : TOOLKIT_LAYOUT;
+      const ownFile = path.join(this.home, "layouts", `${ownName}.json`);
       if (own && selected.has("toolkit-layout") && exists(ownFile)) {
         // Checked before anything changes: the shown layout can't be taken away, and hand edits stay.
         const state = this.appState();
-        if (state.running && state.layout === TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: TOOLKIT_LAYOUT });
+        if (state.running && state.layout === ownName) throw fail("installer.error.layoutActive", { layout: ownName });
         const main = path.join(this.home, "layouts", "main.json");
         let same = false;
         try { same = ownToolkit(readJson(ownFile), own, exists(main) ? readJson(main) : null); } catch { /* unreadable */ }
         if (!same && !this.force) throw fail("installer.error.layoutChanged", { path: ownFile });
       }
       // The layout under the product's earlier name, still there after the move: not while it is shown.
-      const earlierFile = path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`);
       if (own?.earlier && selected.has("toolkit-layout") && exists(earlierFile)) {
         const state = this.appState();
         if (state.running && state.layout === EARLIER_TOOLKIT_LAYOUT) throw fail("installer.error.layoutActive", { layout: EARLIER_TOOLKIT_LAYOUT });
@@ -1181,7 +1229,7 @@ export class Toolkit {
         }
         if (keys) keys = removeKeys(keys, own.keys).keys;
         delete manifest.features["toolkit-layout"];
-        if (manifest.features["machine-login"]) manifest.features["machine-login"].slots = slotsOf(manifest.features["machine-login"]).filter((layout) => layout !== TOOLKIT_LAYOUT);
+        if (manifest.features["machine-login"]) manifest.features["machine-login"].slots = slotsOf(manifest.features["machine-login"]).filter((layout) => layout !== ownName);
       }
       for (const name of ["terminal-grid", "machine-login"]) {
         const feature = manifest.features[name];
@@ -1205,7 +1253,7 @@ export class Toolkit {
         }
         const references = modReferences(this.layouts(), FEATURES[name].mod);
         if (references.length) {
-          throw fail("installer.error.modLinked", { layouts: references.map((ref) => ref.layout).join(", ") });
+          throw fail("installer.error.modLinked", { layouts: [...new Set(references.map((ref) => ref.layout))].join(", ") });
         }
         for (const [rel, ownedHash] of Object.entries(feature.files ?? {})) {
           const file = path.join(this.home, "mods", FEATURES[name].mod, rel);
@@ -1245,7 +1293,7 @@ export class Toolkit {
       const target = path.join(this.home, "layouts", name);
       if (!exists(target) || SHIPPED_LAYOUTS.includes(name.slice(0, -5))) continue;
       const raw = fs.readFileSync(path.join(from, "layouts", name));
-      const tree = JSON.parse(raw);
+      const tree = JSON.parse(raw.toString("utf8").replace(/^\uFEFF/, ""));
       if (isIntegrated(tree) && !exists(path.join(this.home, "mods", "terminal-grid", "integration.js"))) continue;
       if (modReferences({ restored: tree }, "usage-bar").length && !this.hasUsageBar()) continue;
       if (modReferences({ restored: tree }, "machine-login").length && !exists(path.join(this.home, "mods", "machine-login", "main.js"))) continue;

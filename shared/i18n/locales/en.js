@@ -130,6 +130,8 @@ export default {
   "installer.error.dataDirInUse": "Toolkit data files in {path} are in use by another program, so nothing was moved. Close the program using them (an editor, a terminal or a file window open in that folder), then run the update again. ({code}: {detail})",
   "installer.error.dataDirMoveDenied": "Unable to move the Toolkit data directory at {path}, so nothing was moved. Files in it may be in use, or you may not have sufficient permissions. Check for open files and the directory's permissions, then run the update again. ({code}: {detail})",
   "installer.error.manifestInUse": "Unable to read the Toolkit manifest at {path}. The file may be in use by another program. Close the program using it, then run the update again. ({code}: {detail})",
+  "installer.error.locked": "Another installer run may hold {path}. If none is running (a run was stopped or crashed), delete that file, then run this again.",
+  "installer.lockStale": "lock: {path} was left by a run that ended (process {pid}); taken over",
   "installer.error.dataDirBusy": "An installer run holds {path} (install.lock). Wait for it to finish, then run this again.",
   "installer.layout.renamed": "layout: copied {from} as {layout} (Grid Toolkit), with its Grid, sizes, blocks and keys. Switch to Grid Toolkit (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows goes to the next layout, or run {switch}); a later update then removes {from}",
   "installer.layout.switchWindows": "{powershell} in Windows PowerShell 5.1, {bash} in Git Bash",

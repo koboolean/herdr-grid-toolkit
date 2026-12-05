@@ -3428,3 +3428,111 @@ test("Machine Login (D33): update moves a block an earlier version put straight 
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(s.has("layouts/grid-toolkit.json"), false);
 });
+
+test("D40: a failed run puts back the Toolkit layout under its earlier name and Machine Login's layouts", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);
+  toolkitOf(s, "koboolean-toolkit").install(["terminal-grid", "toolkit-layout", "machine-login"]);   // copied, kept while shown
+  const earlier = fs.readFileSync(path.join(s.home, "layouts", "koboolean-toolkit.json"));
+  const kit = toolkitOf(s, "grid-toolkit");                                                          // shown elsewhere: it would go
+  kit.integrateGrid = () => { throw new Error("later step failed"); };
+  assert.throws(() => kit.install(["terminal-grid", "toolkit-layout", "machine-login"]), /later step failed/);
+  assert.ok(fs.readFileSync(path.join(s.home, "layouts", "koboolean-toolkit.json")).equals(earlier), "back as it was");
+  assert.ok(s.manifest().features["toolkit-layout"].earlier, "and the manifest that still names it");
+});
+
+test("D41: originals recorded with backslashes (Windows) follow the folder move; a missing original never costs the file", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);
+  const at = "herdr-koboolean-toolkit/backups/20261203-172525/mods/terminal-grid/extra.txt";
+  fs.mkdirSync(path.dirname(path.join(s.home, at)), { recursive: true });
+  fs.writeFileSync(path.join(s.home, at), "earlier\n");
+  const file = path.join(s.home, "herdr-koboolean-toolkit", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+  manifest.features["terminal-grid"].originals = { "extra.txt": at.replaceAll("/", "\\") };
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  const kit = toolkitOf(s, "grid-toolkit");
+  kit.transaction(() => {});
+  const moved = s.manifest().features["terminal-grid"].originals["extra.txt"];
+  assert.equal(moved, at.replace("herdr-koboolean-toolkit/", "herdr-grid-toolkit/"));
+  assert.ok(fs.existsSync(path.join(s.home, moved)));
+  // A manifest an earlier version already moved (the "\" entry left pointing into the earlier folder).
+  const later = s.manifest();
+  later.features["terminal-grid"].originals["extra.txt"] = at.replaceAll("/", "\\");
+  fs.writeFileSync(path.join(s.home, "herdr-grid-toolkit", "manifest.json"), JSON.stringify(later));
+  assert.equal(kit.manifest().features["terminal-grid"].originals["extra.txt"], moved);
+
+  // Retiring the Usage Bar: an original recorded but gone leaves the Toolkit's copy where it is.
+  const { kit: kit2, home } = fixture(t);
+  kit2.install(["git-tools"]);
+  preD22Usage(home, { originals: { "main.js": "// earlier\n" }, line: "none" });
+  fs.rmSync(path.join(home, "herdr-grid-toolkit/backups/20261203-172525/mods/usage-bar/main.js"));
+  const lines = [];
+  kit2.log = (line) => lines.push(line);
+  kit2.install([]);
+  assert.ok(fs.existsSync(path.join(home, "mods/usage-bar/main.js")), "not removed without its original");
+  assert.match(lines.join("\n"), /recorded at .* is gone/);
+});
+
+test("D42: uninstall toolkit-layout before the rebrand move takes the layout under its earlier name; terminal-grid then goes too", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);
+  assert.throws(() => toolkitOf(s, "koboolean-toolkit").uninstall(["toolkit-layout"]), /koboolean-toolkit/, "never the shown one");
+  assert.ok(s.has("layouts/koboolean-toolkit.json"));
+  const kit = toolkitOf(s, "main");
+  kit.uninstall(["toolkit-layout"]);
+  assert.equal(s.has("layouts/koboolean-toolkit.json"), false);
+  assert.equal(s.has("layouts/grid-toolkit.json"), false, "nothing made for it");
+  assert.equal(s.manifest().features["toolkit-layout"], undefined);
+  assert.equal(s.read("keys.json")["layout:koboolean-toolkit"], undefined);
+  kit.uninstall(["terminal-grid", "machine-login"]);
+  assert.equal(s.has("mods/terminal-grid/main.js"), false);
+});
+
+test("D43: a lock left by a run that ended is taken over; a live, foreign or ownerless one stops the run with a hint", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const lock = path.join(s.home, "herdr-grid-toolkit", "install.lock");
+  const kit = toolkitOf(s, "grid-toolkit");
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  fs.writeFileSync(lock, JSON.stringify({ pid: gone, host: os.hostname() }));
+  assert.equal(kit.transaction(() => "ran"), "ran");
+  assert.equal(fs.existsSync(lock), false, "released after the run");
+  for (const owner of [{ pid: process.pid, host: os.hostname() }, { pid: gone, host: "another-host" }, ""]) {
+    fs.writeFileSync(lock, typeof owner === "string" ? owner : JSON.stringify(owner));
+    assert.throws(() => kit.transaction(() => "ran"), /may hold .*install\.lock.*delete that file/);
+    assert.ok(fs.existsSync(lock), "never removed when its owner can't be known gone");
+  }
+  fs.rmSync(lock);
+});
+
+test("D44: restore reads a backed-up layout saved with a BOM and writes it back as it was", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  assert.equal(s.run("update", "all").status, 0);
+  const kit = toolkitOf(s, "main");
+  const rel = kit.manifest().backups[0];
+  const file = path.join(s.home, rel, "layouts", "grid-toolkit.json");    // as saved on Windows, with a BOM
+  const raw = Buffer.concat([Buffer.from("\uFEFF"), fs.readFileSync(path.join(s.home, "layouts", "grid-toolkit.json"))]);
+  fs.writeFileSync(file, raw);
+  kit.restore(path.basename(rel));
+  assert.ok(fs.readFileSync(path.join(s.home, "layouts", "grid-toolkit.json")).equals(raw));
+  assert.ok(fs.readFileSync(file).equals(raw), "the backup itself unchanged");
+  fs.writeFileSync(file, "﻿{ not json");
+  assert.throws(() => kit.restore(path.basename(rel)), SyntaxError, "bad JSON is never taken as a layout");
+});
+
+test("D45: a rolled-back file keeps its permissions", { skip: process.platform === "win32" && "no POSIX modes on Windows" }, (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  preRebrand(s);                                            // so the run rewrites keys.json before it fails
+  const keys = path.join(s.home, "keys.json");
+  fs.chmodSync(keys, 0o600);
+  const kit = toolkitOf(s, "koboolean-toolkit");
+  kit.integrateGrid = () => { throw new Error("later step failed"); };
+  assert.throws(() => kit.install(["terminal-grid", "toolkit-layout", "machine-login"]), /later step failed/);
+  assert.equal(fs.statSync(keys).mode & 0o777, 0o600);
+});
