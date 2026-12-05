@@ -549,39 +549,63 @@ export class Toolkit {
    *  host and its pid no longer runs. Anything else (a live pid, another host, an older lock with no
    *  owner) stops the run and says how to clear it. */
   lock(file) {
-    const locked = () => fail("installer.error.locked", { path: file });
-    let ended = null;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const fd = fs.openSync(file, "wx", 0o600);
-        fs.writeSync(fd, JSON.stringify({ pid: process.pid, host: os.hostname() }));
-        if (ended) this.log(`  ${t("installer.lockStale", { path: file, pid: ended })}`);
-        return fd;
-      } catch (error) {
-        // Another run got there first (Windows may also refuse a lock being removed: EPERM, EACCES).
-        if (attempt && ["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error?.code)) throw locked();
-        if (error?.code !== "EEXIST" || attempt) throw error;
-      }
-      let raw = "", owner = null;
-      try { raw = fs.readFileSync(file, "utf8"); owner = JSON.parse(raw); } catch { /* empty or not ours: unknown */ }
-      const known = Number.isInteger(owner?.pid) && owner.pid > 0 && owner.host === os.hostname();
-      if (!known || processRuns(owner.pid)) throw locked();
-      // Only the lock that was read is taken away, moved aside in one step (one run gets that file):
-      // removing by name could take a newer lock another run made meanwhile (on Windows a held lock can
-      // be removed and made again), letting two runs in. A newer one moved by mistake goes back.
-      const aside = `${file}.ended-${process.pid}`;
-      fs.rmSync(aside, { force: true });
-      try { fs.renameSync(file, aside); } catch { throw locked(); }
-      let moved = null;
-      try { moved = fs.readFileSync(aside, "utf8"); } catch { /* unreadable: not the one read */ }
-      if (moved !== raw) {
-        try { fs.linkSync(aside, file); } catch { /* a newer lock is there already: it stays */ }
-        fs.rmSync(aside, { force: true });
-        throw locked();
-      }
-      fs.rmSync(aside, { force: true });
-      ended = owner.pid;
+    const locked = (at = file) => fail("installer.error.locked", { path: at });
+    const mine = this.lockOwner();
+    const take = () => {
+      const fd = fs.openSync(file, "wx", 0o600);
+      fs.writeSync(fd, mine);
+      return fd;
+    };
+    try {
+      return take();
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
     }
+    let raw = "", owner = null;
+    try { raw = fs.readFileSync(file, "utf8"); owner = JSON.parse(raw); } catch { /* empty or not ours: unknown */ }
+    const known = Number.isInteger(owner?.pid) && owner.pid > 0 && owner.host === os.hostname();
+    if (!known || processRuns(owner.pid)) throw locked();
+    // D48: a lock is removed only by the run that made it, or by the one run holding the takeover
+    // (`install.lock.takeover`, made with "wx"), and that run removes only the ended lock it read, still
+    // there unchanged: its owner is gone and nobody else removes it, so no lock another run made is ever
+    // moved or removed. A takeover left by a run that stopped there is never cleared automatically.
+    const guard = `${file}.takeover`;
+    let held;
+    try {
+      held = fs.openSync(guard, "wx", 0o600);
+    } catch (error) {
+      if (["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error?.code)) throw locked(guard);
+      throw error;
+    }
+    try {
+      fs.writeSync(held, mine);
+      let now = null;
+      try { now = fs.readFileSync(file, "utf8"); } catch (error) { if (error?.code !== "ENOENT") throw locked(); }
+      if (now !== null) {
+        if (now !== raw) throw locked();         // another run took it over first
+        fs.rmSync(file);
+      }
+      let fd;
+      try { fd = take(); } catch (error) {
+        if (["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error?.code)) throw locked();   // another run got in first
+        throw error;
+      }
+      this.log(`  ${t("installer.lockStale", { path: file, pid: owner.pid })}`);
+      return fd;
+    } finally {
+      fs.closeSync(held);
+      fs.rmSync(guard, { force: true });
+    }
+  }
+
+  lockOwner() { return JSON.stringify({ pid: process.pid, host: os.hostname() }); }
+
+  /** D48: a run lets go of its own lock only; one that isn't its own (never expected) stays. */
+  unlock(fd, file) {
+    fs.closeSync(fd);
+    let now = null;
+    try { now = fs.readFileSync(file, "utf8"); } catch { /* gone */ }
+    if (now === this.lockOwner()) fs.rmSync(file);
   }
 
   /** D41: a recorded original is read back over a Mod's file, so it is taken only from the installer's
@@ -654,8 +678,7 @@ export class Toolkit {
         throw error;
       }
     } finally {
-      fs.closeSync(fd);
-      fs.rmSync(lock);
+      this.unlock(fd, lock);
       // Only the lock was in it: a run that changed nothing leaves no folder of ours behind.
       if (ownCreated && !fs.readdirSync(this.own).length) fs.rmdirSync(this.own);
     }

@@ -3588,6 +3588,48 @@ test("D43: a lock left by a run that ended is taken over; a live, foreign or own
   fs.rmSync(lock);
 });
 
+test("D48: taking over an ended run's lock never moves or removes a lock another run has made, and a run removes only its own", (t) => {
+  // The order that let two runs in (three runs): B reads the ended lock S; A takes S over and makes its
+  // own lock L_A; B moves L_A aside (it was removing "the lock it read" by name), sees it isn't S and
+  // puts it back, but C made a lock in that gap: L_A is gone from its name, A and C both run, and A's
+  // release then removes C's lock. Here the other runs act at exactly those moments.
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const lock = path.join(s.home, "herdr-grid-toolkit", "install.lock");
+  const kit = toolkitOf(s, "grid-toolkit");
+  const ended = JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid, host: os.hostname() });
+  const runA = JSON.stringify({ pid: process.pid, host: os.hostname(), run: "A" });
+  const runC = JSON.stringify({ pid: process.pid, host: os.hostname(), run: "C" });
+  fs.writeFileSync(lock, ended);
+  let aTookOver = false;
+  const aTakesOver = () => { if (!aTookOver && fs.readFileSync(lock, "utf8") === ended) { aTookOver = true; fs.writeFileSync(lock, runA); } };
+  const { openSync, renameSync, rmSync, linkSync } = fs;
+  t.mock.method(fs, "openSync", (file, ...rest) => { if (String(file) !== lock) aTakesOver(); return openSync(file, ...rest); });
+  t.mock.method(fs, "renameSync", (from, ...rest) => { if (String(from) === lock) aTakesOver(); return renameSync(from, ...rest); });
+  t.mock.method(fs, "rmSync", (file, ...rest) => { if (String(file) === lock) aTakesOver(); return rmSync(file, ...rest); });
+  t.mock.method(fs, "linkSync", (from, to, ...rest) => { if (String(to) === lock && !fs.existsSync(lock)) fs.writeFileSync(lock, runC); return linkSync(from, to, ...rest); });
+  assert.throws(() => kit.transaction(() => assert.fail("must not run")), /may hold .*install\.lock/);
+  assert.equal(fs.readFileSync(lock, "utf8"), runA, "A's lock stays where it is, untouched");
+  t.mock.restoreAll();
+
+  // A run's release removes its own lock only: one that isn't its own any more stays.
+  fs.rmSync(lock);
+  assert.throws(() => kit.transaction(() => { fs.writeFileSync(lock, runC); throw new Error("stop"); }), /stop/);
+  assert.equal(fs.readFileSync(lock, "utf8"), runC, "never removed by a run that doesn't own it");
+  fs.rmSync(lock);
+  assert.equal(kit.transaction(() => "ran"), "ran");
+  assert.equal(fs.existsSync(lock), false, "its own lock goes");
+
+  // A takeover left by a run that stopped in it is never cleared on its own: the run names that file.
+  fs.writeFileSync(lock, ended);
+  fs.writeFileSync(`${lock}.takeover`, "");
+  assert.throws(() => kit.transaction(() => "ran"), /may hold .*install\.lock\.takeover.*delete that file/);
+  assert.equal(fs.readFileSync(lock, "utf8"), ended, "the ended lock isn't touched either");
+  fs.rmSync(`${lock}.takeover`);
+  assert.equal(kit.transaction(() => "ran"), "ran", "once it is deleted, the ended lock is taken over");
+  assert.deepEqual(fs.readdirSync(path.dirname(lock)).filter((name) => name.startsWith("install.lock")), []);
+});
+
 test("D43: runs started together over a lock left by an ended run: one at a time, the others told it's locked", async (t) => {
   // Seen on Windows (real processes): every run that found the ended run's lock said it took it over,
   // then most stopped with a bare EEXIST, ENOENT or EPERM; and as a held lock there can be removed and
