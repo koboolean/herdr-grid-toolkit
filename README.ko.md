@@ -70,15 +70,29 @@ Agent를 실행하거나 터미널 하나를 분할하는 도구가 아니라, �
 
 ## 설치
 
-### AI Agent로 설치하기
+### AI Agent로 설치하기 (권장)
 
-Claude Code, Codex 또는 선호하는 AI Coding Agent를 이용하여 Herdr Grid Toolkit을 설치할 수 있습니다. 다음 프롬프트를 Agent에게 전달하세요.
+Claude Code 또는 Codex를 사용하고 계신가요? AI Agent에게 설치를 요청하는 것만으로 Herdr Grid Toolkit을 설치할 수 있습니다.
+
+Claude Code, Codex 또는 선호하는 AI Coding Agent를 실행한 후 아래 프롬프트를 복사하여 전달하세요.
 
 ```text
 https://github.com/koboolean/herdr-grid-toolkit/blob/main/INSTALL.ko.md 문서를 읽고 안내에 따라 Herdr Grid Toolkit을 설치해 줘.
 ```
 
-Agent는 설치를 진행하면서 Git Integration 및 Usage Bar 등 선택적 연동 기능을 함께 설치할지 사용자에게 질문합니다.
+AI Agent가 다음 순서로 설치를 진행합니다.
+
+1. 현재 환경 및 설치 요구사항 확인
+2. Herdr Grid Toolkit 최신 안정 버전 설치
+3. 지원 플랫폼에 따른 Git Integration 및 Usage Bar 설치 여부 질문
+4. 사용자가 선택한 외부 Mod 설치 및 연동
+5. 설치 결과 및 Grid Toolkit Layout 사용 방법 안내
+
+AI Agent가 문서에 명시된 설치 절차를 수행할 수 있다면 직접 설정할 필요가 없습니다. 일부 과정에서는 사용자 승인이나 직접 조작이 필요할 수 있습니다.
+
+Git Integration 및 Usage Bar는 선택적 기능이며, 설치하지 않아도 Herdr Grid Toolkit을 사용할 수 있습니다.
+
+### 직접 설치하기
 
 직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.1.1`을 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 

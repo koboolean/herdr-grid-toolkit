@@ -91,16 +91,32 @@ Or press Cmd+Shift+L (macOS) / Ctrl+Shift+L (Windows), which goes to the next la
 
 and they follow the space or Grid cell shown. Git itself is herdr-git's.
 
+**Versions.** Herdr Grid Toolkit is installed from a stable release. herdr-git is maintained independently and has no releases at the moment: its README installs it from its `main` branch, so the commit you get depends on when you install. The two projects version and release independently; don't pin herdr-git to a commit of your own choosing.
+
 To add it:
 
 1. If `<HERDR_HOME>/mods/git-tools/mod.json` exists, herdr-git is already installed: don't reinstall it, go to step 3.
-2. Install herdr-git by **its own README**, from its repository.
+2. Install herdr-git by **its own README**, from its repository. In **Windows PowerShell 5.1**, `&&` doesn't work, so run a line such as `cd herdr-git && node install.mjs` as separate commands:
+
+   ```powershell
+   cd herdr-git
+   node install.mjs
+   ```
+
+   In macOS Terminal and Git Bash, its README's commands work as written. No other shell or system change is needed.
 3. In the Toolkit's folder, run `./install.sh update all` (Windows PowerShell: `.\install.ps1 update all`). It places herdr-git's views in the Grid Toolkit layout without rebuilding it.
 4. If herdr-git's installation showed another layout, show Grid Toolkit again (section 3).
 
 On Windows, herdr-git can't read repositories in folders on the computer itself (it needs `env`, which isn't on Windows' PATH); folders on a connected machine work. That is herdr-git's limit.
 
-`install git-tools` (integrating the Grid into herdr-git's own `git-tools` layout) is a separate choice and isn't needed for this.
+**Git integration is not the `git-tools` layout.** Using herdr-git in Grid Toolkit needs no `git-tools` layout: herdr-git installed, then the Toolkit's `update all`, is all. So `./install.sh status` can show both of these, and that is a working integration:
+
+```text
+git-tools      not installed (…)
+herdr-git      panels in the grid-toolkit layout
+```
+
+The `herdr-git` line is the one that tells whether Grid Toolkit is integrated. `install git-tools` (integrating the Grid into herdr-git's own `git-tools` layout) is a separate choice, made only if the person wants it.
 
 ## 5. Optional Usage Bar
 
@@ -135,24 +151,24 @@ You are installing Herdr Grid Toolkit for a person. Speak their language. Do onl
 1. Check the OS and the requirements (section 2). If something is missing, say what and stop; don't install Herdr or Node.js without the person's go-ahead.
 2. Check what is installed: the Toolkit (`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`), herdr-git (`<HERDR_HOME>/mods/git-tools/mod.json`) and a Usage Bar (`<HERDR_HOME>/mods/usage-bar/`).
 3. Install or update the Toolkit from the latest release (section 3).
-4. Tell the person how to show Grid Toolkit with the command for their shell (section 3), and show it if they ask you to.
-5. Explain Git integration and ask, then wait for the answer:
-   > Herdr Grid Toolkit supports optional Git integration through herdr-git, including branch information, changed files, and Git history.
+4. Grid Toolkit layout: the installer never switches layouts. Run the official switch command for the person's shell (section 3) when they asked to use or show Grid Toolkit, or their request already includes switching to it; don't ask again then. If they only asked to install, give them the command, or ask whether to show it.
+5. Ask about the optional integrations **in one question**, with only those the platform supports, then wait for the answer:
+   - macOS: Git Integration and Usage Bar.
+   - Windows: Git Integration only (the Usage Bar doesn't support Windows: don't offer it). Mention that herdr-git can't read repositories in local folders on Windows (section 4).
+   - Leave out what is already installed: say so instead (an installed herdr-git is integrated with `update all`, not reinstalled).
+
+   > Herdr Grid Toolkit supports the following optional integrations:
    >
-   > Would you like to install and integrate herdr-git?
-
-   Options: **Yes** (install and integrate) or **No** (skip). If herdr-git is already installed, don't ask to install it: say so and integrate it (`update all`).
-6. Follow the answer (section 4).
-7. Only where the Usage Bar is supported (not on Windows), explain it and ask, then wait:
-   > Would you like to add an optional Usage Bar to display Claude Code and Codex usage information at the bottom of Herdr?
-
-   Options: **Yes** (install and integrate) or **No** (skip). If it is already installed, don't reinstall it.
-8. Follow the answer (section 5).
-9. Report the result briefly (below).
+   > - Git Integration: branch information, changed files, and Git history.
+   > - Usage Bar: Claude Code and Codex usage information.
+   >
+   > Which integrations would you like to install?
+6. Install and integrate the chosen ones one after another: Git Integration (section 4), then the Usage Bar (section 5). Install nothing that wasn't chosen.
+7. Report the result briefly (below).
 
 ### Rules
 
-- Install no external Mod the person didn't choose, and don't ask again about one they already answered.
+- Install no external Mod the person didn't choose, and don't ask again about one they already answered (or a layout switch their request already included).
 - Don't reinstall what is installed; use `update all` for the Toolkit. If the clone has changes of the person's own (`git status`), ask what to do; never overwrite or discard them.
 - Use each external Mod's own installation instructions. Don't change any project's source: not the Toolkit's, not herdr-git's, not the Usage Bar's.
 - Keep the person's terminals, agents, machine connections and settings. Don't close, reset or remove anything, and don't restart Herdr.

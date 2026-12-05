@@ -91,16 +91,32 @@ cd herdr-grid-toolkit
 
 이 뷰는 표시 중인 Space나 Grid 셀을 따릅니다. Git 기능 자체는 herdr-git의 것입니다.
 
+**버전.** Herdr Grid Toolkit은 안정 Release로 설치합니다. herdr-git은 독립적으로 관리되며 현재 Release가 없습니다. 그 README는 `main` 브랜치에서 설치하므로, 설치 시점에 따라 받는 Commit이 달라질 수 있습니다. 두 프로젝트의 버전 관리와 릴리스 정책은 서로 독립적이며, herdr-git을 임의의 Commit으로 고정하지 않습니다.
+
 추가하려면:
 
 1. `<HERDR_HOME>/mods/git-tools/mod.json`이 있으면 herdr-git이 이미 설치된 것입니다. 다시 설치하지 말고 3단계로 갑니다.
-2. herdr-git 저장소의 **자체 README**에 따라 설치합니다.
+2. herdr-git 저장소의 **자체 README**에 따라 설치합니다. **Windows PowerShell 5.1**에서는 `&&`를 쓸 수 없으므로 `cd herdr-git && node install.mjs` 같은 줄은 명령을 나눠 실행합니다.
+
+   ```powershell
+   cd herdr-git
+   node install.mjs
+   ```
+
+   macOS 터미널과 Git Bash에서는 그 README의 명령을 그대로 사용할 수 있습니다. 다른 Shell을 설치하거나 시스템 설정을 바꿀 필요는 없습니다.
 3. Toolkit 폴더에서 `./install.sh update all`(Windows PowerShell: `.\install.ps1 update all`)을 실행합니다. 레이아웃을 다시 만들지 않고 herdr-git의 뷰를 Grid Toolkit 레이아웃에 배치합니다.
 4. herdr-git 설치 과정에서 다른 레이아웃이 표시됐다면 Grid Toolkit을 다시 표시합니다(3절).
 
 Windows에서 herdr-git은 이 컴퓨터의 폴더에 있는 저장소를 읽지 못합니다(`env`가 필요한데 Windows PATH에 없음). 연결된 Machine의 폴더는 동작합니다. herdr-git의 제약입니다.
 
-`install git-tools`(herdr-git 자체 레이아웃 `git-tools`에 Grid 통합)는 별도의 선택이며 여기에는 필요하지 않습니다.
+**Git 연동은 `git-tools` 레이아웃과 다릅니다.** Grid Toolkit에서 herdr-git을 쓰는 데 `git-tools` 레이아웃은 필요 없습니다. herdr-git을 설치한 뒤 Toolkit의 `update all`을 실행하면 됩니다. 따라서 `./install.sh status`(`--lang ko`)가 다음처럼 표시돼도 연동은 정상입니다.
+
+```text
+git-tools      설치되지 않음 (…)
+herdr-git      grid-toolkit 레이아웃에 패널 있음
+```
+
+Grid Toolkit 연동 여부는 `herdr-git` 줄로 확인합니다. `install git-tools`(herdr-git 자체 레이아웃 `git-tools`에 Grid 통합)는 별도의 선택이며, 사용자가 원할 때만 진행합니다.
 
 ## 5. 선택: Usage Bar
 
@@ -135,24 +151,24 @@ Claude 값을 표시하려면 macOS Keychain 접근이 필요하며, 그 Mod의 
 1. OS와 요구 사항(2절)을 확인합니다. 빠진 것이 있으면 무엇인지 알리고 멈춥니다. 사용자의 동의 없이 Herdr나 Node.js를 설치하지 않습니다.
 2. 설치 상태를 확인합니다: Toolkit(`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`), herdr-git(`<HERDR_HOME>/mods/git-tools/mod.json`), Usage Bar(`<HERDR_HOME>/mods/usage-bar/`).
 3. 최신 Release로 Toolkit을 설치하거나 업데이트합니다(3절).
-4. 사용자의 Shell에 맞는 Grid Toolkit 표시 명령(3절)을 안내하고, 요청하면 표시합니다.
-5. Git 연동을 설명하고 질문한 뒤 답을 기다립니다.
-   > Herdr Grid Toolkit은 herdr-git을 통해 브랜치, 변경 파일 및 Git Log를 확인할 수 있습니다.
+4. Grid Toolkit 레이아웃: 설치기는 레이아웃을 전환하지 않습니다. 사용자가 Grid Toolkit 사용이나 표시를 요청했거나 요청에 전환이 이미 포함되어 있으면, 사용자의 Shell에 맞는 공식 전환 명령(3절)을 실행하고 다시 묻지 않습니다. 설치만 요청했다면 명령을 안내하거나 표시할지 확인합니다.
+5. 선택적 연동을 **한 번에** 질문하되 현재 플랫폼이 지원하는 항목만 넣고, 답을 기다립니다.
+   - macOS: Git Integration, Usage Bar.
+   - Windows: Git Integration만(Usage Bar는 Windows를 지원하지 않으므로 묻지 않음). Windows에서 herdr-git이 이 컴퓨터의 폴더에 있는 저장소를 읽지 못한다는 점(4절)을 함께 알립니다.
+   - 이미 설치된 항목은 빼고 그 사실을 알립니다(이미 설치된 herdr-git은 다시 설치하지 않고 `update all`로 연동).
+
+   > Herdr Grid Toolkit은 다음 선택적 연동 기능을 지원합니다.
    >
-   > Git Integration을 함께 설치하시겠습니까?
-
-   선택: **예**(설치 및 연동) 또는 **아니요**(건너뛰기). herdr-git이 이미 설치되어 있으면 설치 여부를 묻지 말고, 그 사실을 알린 뒤 연동합니다(`update all`).
-6. 답에 따라 진행합니다(4절).
-7. Usage Bar를 지원하는 플랫폼(Windows 제외)에서만 설명하고 질문한 뒤 답을 기다립니다.
-   > Herdr 하단에 Claude Code 및 Codex 사용량을 표시하는 Usage Bar를 함께 설치하시겠습니까?
-
-   선택: **예**(설치 및 연동) 또는 **아니요**(건너뛰기). 이미 설치되어 있으면 다시 설치하지 않습니다.
-8. 답에 따라 진행합니다(5절).
-9. 결과를 간결하게 보고합니다(아래).
+   > - Git Integration: 브랜치, 변경 파일 및 Git 기록 확인
+   > - Usage Bar: Claude Code 및 Codex 사용량 표시
+   >
+   > 어떤 연동 기능을 함께 설치하시겠습니까?
+6. 선택한 항목을 차례로 설치하고 연동합니다: Git Integration(4절), 그다음 Usage Bar(5절). 선택하지 않은 것은 설치하지 않습니다.
+7. 결과를 간결하게 보고합니다(아래).
 
 ### 원칙
 
-- 사용자가 선택하지 않은 외부 Mod는 설치하지 않고, 이미 답한 항목은 다시 묻지 않습니다.
+- 사용자가 선택하지 않은 외부 Mod는 설치하지 않고, 이미 답한 항목(또는 요청에 이미 포함된 레이아웃 전환)은 다시 묻지 않습니다.
 - 설치된 것은 다시 설치하지 않습니다. Toolkit은 `update all`을 사용합니다. 클론에 사용자가 직접 바꾼 내용이 있으면(`git status`) 어떻게 할지 묻고, 덮어쓰거나 버리지 않습니다.
 - 외부 Mod는 각자의 설치 안내를 따릅니다. Toolkit, herdr-git, Usage Bar 어느 프로젝트의 소스도 수정하지 않습니다.
 - 사용자의 터미널, Agent, Machine 연결, 설정을 유지합니다. 아무것도 종료·초기화·제거하지 않으며 Herdr를 재시작하지 않습니다.
