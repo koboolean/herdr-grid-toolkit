@@ -23,6 +23,7 @@ const CHECK_STALE = 30_000;   // a check unanswered this long counts as failed, 
 const MAX_PENDING = 2;        // hc() has no timeout or cancel: never more unanswered checks than this
 const START_WAIT = 5_000;     // for the login terminal to show up in terminals()
 const GRID_WAIT = 3_000;      // for Terminal Grid to switch back to the tab view
+const RESIZE_WAIT = 2_000;    // for a layout.resize to show in layout() before the same height is asked again
 
 // Machines a click is starting a login for. Module scope, so every copy sees the same claims; a claim
 // has an owner (released in its close()) and an expiry, because a cancelled task never settles.
@@ -52,7 +53,7 @@ export default class MachineLogin extends View {
     this.fastUntil = 0;
     this.running = new Set();
     this.errors = {};       // machine -> catalog key of why its last click didn't start a login
-    this.height = null;
+    this.asked = null;      // the last layout.resize: { px, at }
     if (checking()) return;
     cx.timer.after(1, (cx) => this.check(cx));
     cx.timer.every(FAST_EVERY, (cx) => this.tick(cx));
@@ -146,9 +147,17 @@ export default class MachineLogin extends View {
     if ([...this.running].some((name) => !running.has(name))) cx.timer.after(1, (cx) => this.check(cx));
     this.running = running;
     for (const name of Object.keys(this.errors)) if (!rows.some((row) => row.name === name)) delete this.errors[name];
+    // D51: the height the block has in layout() (the file with saved clicks) decides, not the last one
+    // asked: anything else that sets it (a saved click, a layout.set with an older tree) was never put
+    // back, and the block stayed 0 px over a machine that needs a login. Until hc has answered once, the
+    // block keeps the height it has.
+    const block = findNode(layout(), BLOCK_ID);
     const height = blockHeight(rows.length);
-    if (height !== this.height && findNode(layout(), BLOCK_ID)) {
-      this.height = height;
+    const shown = Math.round(block?.size?.px ?? -1);
+    if (shown === height) this.asked = null;   // in layout(): a later change is someone else's
+    const waiting = this.asked?.px === height && Date.now() - this.asked.at < RESIZE_WAIT;
+    if (block && (this.machines || this.failed) && shown !== height && !waiting) {
+      this.asked = { px: height, at: Date.now() };
       cx.timer.after(1, () => run("layout.resize", { id: BLOCK_ID, px: height }));
     }
     return v_flex().id("machine-login").size_full().py(rows.length ? 4 : 0)

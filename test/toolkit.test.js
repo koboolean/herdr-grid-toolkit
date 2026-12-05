@@ -1006,6 +1006,8 @@ function loginHarness({ machines = [{ name: "m3-max", state: "needs_login" }], t
   // A started login shows up as a local terminal.
   h.onRun = (name, args) => {
     if (name === "tab.new" || name === "space.new") h.terms.push({ address: h.address ?? `t${h.terms.length + 1}`, argv: args.argv, state: "live" });
+    // Herdr shows a resize in layout() (as a saved click); `lag` holds it back.
+    if (name === "layout.resize" && !h.lag) { const node = findNode(h.tree, args.id); if (node) node.size = { px: args.px }; }
   };
   const element = new Proxy({}, { get: (_t, name) => (...args) => {
     if (name === "child" && typeof args[0] === "string") h.texts.push(args[0]);
@@ -1058,6 +1060,51 @@ test("machine login Mod: shows only machines that need a login, sizes its block,
   const other = loginHarness({ tree: sidebarTree() });
   const elsewhere = other.view(); await other.settle(); other.render(elsewhere);
   assert.equal(other.named("layout.resize").length, 0);
+});
+
+test("machine login Mod (D51): the block's height follows layout(), not the last height asked", async () => {
+  const h = loginHarness({ machines: [{ name: "m3-max", state: "needs_login" }, { name: "m1", state: "needs_login" }] });
+  const view = h.view();
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 0, "until hc answers the block keeps its height");
+  await h.settle();
+  h.render(view);
+  assert.deepEqual(h.named("layout.resize").at(-1)[1], { id: ML.BLOCK_ID, px: ML.blockHeight(2) }, "two machines, two rows");
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 1, "as tall as it should be: nothing asked");
+  // Set to 0 px by something else (a saved click, a layout.set with an older tree): put back.
+  findNode(h.tree, ML.BLOCK_ID).size = { px: 0 };
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 2);
+  assert.deepEqual(findNode(h.tree, ML.BLOCK_ID).size, { px: ML.blockHeight(2) });
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 2);
+  // A resize not in layout() yet isn't asked again on every frame, only after RESIZE_WAIT.
+  h.lag = true;
+  findNode(h.tree, ML.BLOCK_ID).size = { px: 0 };
+  h.render(view); h.render(view);
+  assert.equal(h.named("layout.resize").length, 3);
+  h.clock.now += 2_000;
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, 4);
+  h.lag = false;
+  // One machine left: one row; none: 0 px, kept at 0.
+  h.machines = [{ name: "m1", state: "needs_login" }];
+  view.check(h.cx); await h.settle(); h.render(view);
+  assert.deepEqual(findNode(h.tree, ML.BLOCK_ID).size, { px: ML.blockHeight(1) });
+  h.machines = [];
+  view.check(h.cx); await h.settle(); h.render(view);
+  assert.deepEqual(findNode(h.tree, ML.BLOCK_ID).size, { px: 0 });
+  const asked = h.named("layout.resize").length;
+  h.render(view);
+  assert.equal(h.named("layout.resize").length, asked);
+  // A new copy (a layout switch) finding the block at an older height: put right once hc answers;
+  // one finding it right asks nothing.
+  findNode(h.tree, ML.BLOCK_ID).size = { px: ML.blockHeight(3) };
+  const fresh = h.view(); await h.settle(); h.render(fresh);
+  assert.deepEqual(h.named("layout.resize").at(-1)[1], { id: ML.BLOCK_ID, px: 0 });
+  const again = h.view(); await h.settle(); h.render(again);
+  assert.equal(h.named("layout.resize").length, asked + 1);
 });
 
 test("machine login Mod: Korean texts follow the Toolkit language", async () => {
