@@ -170,7 +170,7 @@ Grid 툴바의 지우개 버튼(셀 도구 옆, Grid 모드에서만 표시)은 
 
 ## Machine Login
 
-`hc machine add`로 추가한 Machine이 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`을 표시합니다. Machine Login은 그런 Machine마다 사이드바 Spaces 아래(Grid Toolkit 레이아웃, 통합한 경우 `git-tools`)에 행을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 둡니다.
+`hc machine add`로 추가한 Machine이 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`을 표시합니다. Machine Login은 그런 Machine마다 사이드바 Spaces 위(Grid Toolkit 레이아웃, 통합한 경우 `git-tools`)에 행을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 둡니다.
 
 - 표시 중인 Space가 다른 Machine에 있어도 이 컴퓨터의 Space에 새 탭으로 실행하고 그 터미널에 포커스를 줍니다. 비밀번호나 코드는 그 안의 `hc`에 직접 입력하며, Toolkit은 이를 읽거나 저장하거나 전달하지 않고 Herdr 자체 로그인 방식을 그대로 사용합니다.
 - Machine 이름은 `hc machine ls`에서 가져와 인수로만 전달하며 셸 명령 안에 넣지 않습니다.

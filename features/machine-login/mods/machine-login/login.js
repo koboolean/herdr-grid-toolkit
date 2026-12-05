@@ -4,7 +4,7 @@
 // Machines, toast) but nothing that runs it. This Mod runs it in a new terminal on this computer,
 // where the person types the password into hc itself: the Toolkit never sees, stores or passes it.
 
-/** The block the installer puts under Spaces in the git-tools sidebar. */
+/** The block the installer puts above Spaces in the git-tools sidebar (D50; under it before). */
 export const BLOCK_ID = "toolkit-machine-login";
 /** D33: the column that holds Spaces and the block, in Spaces' place. The block is a fixed-px node,
  *  0 px with no machine to log in to, so standing between Spaces and Agents (both weights) its two
@@ -92,35 +92,45 @@ export const blockHeight = (count) => (count ? count * ROW_HEIGHT + 8 : 0);
  *  spaces part (Herdr 0.1.20's sheet layouts). */
 const isSpaces = (node) => node.content?.mod === "spaces" || (node.content?.mod === "sheet-side" && node.content.props?.part === "spaces");
 
-/** Layout `tree` with the block under the Spaces list (both in the D33 column), or null when it has
+/** Layout `tree` with the block above the Spaces list (both in the D33 column), or null when it has
  *  one already, or when there isn't exactly one Spaces list in a column to put it under (never a guess). */
 export function addBlock(tree) {
   if (findParent(tree, (node) => node.content?.mod === MOD)) return null;
   if (countNodes(tree, isSpaces) !== 1) return null;
-  // Only a vertical list: a block beside Spaces in a row would take its width, not sit under it.
+  // Only a vertical list: a block beside Spaces in a row would take its width, not sit above it.
   if (findParent(tree, isSpaces)?.type !== "column") return null;
   const next = structuredClone(tree);
   const list = findParent(next, isSpaces);
-  list.children.splice(list.children.findIndex(isSpaces) + 1, 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
+  list.children.splice(list.children.findIndex(isSpaces), 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
   return groupBlock(next) ?? next;
 }
 
-/** D33: `tree` with the block and the Spaces list right above it moved into the column `GROUP_ID`,
- *  which takes Spaces' place and size, or null when there is nothing to do: already in it, alone with
- *  Spaces in their column, or not right under Spaces (moved by hand: left where it is). */
+/** D33: `tree` with the block and the Spaces list next to it moved into the column `GROUP_ID`,
+ *  which takes Spaces' place and size, the block first (D50: above Spaces, where scrolling the list
+ *  never moves it). A column from before D50 (Spaces, then the block) only swaps its two children.
+ *  Null when there is nothing to do: already so, alone with Spaces in their column, or not right next
+ *  to Spaces (moved by hand: left where it is). */
 export function groupBlock(tree) {
   const list = findParent(tree, isOurs);
-  if (!list || list.type !== "column" || list.id === GROUP_ID || list.children.length <= 2) return null;
+  if (!list || list.type !== "column") return null;
   const at = list.children.findIndex(isOurs);
-  if (at < 1 || !isSpaces(list.children[at - 1])) return null;
+  if (list.id === GROUP_ID) {
+    if (list.children.length !== 2 || at !== 1 || !isSpaces(list.children[0])) return null;
+    const next = structuredClone(tree);
+    findParent(next, isOurs).children.reverse();
+    return next;
+  }
+  if (list.children.length <= 2) return null;
+  const from = isSpaces(list.children[at - 1] ?? {}) ? at - 1 : isSpaces(list.children[at + 1] ?? {}) ? at + 1 : -1;
+  if (from < 0) return null;
   if (findNode(tree, GROUP_ID)) return null;   // that id taken by something else: never a second one
   const next = structuredClone(tree);
   const nextList = findParent(next, isOurs);
-  const spaces = nextList.children[at - 1];
+  const spaces = nextList.children[from];
   const block = nextList.children[at];
   const group = { id: GROUP_ID, type: "column", ...(spaces.size && { size: spaces.size }), resizable: false,
-    children: [{ ...spaces, size: { weight: 1 } }, block] };
-  nextList.children.splice(at - 1, 2, group);
+    children: [block, { ...spaces, size: { weight: 1 } }] };
+  nextList.children.splice(Math.min(at, from), 2, group);
   return next;
 }
 

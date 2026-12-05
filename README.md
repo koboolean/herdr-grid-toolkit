@@ -170,7 +170,7 @@ Placement, removed slots, split sizes and manual font sizes are stored in Herdr'
 
 ## Machine Login
 
-When a machine you added with `hc machine add` needs a login, Herdr shows `needs a login: run hc machine login <name>`. Machine Login adds a row under Spaces in the sidebar (of the Grid Toolkit layout, and of `git-tools` when integrated) for each such machine, with a **Login** button that runs that command for you:
+When a machine you added with `hc machine add` needs a login, Herdr shows `needs a login: run hc machine login <name>`. Machine Login adds a row above Spaces in the sidebar (of the Grid Toolkit layout, and of `git-tools` when integrated) for each such machine, with a **Login** button that runs that command for you:
 
 - It runs in a new tab of a space on this computer, even when the shown space is on another machine, and that terminal gets the focus. You type the password or code into `hc` there; the Toolkit never reads, stores or passes it, and uses Herdr's own login as it is.
 - The machine name comes from `hc machine ls` and is passed as an argument, never inside a shell command.

@@ -4,7 +4,7 @@ import { checking, hc, layout, run, setShared, shared, spaces, terminals, theme,
 import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 import { BLOCK_ID, ROW_HEIGHT, blockHeight, loginArgv, loginRows, loginTerminal, parseMachines } from "./login.js";
 
-// Machine Login (MIT): under Spaces in the git-tools sidebar, one row per machine that needs a
+// Machine Login (MIT): above Spaces in the git-tools sidebar, one row per machine that needs a
 // login, with a button that runs `hc machine login <name>` in a new terminal on this computer.
 // Nothing to log in to: the block is 0 px high (still a shown block, so this copy keeps running).
 

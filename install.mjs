@@ -959,7 +959,8 @@ export class Toolkit {
     const file = path.join(this.home, "layouts", `${layoutName}.json`);
     if (!exists(file)) return;
     const tree = readJson(file);
-    // D33: a block an earlier version put straight under Spaces goes into its column, once.
+    // D33: a block an earlier version put straight under Spaces goes into its column, once;
+    // D50: one under Spaces in that column goes above it, once.
     const next = addBlock(tree) ?? groupBlock(tree);
     if (!next) {
       if (!modReferences({ x: tree }, FEATURES[feature].mod).length) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
