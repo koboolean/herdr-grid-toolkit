@@ -94,10 +94,10 @@ Git Integration 및 Usage Bar는 선택적 기능이며, 설치하지 않아도 
 
 ### 직접 설치하기
 
-직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.1.2`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
+직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.1.3`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 
 ```sh
-git clone --branch v0.1.2 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.3 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -105,7 +105,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.1.2 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.3 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -208,7 +208,7 @@ Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이�
 cd herdr-grid-toolkit        # 또는 Clone한 폴더(이름과 무관)
 git status                   # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.1.2          # 최신 Release의 Tag
+git checkout v0.1.3          # 최신 Release의 Tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 
