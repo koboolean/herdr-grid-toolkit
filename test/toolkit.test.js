@@ -893,12 +893,54 @@ test("machine login: rows for needs_login and running logins only; a failed chec
 test("machine login: the block goes under Spaces once and comes out again", () => {
   const tree = sidebarTree();
   const added = ML.addBlock(tree);
-  assert.deepEqual(findNode(added, "sidebar-lists").children.map((n) => n.id), ["spaces", ML.BLOCK_ID, "agents"]);
+  assert.deepEqual(findNode(added, "sidebar-lists").children.map((n) => n.id), [ML.GROUP_ID, "agents"]);
+  assert.deepEqual(findNode(added, ML.GROUP_ID).children.map((n) => n.id), ["spaces", ML.BLOCK_ID]);
   assert.deepEqual(findNode(added, ML.BLOCK_ID).size, { px: 0 });
   assert.equal(ML.addBlock(added), null, "never twice");
   assert.deepEqual(ML.removeBlock(added), tree);
   assert.equal(ML.removeBlock(tree), null);
   assert.equal(ML.addBlock(original), null, "Spaces in a row: nothing to put it under");
+});
+
+test("machine login (D33): Spaces and the block share one column, so the line between Spaces and Agents is a plain split", () => {
+  const tree = sidebarTree();
+  const spacesSize = findNode(tree, "spaces").size;
+  const added = ML.addBlock(tree);
+  const group = findNode(added, ML.GROUP_ID);
+  // The column takes Spaces' place and size; inside, Spaces fills what the block leaves.
+  assert.equal(group.type, "column");
+  assert.deepEqual(group.size, spacesSize);
+  assert.equal(group.resizable, false, "its own boundary would lie on the Spaces | Agents line: not draggable");
+  assert.deepEqual(findNode(added, "spaces").size, { weight: 1 });
+  assert.deepEqual(findNode(added, ML.BLOCK_ID).size, { px: 0 });
+  // Between Spaces' column and Agents only weights: no fixed node takes what the line gives.
+  for (const child of findNode(added, "sidebar-lists").children) assert.ok(!child.size?.px, child.id);
+  // A layout an earlier version made (block straight under Spaces) is moved into the column, once.
+  const earlier = structuredClone(tree);
+  const list = findNode(earlier, "sidebar-lists");
+  list.children.splice(1, 0, { id: ML.BLOCK_ID, type: "block", size: { px: 36 }, content: { mod: ML.MOD } });
+  const grouped = ML.groupBlock(earlier);
+  assert.deepEqual(ids(grouped, "sidebar-lists"), [ML.GROUP_ID, "agents"]);
+  assert.deepEqual(ids(grouped, ML.GROUP_ID), ["spaces", ML.BLOCK_ID]);
+  assert.deepEqual(findNode(grouped, ML.BLOCK_ID).size, { px: 36 }, "the block keeps its height");
+  assert.equal(ML.groupBlock(grouped), null, "never twice");
+  assert.equal(ML.groupBlock(added), null);
+  assert.equal(ML.groupBlock(tree), null, "no block: nothing to do");
+  // Out again: the block and the column go, Spaces back in its place at the column's size, also
+  // from the earlier form; a size the person dragged on the column is Spaces' size afterwards.
+  assert.deepEqual(ML.removeBlock(grouped), tree);
+  assert.deepEqual(ML.removeBlock(earlier), tree);
+  const dragged = structuredClone(added);
+  findNode(dragged, ML.GROUP_ID).size = { weight: 1.6 };
+  assert.deepEqual(findNode(ML.removeBlock(dragged), "spaces").size, { weight: 1.6 });
+  // Moved by hand (not right under Spaces), or the id taken by something else: left as it is.
+  const moved = structuredClone(earlier);
+  const movedList = findNode(moved, "sidebar-lists");
+  movedList.children.push(movedList.children.splice(1, 1)[0]);
+  assert.equal(ML.groupBlock(moved), null);
+  const taken = structuredClone(earlier);
+  findNode(taken, "agents").id = ML.GROUP_ID;
+  assert.equal(ML.groupBlock(taken), null);
 });
 
 test("machine login: the wrapper keeps hc's exit code, waits on failure and survives Ctrl+C", { skip: process.platform === "win32" }, async (t) => {
@@ -1394,7 +1436,8 @@ test("sheet layout (D22): the earlier Usage Bar slot leaves the bottom row as it
   assert.equal(removeUsageSlot(WINDOWS("git-tools.json")), null);
   // Machine Login goes under sheet-side's Spaces list.
   const ml = ML.addBlock(before);
-  assert.deepEqual(findNode(ml, "sidebar-lists").children.map((c) => c.id), ["spaces", ML.BLOCK_ID, "agents"]);
+  assert.deepEqual(findNode(ml, "sidebar-lists").children.map((c) => c.id), [ML.GROUP_ID, "agents"]);
+  assert.deepEqual(findNode(ml, ML.GROUP_ID).children.map((c) => c.id), ["spaces", ML.BLOCK_ID]);
   assert.deepEqual(ML.removeBlock(ml), before);
 });
 
@@ -1638,7 +1681,8 @@ test("D18: the Toolkit's own design: Herdr's shipped Mods placed as macOS git-to
   assert.equal(findNode(tree, "tg-bar").window_drag, true, "the top row drags the window around its buttons");
   assert.deepEqual(ids(tree, "tg-tab-mode"), ["tabs", "tg-grid-toolbar"]);
   assert.deepEqual(ids(tree, "status-row"), ["status"], "Herdr's status row as it is (D22: no Usage Bar)");
-  assert.deepEqual(ids(tree, "sidebar-lists"), ["spaces", ML.BLOCK_ID, "agents"]);
+  assert.deepEqual(ids(tree, "sidebar-lists"), [ML.GROUP_ID, "agents"]);
+  assert.deepEqual(ids(tree, ML.GROUP_ID), ["spaces", ML.BLOCK_ID]);
   assert.equal(findNode(tree, "toolkit-status"), null, "no second bottom row");
   // Grid mode: the toolbar takes the tab bar's place (D9-2); the Toolkit's buttons don't move.
   const grid = setIntegratedMode(tree, normalize(), true, 13);
@@ -3160,4 +3204,41 @@ test("Rebrand (D29, Windows): a manifest held open (EBUSY on read) and a rename 
     assert.match(error?.message ?? "", new RegExp(`^${code}: resource busy or locked, open`), `${code} on keys.json`);
     assert.doesNotMatch(error.message, /in use|permissions/);
   }
+});
+
+test("Machine Login (D33): update moves a block an earlier version put straight under Spaces into its column, once; the layout stays the Toolkit's own and comes out cleanly", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const file = path.join(s.home, "layouts", "grid-toolkit.json");
+  const built = s.read("layouts/grid-toolkit.json");
+  assert.deepEqual(ids(built, ML.GROUP_ID), ["spaces", ML.BLOCK_ID], "a new install has the column");
+  // What an install before D33 left: the block between Spaces and Agents, 36 px for a machine row.
+  const earlier = ML.removeBlock(built);
+  const list = findNode(earlier, "sidebar-lists");
+  list.children.splice(list.children.findIndex((c) => c.id === "spaces") + 1, 0, { id: ML.BLOCK_ID, type: "block", size: { px: 36 }, content: { mod: ML.MOD } });
+  fs.writeFileSync(file, JSON.stringify(earlier, null, 2));
+  const backups = s.manifest().backups.length;
+  let r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  const moved = s.read("layouts/grid-toolkit.json");
+  assert.deepEqual(ids(moved, "sidebar-lists"), [ML.GROUP_ID, "agents"]);
+  assert.deepEqual(ids(moved, ML.GROUP_ID), ["spaces", ML.BLOCK_ID]);
+  assert.deepEqual(findNode(moved, ML.BLOCK_ID).size, { px: 36 });
+  assert.deepEqual(ML.removeBlock(moved), ML.removeBlock(earlier), "nothing else in the layout changed");
+  assert.equal(s.manifest().backups.length, backups + 1, "backed up before the write");
+  // Repeats change nothing.
+  s.run("update", "all");
+  const settled = s.snapshot();
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(s.snapshot(), settled);
+  // Machine Login out: Spaces back in its own place, as before the block went in.
+  assert.equal(s.run("uninstall", "machine-login").status, 0);
+  const without = s.read("layouts/grid-toolkit.json");
+  assert.equal(findNode(without, ML.GROUP_ID), null);
+  assert.equal(findNode(without, ML.BLOCK_ID), null);
+  assert.deepEqual(ids(without, "sidebar-lists"), ids(ML.removeBlock(built), "sidebar-lists"));
+  // Still the layout the Toolkit built: uninstall removes it without --force.
+  r = s.run("uninstall", "all");
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(s.has("layouts/grid-toolkit.json"), false);
 });

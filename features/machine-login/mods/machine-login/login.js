@@ -6,6 +6,12 @@
 
 /** The block the installer puts under Spaces in the git-tools sidebar. */
 export const BLOCK_ID = "toolkit-machine-login";
+/** D33: the column that holds Spaces and the block, in Spaces' place. The block is a fixed-px node,
+ *  0 px with no machine to log in to, so standing between Spaces and Agents (both weights) its two
+ *  boundaries met on one line, and dragging that line grew the empty block: Spaces shrank instead of
+ *  growing. In this column the line between Spaces and Agents is a plain split between two weights,
+ *  as in Herdr's own layout; the column's own boundary isn't draggable, it would lie on the same line. */
+export const GROUP_ID = "toolkit-spaces";
 export const MOD = "machine-login";
 /** hc's machine-name rule (as Herdr's own toast parses it). Anything else is never run. */
 export const MACHINE_NAME = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
@@ -86,8 +92,8 @@ export const blockHeight = (count) => (count ? count * ROW_HEIGHT + 8 : 0);
  *  spaces part (Herdr 0.1.20's sheet layouts). */
 const isSpaces = (node) => node.content?.mod === "spaces" || (node.content?.mod === "sheet-side" && node.content.props?.part === "spaces");
 
-/** Layout `tree` with the block under the Spaces list, or null when it has one already, or when
- *  there isn't exactly one Spaces list in a column to put it under (never a guess). */
+/** Layout `tree` with the block under the Spaces list (both in the D33 column), or null when it has
+ *  one already, or when there isn't exactly one Spaces list in a column to put it under (never a guess). */
 export function addBlock(tree) {
   if (findParent(tree, (node) => node.content?.mod === MOD)) return null;
   if (countNodes(tree, isSpaces) !== 1) return null;
@@ -96,21 +102,57 @@ export function addBlock(tree) {
   const next = structuredClone(tree);
   const list = findParent(next, isSpaces);
   list.children.splice(list.children.findIndex(isSpaces) + 1, 0, { id: BLOCK_ID, type: "block", size: { px: 0 }, content: { mod: MOD } });
+  return groupBlock(next) ?? next;
+}
+
+/** D33: `tree` with the block and the Spaces list right above it moved into the column `GROUP_ID`,
+ *  which takes Spaces' place and size, or null when there is nothing to do: already in it, alone with
+ *  Spaces in their column, or not right under Spaces (moved by hand: left where it is). */
+export function groupBlock(tree) {
+  const list = findParent(tree, isOurs);
+  if (!list || list.type !== "column" || list.id === GROUP_ID || list.children.length <= 2) return null;
+  const at = list.children.findIndex(isOurs);
+  if (at < 1 || !isSpaces(list.children[at - 1])) return null;
+  if (findNode(tree, GROUP_ID)) return null;   // that id taken by something else: never a second one
+  const next = structuredClone(tree);
+  const nextList = findParent(next, isOurs);
+  const spaces = nextList.children[at - 1];
+  const block = nextList.children[at];
+  const group = { id: GROUP_ID, type: "column", ...(spaces.size && { size: spaces.size }), resizable: false,
+    children: [{ ...spaces, size: { weight: 1 } }, block] };
+  nextList.children.splice(at - 1, 2, group);
   return next;
 }
 
 const countNodes = (node, test) => (test(node) ? 1 : 0) + (node?.children ?? []).reduce((sum, child) => sum + countNodes(child, test), 0);
 
-/** `tree` without the installer's block, or null when it has none. */
+/** `tree` without the installer's block, or null when it has none. Its D33 column goes too, with
+ *  Spaces back in its place at the column's size. */
 export function removeBlock(tree) {
   if (!findParent(tree, isOurs)) return null;
   const next = structuredClone(tree);
   const list = findParent(next, isOurs);
   list.children = list.children.filter((node) => !isOurs(node));
+  if (list.id === GROUP_ID && list.type === "column" && list.children.length === 1) {
+    const outer = findParent(next, (node) => node === list);
+    const spaces = { ...list.children[0] };
+    delete spaces.size;
+    if (list.size) spaces.size = list.size;
+    outer.children.splice(outer.children.indexOf(list), 1, spaces);
+  }
   return next;
 }
 
 const isOurs = (node) => node.id === BLOCK_ID && node.content?.mod === MOD;
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 function findParent(node, test) {
   for (const child of node?.children ?? []) {

@@ -12,7 +12,7 @@ import {
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
 import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
-import { addBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
+import { addBlock, groupBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
 // Installer messages: English unless `--lang` says otherwise. This never changes the Toolkit's UI
@@ -856,7 +856,8 @@ export class Toolkit {
     const file = path.join(this.home, "layouts", `${layoutName}.json`);
     if (!exists(file)) return;
     const tree = readJson(file);
-    const next = addBlock(tree);
+    // D33: a block an earlier version put straight under Spaces goes into its column, once.
+    const next = addBlock(tree) ?? groupBlock(tree);
     if (!next) {
       if (!modReferences({ x: tree }, FEATURES[feature].mod).length) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
       return;
