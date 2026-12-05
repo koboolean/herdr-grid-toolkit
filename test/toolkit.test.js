@@ -1977,7 +1977,7 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
   // A layout from before D26: one block draws Changes and Git.
   const added = structuredClone(split);
   findNode(added, "toolkit-status").children = findNode(added, "toolkit-status").children.filter((c) => c.id !== "tg-git-log-button");
-  const render = async ({ mod = true, panels = [], tree = added, part = null } = {}) => {
+  const render = async ({ mod = true, panels = [], tree = added, part = null, early = null } = {}) => {
     const texts = [], clicks = {}, runs = [];
     let last = null, size = null;
     const element = new Proxy({}, { get: (_t, name) => (...args) => {
@@ -1999,6 +1999,8 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
     const view = new View();
     const tasks = [];
     view.init({}, { notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => tasks.push(fn({ notify() {} })) });
+    // `early`: the first frame and its measure come before the look at herdr-git's Mod (an app start).
+    if (early) { view.render({}); size(early); }
     await Promise.all(tasks);
     view.render({});
     // The branch widget's show/hide (D21) is checked on its own below; here only the buttons' steps.
@@ -2030,8 +2032,7 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
   fit.size({ width: 144, height: 26 });
   assert.deepEqual(fit.runs, [], "150 px already holds it: no write");
   const gone = await render({ mod: false });
-  gone.size({ width: 0, height: 0 });
-  assert.deepEqual(JSON.parse(JSON.stringify(gone.runs)), [["layout.resize", { id: "tg-git-buttons", px: 0 }]], "nothing shown: no gap left");
+  assert.deepEqual(JSON.parse(JSON.stringify(gone.runs)), [["layout.resize", { id: "tg-git-buttons", px: 0 }]], "nothing shown: no gap left, at the look (D38)");
   // D19: the row meter's call decides how they show.
   const roomed = async (room) => {
     const r = await (async () => { sharedRoom = room; try { return await render(); } finally { sharedRoom = undefined; } })();
@@ -2053,6 +2054,19 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
   findNode(narrow, "tg-git-buttons").size = { px: 0 };
   assert.deepEqual(JSON.parse(JSON.stringify((await render({ tree: narrow })).runs)), [["layout.resize", { id: "tg-git-buttons", px: 150 }]],
     "herdr-git back: room first, then measured");
+  // D38: a block that draws nothing (Herdr's tab bar has Changes, Git in its own block) gets no room, and
+  // one left wide gives it back once herdr-git is known, from the measure taken before that.
+  const quiet = structuredClone(split);
+  findNode(quiet, "tg-git-buttons").size = { px: 0 };
+  assert.deepEqual((await render({ tree: quiet, panels: ["files", "changes"] })).runs, [], "nothing to draw: no room made");
+  const wide = structuredClone(split);
+  findNode(wide, "tg-git-buttons").size = { px: 150 };
+  assert.deepEqual(JSON.parse(JSON.stringify((await render({ tree: wide, panels: ["files", "changes"], early: { width: 0, height: 0 } })).runs)),
+    [["layout.resize", { id: "tg-git-buttons", px: 0 }]], "an empty 150 px gap after a start closes");
+  // A block that draws Git keeps its room though its first measure (before herdr-git was known) was 0.
+  const started = await render({ tree: split, part: "log", panels: ["files", "changes"], early: { width: 0, height: 0 } });
+  assert.deepEqual(started.runs, [], "the Git button's block is not closed");
+  assert.deepEqual(started.texts, ["Git"]);
 });
 
 test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) => {
@@ -2107,6 +2121,36 @@ test("Grid (D9): a frame while the leave is still being written doesn't pull the
   await show(pick);                                                               // an agent's status redraws every Mod
   assert.deepEqual(grid.runs, [], "the pick stays shown");
   assert.equal(grid.shares.filter((key) => key === "terminal-grid.focus-empty").length, 0, "no empty cell is asked for the keyboard");
+});
+
+test("Grid (D37): a smaller size or another cell zoomed takes the keyboard's cell off screen: the Grid stays and a shown cell gets it", async () => {
+  for (const hide of [(state) => setPreset(state, "1x1"), (state) => ({ ...state, zoom: 0 })]) {
+    const state = assign(assign(setPreset(normalize(), "1x2"), 0, ref(1)), 1, ref(2));
+    const grid = gridHarness(state);
+    grid.tree = setIntegratedMode(installGrid(original), state, true, 13);
+    const bar = grid.bar();
+    const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+    const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+    await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+    await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+    grid.state = hide(state);
+    grid.tree = setIntegratedMode(installGrid(original), grid.state, true, 13);
+    grid.runs.length = 0;
+    await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "t2" });        // Herdr moved it to the hidden pane
+    assert.equal(grid.active(), true, "no pick: the Grid stays");
+    assert.deepEqual(JSON.parse(JSON.stringify(grid.runs.at(-1))), ["pane.focus", { terminal: "t1" }], "the cell still shown gets the keyboard");
+    assert.equal(grid.state.cells[1].address, "t2", "the hidden cell keeps its terminal");
+  }
+});
+
+test("Grid (D39): pick with cell 1 removed and every shown cell full opens the picker for a cell that is shown", async () => {
+  const state = { ...assign(assign(setPreset(normalize(), "1x3"), 1, ref(1)), 2, ref(2)), removed: [0] };
+  const grid = gridHarness(state);
+  grid.tree = setIntegratedMode(installGrid(original), state, true, 13);
+  await grid.bar().command("pick", asyncCx(grid.clock));
+  assert.equal(grid.overlays.length, 1);
+  assert.equal(grid.overlays[0].props.cell, 1, "the first cell shown, not the removed one");
+  assert.deepEqual(JSON.parse(JSON.stringify(grid.state ?? state)).removed, [0], "nothing restored");
 });
 
 test("Grid (D9-1): re-picking the agent already shown leaves the Grid; a closed cell or a moment without focus doesn't", async () => {

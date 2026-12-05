@@ -296,6 +296,11 @@ function firstEmptyCell(tree) {
   return first;
 }
 
+/** Herdr's tab bar shows its own Changes button (`workspace.panels`), which opens the same panel. */
+function herdrShowsChanges() {
+  return (shared("workspace.panels") ?? ["files", "changes"]).includes("changes");
+}
+
 function backTarget() {
   return load().back || props()?.back || "main";
 }
@@ -320,8 +325,12 @@ export default class TerminalGrid extends View {
         const found = await readTextFile(`${appHome()}/mods/git-tools/mod.json`).catch(() => null);
         if ((found !== null) !== this.gitMod) {
           this.gitMod = found !== null;
-          // Back from 0 px: room for the buttons first, then fitGit measures them.
-          if (this.gitMod && !findNode(layout(), this.gitBlock())?.size?.px) run("layout.resize", { id: this.gitBlock(), px: this.gitBlock() === GIT_BUTTONS ? 150 : 60 });
+          // Back from 0 px: room for the buttons first, then fitGit measures them. D38: a block that draws
+          // nothing gets none, and one left wide (its first measure came before herdr-git was known) closes.
+          const px = findNode(layout(), this.gitBlock())?.size?.px;
+          const draws = this.gitMod && this.drawsGit();
+          if (draws && !px) run("layout.resize", { id: this.gitBlock(), px: this.gitBlock() === GIT_BUTTONS ? 150 : 60 });
+          else if (!draws) this.fitGit(0);
           cx.notify();
         }
         // herdr-git's branch widget (D21) shows only while its Mod is there (authored hidden); the Changes
@@ -437,8 +446,10 @@ export default class TerminalGrid extends View {
     } else if (command === "close") {
       if (at >= 0) save(closeCell(state, at));
     } else if (command === "pick") {
+      // D39: with no empty cell, the first cell shown (slot 0 may be removed); never a removed one.
       const empty = state.cells.findIndex((ref, i) => !ref && visibleSlot(state, i));
-      openPicker(at >= 0 ? at : empty >= 0 ? empty : 0);
+      const target = at >= 0 ? at : empty >= 0 ? empty : visibleRows(state).flat()[0];
+      if (target !== undefined) openPicker(target);
     } else if (command === "fill") {
       save(fill(state, shells()));
     } else if (command === "back") {
@@ -729,9 +740,10 @@ export default class TerminalGrid extends View {
     if (!now.pane) return;
     if (before === undefined || !seenOnGrid) { this.secureKeyboard(now); return; }
     // D24: a cell the Grid itself emptied (Clear, ×) loses its block, and Herdr moves the keyboard to a
-    // pane: that is no pick. D9-1 counts only while the cell still shows that terminal.
-    const shown = cell && load().cells.some((ref) => ref?.address === cell);
-    if (before === selection && !(shown && shells().some((shell) => shell.address === cell))) { this.secureKeyboard(now); return; }
+    // pane: that is no pick. D9-1 counts only while the cell still shows that terminal on screen (D37: a
+    // smaller size or another cell zoomed hides it, and that is no pick either).
+    const shown = cell && gridShells().some((shell) => shell.address === cell);
+    if (before === selection && !shown) { this.secureKeyboard(now); return; }
     const inGrid = gridShells();
     const changed = before !== selection;
     const target = inGrid.find((item) => item.address === now.terminal)
@@ -839,7 +851,7 @@ export default class TerminalGrid extends View {
     const t = theme();
     const tree = layout();
     const panel = findNode(tree, "panel"), body = findNode(tree, "panel-body"), log = findNode(tree, "git-log");
-    const herdrChanges = (shared("workspace.panels") ?? ["files", "changes"]).includes("changes");
+    const herdrChanges = herdrShowsChanges();
     // A narrow window (D19, the row meter's call): icons only (the tooltips keep the names), then none,
     // so Herdr's tab bar beside them keeps room for its tabs and, on Windows, its window buttons.
     const room = shared(ROOM_KEY) ?? "labels";
@@ -877,6 +889,12 @@ export default class TerminalGrid extends View {
     const now = findNode(layout(), this.gitBlock())?.size?.px;
     if (now === undefined || Math.abs(now - px) <= 1) return;
     run("layout.resize", { id: this.gitBlock(), px });
+  }
+
+  /** D38: whether this Git block draws a button with herdr-git there (room aside): Git, or Changes while
+   *  Herdr's tab bar doesn't show its own. */
+  drawsGit() {
+    return this.gitBlock() === GIT_LOG_BUTTON || !findNode(layout(), GIT_LOG_BUTTON) || !herdrShowsChanges();
   }
 
   /** D26: which block this Git copy is: the Git button's own (`part: "log"`), else the Git buttons' block. */
@@ -1050,7 +1068,7 @@ export default class TerminalGrid extends View {
     const { count } = dims(state.preset);
     const asked = props()?.cell;
     const firstEmpty = state.cells.findIndex((ref, i) => !ref && visibleSlot(state, i));
-    const cell = Number.isInteger(asked) ? asked : Math.max(0, firstEmpty);
+    const cell = Number.isInteger(asked) ? asked : firstEmpty >= 0 ? firstEmpty : visibleRows(state).flat()[0];
     const query = this.search.value().trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list = shells().filter(shell => {
       const label = [shell.spaceName, shell.tabName, shellName(shell), shell.program?.name, shell.machine].join(" ").toLowerCase();
