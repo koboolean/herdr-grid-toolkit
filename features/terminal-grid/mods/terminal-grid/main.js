@@ -274,6 +274,12 @@ function gridShells() {
     .filter((item) => item && blockShown(tree, item.address));
 }
 
+/** D35: an empty-cell keyboard request is spent once taken and void once a cell shows a terminal or
+ *  the Grid is left: dropped from the shared state, so no later empty cell (a new block after ×) takes it. */
+function dropEmptyAsk() {
+  if (shared(EMPTY_FOCUS_KEY)) setShared(EMPTY_FOCUS_KEY, null);
+}
+
 /** D35: the first empty cell on screen (its Mod block), or -1. */
 function firstEmptyCell(tree) {
   let first = -1;
@@ -698,9 +704,9 @@ export default class TerminalGrid extends View {
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid()) { this.follow = null; this.emptyAsked = null; return; }
+    if (!onGrid()) { this.follow = null; this.emptyAsked = null; dropEmptyAsk(); return; }
     if (!now.pane) this.emptyAsked = null;
-    if (this.cellFocus) this.lastCell = this.cellFocus;
+    if (this.cellFocus) { this.lastCell = this.cellFocus; dropEmptyAsk(); }
     const follow = this.follow;
     if (follow) {
       const settled = !now.pane && now.terminal === follow.terminal && now.space === follow.space && now.tab === follow.tab;
@@ -738,7 +744,7 @@ export default class TerminalGrid extends View {
    *  D9/D34 decide those before this. */
   secureKeyboard(now) {
     const cells = gridShells();
-    if (cells.length) { this.showCell(cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
+    if (cells.length) { dropEmptyAsk(); this.showCell(cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
     if (this.emptyAsked === now.pane) return;
     this.emptyAsked = now.pane;
     setShared(EMPTY_FOCUS_KEY, { at: Date.now() });
@@ -1005,11 +1011,14 @@ export default class TerminalGrid extends View {
     const t = theme();
     const cell = props()?.cell ?? 0;
     const state = load();
-    // D35: the bar asked for a safe keyboard holder (no cell shows a terminal): the first empty cell takes it.
+    // D35: the bar asked for a safe keyboard holder (no cell shows a terminal): the first empty cell takes
+    // it and spends it. A request no longer valid (a cell shows a terminal, the Grid left) is dropped untaken.
     const ask = shared(EMPTY_FOCUS_KEY);
-    if (ask?.at && ask.at !== this.asked && onGrid() && firstEmptyCell(layout()) === cell) {
+    if (ask?.at && ask.at !== this.asked && firstEmptyCell(layout()) === cell) {
       this.asked = ask.at;
-      cx.timer.after(1, () => { if (this.keyboard && !this.keyboard.is_focused()) this.keyboard.focus(); });
+      const valid = onGrid() && !gridShells().length;
+      dropEmptyAsk();
+      if (valid) cx.timer.after(1, () => { if (this.keyboard && !this.keyboard.is_focused()) this.keyboard.focus(); });
     }
     const last = visibleRows(state).flat().length <= 1;
     const target = Boolean(drag?.moved && drag.target === cell);

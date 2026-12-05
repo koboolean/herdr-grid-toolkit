@@ -119,9 +119,13 @@ function gridHarness(initial) {
     View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
-    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : null,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
-    setShared: (key, value) => { harness.shares.push(key); if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address); },
+    setShared: (key, value) => {
+      harness.shares.push(value === null ? `${key}=null` : key);
+      if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address);
+      if (key === "terminal-grid.focus-empty") harness.emptyAsk = value;
+    },
     notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
     panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }, { terminal: ref(2).address, pane: ref(2).pane, tab: ref(2).tab }],
@@ -411,7 +415,7 @@ function renderTexts(file, role, sharedState, extra = {}) {
   const make = (id) => { lastId = id; return element; };
   const a = ref(1);
   const state = assign(setPreset(normalize(), "2x2"), 0, a);
-  const writes = [], runs = [];
+  const writes = [], runs = [], timers = [];
   const bindings = {
     ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
     View: class {}, Button: { new: make }, div: () => element, svg: () => element, image: () => element, h_flex: () => element, v_flex: () => element,
@@ -428,11 +432,11 @@ function renderTexts(file, role, sharedState, extra = {}) {
   const View = loadMod(file, bindings);
   const view = new View();
   view.role = role; view.gone = {}; view.search = { value: () => "" };
-  const cx = { notify() {}, stop_propagation() {}, timer: { after() {}, every() {} }, spawn() {}, focus_handle: () => ({}) };
+  const cx = { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => { timers.push(fn); }, every() {} }, spawn() {}, focus_handle: () => ({}) };
   view.init?.({}, cx);
   view.role = role;
   view.render(cx);
-  return { texts, clicks, writes, runs, cx, view, store: sharedState };
+  return { texts, clicks, writes, runs, timers, cx, view, store: sharedState };
 }
 
 test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
@@ -2322,9 +2326,59 @@ test("Grid (D35): the keyboard never stays on a terminal hidden behind the Grid"
 
   // The empty cell: only the first one on screen takes the keyboard, once per request.
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
-  const store = new Map([["terminal-grid.focus-empty", { at: 5 }]]);
-  assert.equal(renderTexts(GRID, "empty", store, { cell: 1 }).view.asked, 5, "the first empty cell (cell 0 shows a terminal)");
-  assert.equal(renderTexts(GRID, "empty", store, { cell: 2 }).view.asked, undefined, "not the others");
+  // (The screen's cell 0 is a terminal block; the saved Grid has no terminal left.)
+  const store = new Map([[gridCore.STATE_KEY, setPreset(normalize(), "2x2")], ["terminal-grid.focus-empty", { at: 5 }]]);
+  assert.equal(renderTexts(GRID, "empty", store, { cell: 2 }).timers.length, 0, "not the others");
+  assert.deepEqual(store.get("terminal-grid.focus-empty"), { at: 5 }, "the others leave it");
+  assert.equal(renderTexts(GRID, "empty", store, { cell: 1 }).timers.length, 1, "the first empty cell");
+});
+
+test("Grid (D35): an empty-cell keyboard request is taken once, and never once a cell shows a terminal or the Grid is left", async () => {
+  // Seen on Windows: × on the keyboard's cell, with an earlier request still in the shared state. The
+  // new empty block in that cell (a new view, nothing taken yet) took the old request and the keyboard,
+  // while Herdr's focus said the cell left: the keys typed there reached no terminal.
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const KEY = "terminal-grid.focus-empty";
+  const emptyGrid = setPreset(normalize(), "2x2");
+  // Taken: the request is spent, so a later empty cell (a new block, a new view) finds none.
+  const store = new Map([[gridCore.STATE_KEY, emptyGrid], [KEY, { at: 5 }]]);
+  assert.equal(renderTexts(GRID, "empty", store, { cell: 1 }).timers.length, 1, "the first empty cell takes it");
+  assert.equal(store.get(KEY), null, "and spends it");
+  assert.equal(renderTexts(GRID, "empty", store, { cell: 1 }).timers.length, 0, "a new empty cell: nothing to take");
+  // Void: a cell still shows a terminal (the cell left after ×). Not taken, dropped; no time limit.
+  const stale = new Map([[KEY, { at: 7 }]]);
+  const left = renderTexts(GRID, "empty", stale, { cell: 1 });
+  assert.equal(left.timers.length, 0, "the keyboard stays with the terminal's cell");
+  assert.equal(stale.get(KEY), null, "the old request is dropped");
+
+  // The bar drops a request still waiting once a cell has the keyboard (a terminal added to the empty
+  // Grid), once a cell shows a terminal, and once the Grid is left, so none reaches the next Grid.
+  const two = assign(assign(normalize(), 0, ref(1)), 1, ref(2));
+  const grid = gridHarness(gridCore.clearCells(two));
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.ok(grid.emptyAsk?.at, "an empty Grid asks");
+  grid.state = two;
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  assert.equal(grid.emptyAsk, null, "a cell took the keyboard: dropped");
+  grid.state = gridCore.clearCells(two);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.ok(grid.emptyAsk?.at);
+  grid.state = two;
+  grid.runs.splice(0);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.equal(grid.emptyAsk, null, "a cell shows a terminal again: dropped, that cell gets the keyboard");
+  assert.deepEqual(JSON.parse(JSON.stringify(grid.runs.splice(0))).at(-1), ["pane.focus", { terminal: "t1" }]);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  grid.state = gridCore.clearCells(two);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.ok(grid.emptyAsk?.at);
+  await bar.command("leave", cx);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.equal(grid.emptyAsk, null, "the Grid left: dropped");
 });
 
 test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the Grid's shape, and an empty saved Grid still comes straight back", async () => {
