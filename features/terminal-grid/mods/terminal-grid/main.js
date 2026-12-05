@@ -62,6 +62,8 @@ function cancelDrag(cx) {
   cx?.notify();
 }
 const FOCUS_KEY = "terminal-grid.focus";
+/** D35: asks the Grid's first empty cell to take the keyboard, so no terminal hidden behind the Grid has it. */
+const EMPTY_FOCUS_KEY = "terminal-grid.focus-empty";
 /** D19: how the Git buttons show in the top row ("labels" | "icons" | "hidden"), set by the row meter. */
 const ROOM_KEY = "terminal-grid.top-room";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
@@ -272,6 +274,22 @@ function gridShells() {
     .filter((item) => item && blockShown(tree, item.address));
 }
 
+/** D35: the first empty cell on screen (its Mod block), or -1. */
+function firstEmptyCell(tree) {
+  let first = -1;
+  const walk = (node) => {
+    if (!node || node.hidden) return;
+    if (node.content?.mod === MOD && node.content.props?.role === "empty") {
+      const cell = node.content.props.cell ?? 0;
+      if (first < 0 || cell < first) first = cell;
+    }
+    if (node.type === "stack") return walk(node.children?.find((child) => child.id === node.active));
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(tree);
+  return first;
+}
+
 function backTarget() {
   return load().back || props()?.back || "main";
 }
@@ -285,6 +303,7 @@ export default class TerminalGrid extends View {
       if (props()?.overlay && !checking()) this.search.focus();
     }
     if (this.role === "header") this.dragFocus = cx.focus_handle();
+    if (this.role === "empty") this.keyboard = cx.focus_handle();
     this.applied = null;
     this.tries = 0;
     this.gone = {};
@@ -679,7 +698,8 @@ export default class TerminalGrid extends View {
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid()) { this.follow = null; return; }
+    if (!onGrid()) { this.follow = null; this.emptyAsked = null; return; }
+    if (!now.pane) this.emptyAsked = null;
     if (this.cellFocus) this.lastCell = this.cellFocus;
     const follow = this.follow;
     if (follow) {
@@ -697,17 +717,31 @@ export default class TerminalGrid extends View {
       if (shell && (shell.space !== now.space || shell.tab !== now.tab)) this.showCell(shell, now);
       return;
     }
-    if (before === undefined || !seenOnGrid || !now.pane) return;
+    if (!now.pane) return;
+    if (before === undefined || !seenOnGrid) { this.secureKeyboard(now); return; }
     // D24: a cell the Grid itself emptied (Clear, ×) loses its block, and Herdr moves the keyboard to a
     // pane: that is no pick. D9-1 counts only while the cell still shows that terminal.
     const shown = cell && load().cells.some((ref) => ref?.address === cell);
-    if (before === selection && !(shown && shells().some((shell) => shell.address === cell))) return;
+    if (before === selection && !(shown && shells().some((shell) => shell.address === cell))) { this.secureKeyboard(now); return; }
     const inGrid = gridShells();
     const changed = before !== selection;
     const target = inGrid.find((item) => item.address === now.terminal)
       ?? (changed ? inGrid.find((item) => item.tab === now.tab) ?? inGrid.find((item) => item.space === now.space) : undefined);
     if (target) { this.showCell(target, now); return; }
     cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
+  }
+
+  /** D35: in Grid mode a tab's pane is behind the Grid, so a keyboard left on one (a cell the Grid
+   *  emptied, a cell whose terminal ended, a Grid entered with nothing to focus) would type into a
+   *  terminal nobody sees. It goes to a cell still showing a terminal, else to the first empty cell
+   *  (a Mod element: keys reach no terminal), asked once per pane that took it. Not for picks:
+   *  D9/D34 decide those before this. */
+  secureKeyboard(now) {
+    const cells = gridShells();
+    if (cells.length) { this.showCell(cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
+    if (this.emptyAsked === now.pane) return;
+    this.emptyAsked = now.pane;
+    setShared(EMPTY_FOCUS_KEY, { at: Date.now() });
   }
 
   /** D34: shows a cell's shell in Herdr's selection (space, tab) and gives the cell the keyboard. */
@@ -967,13 +1001,19 @@ export default class TerminalGrid extends View {
 
   // ---- empty cell -------------------------------------------------------------------------
 
-  empty() {
+  empty(cx) {
     const t = theme();
     const cell = props()?.cell ?? 0;
     const state = load();
+    // D35: the bar asked for a safe keyboard holder (no cell shows a terminal): the first empty cell takes it.
+    const ask = shared(EMPTY_FOCUS_KEY);
+    if (ask?.at && ask.at !== this.asked && onGrid() && firstEmptyCell(layout()) === cell) {
+      this.asked = ask.at;
+      cx.timer.after(1, () => { if (this.keyboard && !this.keyboard.is_focused()) this.keyboard.focus(); });
+    }
     const last = visibleRows(state).flat().length <= 1;
     const target = Boolean(drag?.moved && drag.target === cell);
-    return this.dropTarget(v_flex().id(`tg-empty-root-${cell}`).size_full()
+    return this.dropTarget(v_flex().id(`tg-empty-root-${cell}`).size_full().when(Boolean(this.keyboard), el => el.track_focus(this.keyboard))
       .bg(target ? t.accent + "22" : t.background).border_1().border_color(target ? t.accent : "#00000000")
       .child(h_flex().h(26).flex_none().justify_end()
         .child(Button.new(`tg-remove-${cell}`).size(24).disabled(last).text_color(last ? t.dim : t.muted)
@@ -1067,7 +1107,7 @@ export default class TerminalGrid extends View {
     if (this.role === "clear-cells") return this.clearConfirm();
     if (this.role === "cell-actions") return this.cellMenu();
     if (this.role === "header") return this.header();
-    if (this.role === "empty") return this.empty();
+    if (this.role === "empty") return this.empty(cx);
     return this.picker();
   }
 }

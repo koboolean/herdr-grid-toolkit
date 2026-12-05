@@ -141,5 +141,12 @@
   - 변경 후(`npm test` 97건 모두 통과) `update terminal-grid`(백업 1개, `herdr-app check` 통과), 실제 마우스 클릭으로: 셀 클릭 6번 모두 그 셀의 Space가 Spaces 사이드바에서 선택되고(탭도 선택) 키보드는 셀에 남았으며 Grid가 유지됐습니다. 셀이 보여 주는 Space 2개(사이드바)와 Agent 2개(Agents 목록)를 선택하면 Grid가 유지되고 그 셀로 키보드가 갔습니다. 셀이 보여 주지 않는 Space와 Agent는 Grid를 종료하고 그 대상을 표시했습니다. 상단 행의 Grid 버튼으로 나가면 선택돼 있던 셀의 Space, 탭, Pane이 표시됐습니다.
   - 같은 셀에 포커스를 둔 Grid로 되돌렸고, 셀과 Grid 상태는 그대로입니다.
   - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
+- macOS 27.2, Herdr 0.1.20, M3 Max, D35(Grid 뒤에 숨은 터미널로 키보드 입력 방지), 사용 중인 환경과 검증용 Space·zsh Shell(검증 후 닫음):
+  - `npm test` 98건 모두 통과, `update terminal-grid`(백업 1개, `herdr-app check` 통과).
+  - 키보드가 없는 셀 제거는 포커스를 유지했고, 키보드가 있는 셀 제거는 남은 셀로 옮겼습니다. 마지막 셀 제거, Clear All, 빈 Grid 진입 모두 Grid가 유지됐습니다.
+  - 이때 Herdr `status`는 숨은 Pane을 계속 보고하므로 입력은 검증용 Shell로만 확인했습니다. 셀에서는 입력이 들어갔고, 셀을 비운 뒤(×, Clear All) 입력한 글자는 어디에도 들어가지 않았으며 Cmd+Option+G는 Herdr에 전달됐습니다. 이전 빌드(D34)로 같은 단계를 반복해도 숨은 Shell에 글자가 들어가지 않아, macOS에서는 입력 누출이 재현되지 않았습니다. D35의 효과는 Windows 보고로만 확인됩니다.
+  - 빈 Grid에 터미널을 추가하면 그 셀로 포커스가 갔고, 빈 Grid에서 사이드바 Agent를 선택하면 그 Agent로 Grid를 나갔으며, Grid 종료는 선택한 셀의 Pane(빈 Grid는 Herdr 기본 포커스)을 표시했습니다.
+  - 셀 t1, t1c를 `terminal-grid.show-*`로 복원했고 크기, 비율, 글자 크기, 제거한 셀은 그대로입니다. 4번 슬롯의 터미널(t3b)은 검증 전에 종료돼 Grid가 해제했으므로 복원하지 않았습니다. 일반 모드, infra-worker로 되돌렸고 검증용 Shell 외의 터미널에는 아무것도 입력하지 않았습니다.
+  - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
