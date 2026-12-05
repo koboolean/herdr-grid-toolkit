@@ -141,5 +141,18 @@
   - 변경 후(`npm test` 97건 모두 통과) `update terminal-grid`(백업 1개, `herdr-app check` 통과), 실제 마우스 클릭으로: 셀 클릭 6번 모두 그 셀의 Space가 Spaces 사이드바에서 선택되고(탭도 선택) 키보드는 셀에 남았으며 Grid가 유지됐습니다. 셀이 보여 주는 Space 2개(사이드바)와 Agent 2개(Agents 목록)를 선택하면 Grid가 유지되고 그 셀로 키보드가 갔습니다. 셀이 보여 주지 않는 Space와 Agent는 Grid를 종료하고 그 대상을 표시했습니다. 상단 행의 Grid 버튼으로 나가면 선택돼 있던 셀의 Space, 탭, Pane이 표시됐습니다.
   - 같은 셀에 포커스를 둔 Grid로 되돌렸고, 셀과 Grid 상태는 그대로입니다.
   - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
+- Windows 11 (26300), Herdr 0.1.20, Windows PowerShell 5.1, `2b278c7`의 D34(Grid와 Spaces 사이드바):
+  - `npm test` 97건 중 96건 통과, 1건 건너뜀(`/bin/sh` 전용 Machine Login 래퍼 테스트). `update terminal-grid`(백업 1개, `herdr-app check` 통과, 설치된 Mod 파일이 저장소와 같음).
+  - 저장된 Grid 상태가 없어서 사용자 승인을 받아 2x2 Grid에 세 Space의 셀 3개를 두었습니다: PowerShell 터미널이 있는 새 로컬 Space, 연결된 Machine의 Agent(`koboolean-m1/...`), 로컬 Agent. 두 번째 새 로컬 Space는 Grid에 넣지 않았습니다.
+  - 아래는 모두 Win32 실제 마우스·키 입력으로 관찰했고, 단계마다 `herdr-app status`와 레이아웃 파일을 기록했습니다.
+  - 셀 3개를 각각 2번씩 클릭하면 셀의 Space와 탭이 선택되고(Spaces 사이드바에 표시, 원격 Space는 Machine 접두어 포함) 키보드는 셀(`tg-term-*`)에 남았으며 Grid가 유지됐습니다. 클릭 후 약 40ms부터 `herdr-app status`를 연속으로 읽어도 중간 값은 없었고, 클릭 직후 입력한 글자는 검증용 터미널의 셀에 들어갔습니다.
+  - 셀이 보여 주는 Space(원격 포함)를 사이드바에서, 셀이 보여 주는 Agent(이미 표시 중인 Agent 재선택 포함)를 Agents 목록에서 고르면 Grid가 유지되고 그 셀로 키보드가 갔습니다.
+  - 셀이 보여 주지 않는 Space와, 셀을 비운 뒤 다른 셀에서 고른 셀에 없는 Agent(2번)는 Grid를 종료하고 그 대상을 표시했습니다.
+  - 셀을 클릭한 뒤 Ctrl+Shift+G, Grid 버튼, 터미널 아이콘으로 각각 나가면 그 셀의 Space, 탭, 실제 Pane이 표시됐습니다.
+  - Alt+Left/Right와 Alt+J/K로 셀 사이를 이동했고(가장자리 너머나 빈 셀로는 이동하지 않음) 이동할 때마다 Space가 따라 바뀌고 Grid가 유지됐습니다. Windows의 Herdr는 Alt+Up/Down을 `pane.go`가 아닌 `agent.prev`/`agent.next`에 묶어 두므로 이 키는 이전·다음 Agent를 선택하며, 셀이 보여 주는 Agent를 고르면 Grid가 그 셀에서 유지됐습니다.
+  - 셀의 `×`와 Clear All 후에도 Grid와 모든 터미널이 유지됐습니다. 키보드가 있던 셀을 `×`로 비우면 Herdr가 키보드를 Grid 뒤의 그 터미널 Pane으로 옮깁니다(D24, 설계대로).
+  - Grid 툴바의 최대화/복원, 최소화 버튼이 동작했고 창은 다시 최대화했습니다. 상단 행의 herdr-git Changes 버튼은 Grid와 키보드를 유지한 채 패널을 열고 닫았습니다(Windows에서 알려진 herdr-git `env` 알림).
+  - 복원: 셀 할당 해제, 검증용 Space 2개 닫음(Herdr의 최근 목록에는 남음), 시작 때처럼 일반 모드에서 로컬 Agent의 Space, 탭, Pane 표시, 오류 없음. `terminal-grid.state`에는 빈 2x2 Grid가 남았습니다(시작 때는 없음).
+  - 여기서 확인하지 않음: 화면 캡처와 status로 보이는 것 이상의 클릭과 사이드바 표시 사이 번쩍임, Grid 툴바의 Files(사용자 `workspace.panels`가 비어 있어 두 바 모두 Files·Changes를 그리지 않음), 창 닫기 버튼(누르지 않음), 셀이 보여 주는 Space 안의 다른 Agent를 다시 고르는 D9-1(한 Space에 Agent가 둘인 환경 없음), PowerShell 7.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
