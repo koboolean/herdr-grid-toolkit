@@ -136,5 +136,10 @@
   - 수정 후(`npm test` 96건 모두 통과) 사용 중인 환경에서 `update all`이 `grid-toolkit`과 `git-tools`의 블록과 Spaces를 `toolkit-spaces` 열로 옮겼습니다(백업 1개, 두 파일의 다른 부분은 변경 없음). 로그인이 필요한 Machine의 Machine Login 행이 Spaces 아래에 다시 표시됐고, 경계선을 아래로 100px, 위로 150px 드래그하면 포인터를 따라 움직였습니다(Herdr가 `toolkit-spaces`, `agents` 가중치를 저장). 1:1로 되돌렸습니다.
   - Grid 모드 진입·종료 후에도 열이 유지됐고, 반복 업데이트는 변경과 백업이 없었습니다. 단축키, 설정, `main`, Claude Code 설정, Grid 상태, 터미널 9개, Machine(`needs_login`)이 그대로였고 두 Mod 모두 `herdr-app check`를 통과했습니다.
   - 여기서 확인하지 않음: Windows.
+- macOS 27.2, Herdr 0.1.20, M3 Max, D34(Grid와 Spaces 사이드바), 사용 중인 환경(세 Space의 셀 3개가 있는 2x3 Grid):
+  - 먼저 설치된 사본에 넣은 프로토타입으로, `space.select`만 실행하거나 밖에서 `pane.focus {terminal}`을 이어 실행하면 Grid가 종료되고(D9), bar가 직접 처리하면 유지되는 것을 확인했습니다.
+  - 변경 후(`npm test` 97건 모두 통과) `update terminal-grid`(백업 1개, `herdr-app check` 통과), 실제 마우스 클릭으로: 셀 클릭 6번 모두 그 셀의 Space가 Spaces 사이드바에서 선택되고(탭도 선택) 키보드는 셀에 남았으며 Grid가 유지됐습니다. 셀이 보여 주는 Space 2개(사이드바)와 Agent 2개(Agents 목록)를 선택하면 Grid가 유지되고 그 셀로 키보드가 갔습니다. 셀이 보여 주지 않는 Space와 Agent는 Grid를 종료하고 그 대상을 표시했습니다. 상단 행의 Grid 버튼으로 나가면 선택돼 있던 셀의 Space, 탭, Pane이 표시됐습니다.
+  - 같은 셀에 포커스를 둔 Grid로 되돌렸고, 셀과 Grid 상태는 그대로입니다.
+  - 여기서 확인하지 않음: Windows, 연결된 Machine의 셀.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.

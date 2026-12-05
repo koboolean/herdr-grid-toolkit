@@ -112,6 +112,8 @@ const onGrid = () => standalone() || (integrated() && gridActive(layout()));
 // owner, its owner's close() releases it, and it expires on its own after WRITE_STALE.
 const WRITE_TIMEOUT = 5000;
 const WRITE_STALE = WRITE_TIMEOUT + 2000;
+/** D34: how long a space/tab change the bar made itself (following a cell) is not read as a pick. */
+const FOLLOW_MS = 2000;
 let layoutWrite = null;
 
 function writing() {
@@ -156,7 +158,8 @@ function writeLayout(tree, owner) {
   })();
 }
 
-async function toggleMode(cx, owner, active = !onGrid()) {
+/** `reveal` (leaving only, D34): the shell to show once normal tabs are back: its space, tab and pane. */
+async function toggleMode(cx, owner, active = !onGrid(), reveal = null) {
   await writeSettled(cx);
   if (!integrated() || active === onGrid()) return;
   cancelDrag();
@@ -171,7 +174,13 @@ async function toggleMode(cx, owner, active = !onGrid()) {
     const slot = state.zoom ?? state.cells.findIndex((ref, index) => ref && index < count);
     if (slot >= 0) focusCell(state, slot);
   }
-  return writeLayout(tree, owner);
+  const written = await writeLayout(tree, owner);
+  if (written && !active && reveal) {
+    run("space.select", { id: reveal.space });
+    run("tab.select", { id: reveal.tab });
+    run("pane.focus", { pane: reveal.pane });
+  }
+  return written;
 }
 
 /** "Language  English | 한국어": the Toolkit-wide choice, shown in each language's own name. */
@@ -255,6 +264,14 @@ function focusedSlot(state) {
   return slot >= 0 && slot < dims(state.preset).count ? slot : -1;
 }
 
+/** D34: the live shells the Grid shows now (cells on screen: not hidden, not behind a zoomed cell). */
+function gridShells() {
+  const state = load(), tree = layout(), all = shells();
+  return state.cells.slice(0, dims(state.preset).count).filter(Boolean)
+    .map((ref) => all.find((item) => item.address === ref.address))
+    .filter((item) => item && blockShown(tree, item.address));
+}
+
 function backTarget() {
   return load().back || props()?.back || "main";
 }
@@ -334,7 +351,7 @@ export default class TerminalGrid extends View {
   command(command, cx) {
     if (command === "toggle") return this.switchMode(cx);
     if (command === "enter") return toggleMode(cx, this, true);
-    if (command === "leave") return toggleMode(cx, this, false);
+    if (command === "leave") return toggleMode(cx, this, false, this.gridShell());
     if (command === "even-cells") return this.evenCells(cx);
     if (command === "clear-cells") { save(clearCells(load())); return; }   // scripting; the popup asks first
     if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7), cx);
@@ -534,7 +551,7 @@ export default class TerminalGrid extends View {
    *  yet, the rows-and-columns picker opens. Sizes change later from the Grid toolbar's picker. */
   async switchMode(cx) {
     await writeSettled(cx);   // judged on the layout as it will be, not on one a write is still changing
-    if (onGrid()) return toggleMode(cx, this, false);
+    if (onGrid()) return toggleMode(cx, this, false, this.gridShell());
     if (!integrated() || shared(STATE_KEY) != null) return toggleMode(cx, this, true);
     this.openSizes();
   }
@@ -647,7 +664,13 @@ export default class TerminalGrid extends View {
    *  D23: only a change seen while the Grid shows counts. The bar renders when Herdr redraws it, so the
    *  selection it last saw may be from before the Grid was entered (another space picked meanwhile with
    *  no frame between: a locked screen, a hidden window, a command): the first look in Grid mode only
-   *  takes the selection as it is. */
+   *  takes the selection as it is.
+   *  D34: the Grid and Herdr's selection agree. A cell taking the keyboard shows its shell's space and
+   *  tab (the Spaces sidebar marks it), the keyboard staying in the cell. A pick of something the Grid
+   *  shows keeps the Grid and gives that cell the keyboard: the picked terminal's cell, else (the space
+   *  or tab changed) a cell of the picked tab, else of the picked space. Only a pick the Grid doesn't
+   *  show leaves (D9, D9-1). The bar's own changes are no pick: while one settles (`follow`, at most
+   *  FOLLOW_MS) the keyboard landing on a pane is sent back to the cell. */
   followSelection(cx) {
     const now = focused();
     if (!now) return;
@@ -656,12 +679,51 @@ export default class TerminalGrid extends View {
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid() || before === undefined || !seenOnGrid || !now.pane) return;
+    if (!onGrid()) { this.follow = null; return; }
+    if (this.cellFocus) this.lastCell = this.cellFocus;
+    const follow = this.follow;
+    if (follow) {
+      const settled = !now.pane && now.terminal === follow.terminal && now.space === follow.space && now.tab === follow.tab;
+      const elsewhere = !now.pane && now.terminal && now.terminal !== follow.terminal;   // another cell picked meanwhile
+      if (!settled && !elsewhere && Date.now() < follow.until) {
+        if (now.pane) run("pane.focus", { terminal: follow.terminal });
+        return;
+      }
+      this.follow = null;
+      if (settled) return;
+    }
+    if (this.cellFocus) {
+      const shell = shells().find((item) => item.address === now.terminal);
+      if (shell && (shell.space !== now.space || shell.tab !== now.tab)) this.showCell(shell, now);
+      return;
+    }
+    if (before === undefined || !seenOnGrid || !now.pane) return;
     // D24: a cell the Grid itself emptied (Clear, ×) loses its block, and Herdr moves the keyboard to a
     // pane: that is no pick. D9-1 counts only while the cell still shows that terminal.
     const shown = cell && load().cells.some((ref) => ref?.address === cell);
     if (before === selection && !(shown && shells().some((shell) => shell.address === cell))) return;
+    const inGrid = gridShells();
+    const changed = before !== selection;
+    const target = inGrid.find((item) => item.address === now.terminal)
+      ?? (changed ? inGrid.find((item) => item.tab === now.tab) ?? inGrid.find((item) => item.space === now.space) : undefined);
+    if (target) { this.showCell(target, now); return; }
     cx.timer.after(1, cx => cx.spawn(cx => toggleMode(cx, this, false)));
+  }
+
+  /** D34: shows a cell's shell in Herdr's selection (space, tab) and gives the cell the keyboard. */
+  showCell(shell, now) {
+    this.follow = { terminal: shell.address, space: shell.space, tab: shell.tab, until: Date.now() + FOLLOW_MS };
+    if (shell.space !== now.space) run("space.select", { id: shell.space });
+    if (shell.tab !== now.tab) run("tab.select", { id: shell.tab });
+    run("pane.focus", { terminal: shell.address });
+  }
+
+  /** D34: the shell the Grid has selected (the keyboard's cell, else the last one that had it), shown
+   *  when the Grid is left with its button, shortcut or command. */
+  gridShell() {
+    const now = focused();
+    const address = now && !now.pane && now.terminal ? now.terminal : this.lastCell;
+    return gridShells().find((item) => item.address === address) ?? null;
   }
 
   bar(cx) {

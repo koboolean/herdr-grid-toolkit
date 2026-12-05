@@ -111,7 +111,7 @@ function gridHarness(initial) {
   const shell = ref(1);
   const state = initial ?? assign(normalize(), 0, shell);
   const clock = { now: 1_000_000 };
-  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], focused: [], overlays: [], saved: true, clock };
+  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], focused: [], overlays: [], runs: [], saved: true, clock };
   const element = new Proxy({}, { get: () => () => element });
   const bindings = {
     ...gridCore, ...gridIntegration,
@@ -122,7 +122,7 @@ function gridHarness(initial) {
     shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
     setShared: (key, value) => { if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address); },
-    notify: notice => harness.notices.push(notice), run: () => {},
+    notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
     panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }, { terminal: ref(2).address, pane: ref(2).pane, tab: ref(2).tab }],
     machines: () => [],
@@ -2151,21 +2151,21 @@ test("Grid (D23): entering keeps the Grid when the space changed before it with 
   await bar.command("direction-left-pane", cx);
   await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
   assert.equal(grid.active(), true, "moving between cells keeps the Grid");
-  // D9 still: another space picked while the Grid shows.
-  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
+  // D9 still: another space picked while the Grid shows (one no cell shows: D34).
+  await show({ space: "s3", tab: "tab3", pane: "p3", terminal: "a3" });
   assert.equal(grid.active(), false, "another space picked in Grid mode leaves");
   // Back in, then the shown agent picked again (D9-1) still leaves.
   await bar.command("toggle", cx);
   assert.equal(grid.active(), true);
-  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
+  await show({ space: "s3", tab: "tab3", pane: "p3", terminal: "a3" });
   assert.equal(grid.active(), true, "re-entering in the same place stays");
-  await show({ space: "s2", tab: "tab2", pane: null, terminal: "t1" });
-  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  await show({ space: "s1", tab: "tab1", pane: "p-agent", terminal: "a1" });
   assert.equal(grid.active(), false, "re-picking the shown agent from a cell leaves (D9-1)");
   // And right after entering, another space picked once the Grid shows still leaves.
   await bar.command("enter", cx);
-  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
   await show({ space: "s3", tab: "tab3", pane: "p3", terminal: "a3" });
+  await show({ space: "s4", tab: "tab4", pane: "p4", terminal: "a4" });
   assert.equal(grid.active(), false, "a pick after the first Grid frame leaves");
   assert.deepEqual(gridIntegration.gridActive(grid.tree), false);
   assert.ok(findNode(grid.tree, "tg-grid-content"), "the Grid and its cells stay for next time");
@@ -2195,9 +2195,9 @@ test("Grid (D23): the Grid button and its toggle bring a saved Grid straight bac
   }
   assert.equal(cells(), shown, "rows, columns, cells and sizes the same each time");
   assert.equal(grid.overlays.length, 1, "no picker once a Grid is saved");
-  // Left by picking another space (D9): the Grid stays saved and comes back as it was.
+  // Left by picking another space (D9, one no cell shows): the Grid stays saved and comes back as it was.
   await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
-  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "a2" });
+  await show({ space: "s3", tab: "tab3", pane: "p3", terminal: "a3" });
   assert.equal(grid.active(), false);
   await bar.command("toggle", cx);
   assert.equal(grid.active(), true);
@@ -2213,6 +2213,64 @@ test("Grid (D23): the Grid button and its toggle bring a saved Grid straight bac
   const tools = renderTexts(GRID, "controls", new Map(), { integrated: false });
   tools.clicks["tg-presets"](null, tools.cx);
   assert.deepEqual(tools.runs, [["openOverlay", "presets"]]);
+});
+
+test("Grid (D34): a cell taking the keyboard shows its space and tab; a pick the Grid shows keeps the Grid; leaving shows the Grid's shell", async () => {
+  // Two cells: t1 (space s1, tab1) and t2 (space s2, tab2), as the harness's shells place them.
+  const two = assign(assign(normalize(), 0, ref(1)), 1, ref(2));
+  const grid = gridHarness(two);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  const runs = () => JSON.parse(JSON.stringify(grid.runs.splice(0)));
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  assert.deepEqual(runs(), [], "the cell's own space and tab already show");
+  // A click on t2's cell: its space and tab show (the Spaces sidebar marks it), the keyboard back in the cell.
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t2" });
+  assert.deepEqual(runs(), [["space.select", { id: "s2" }], ["tab.select", { id: "tab2" }], ["pane.focus", { terminal: "t2" }]]);
+  // Herdr moved the keyboard to tab2's pane on the way: the bar's own change, sent back, the Grid stays.
+  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "t2" });
+  assert.equal(grid.active(), true, "its own change is no pick");
+  assert.deepEqual(runs(), [["pane.focus", { terminal: "t2" }]]);
+  await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+  await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+  assert.deepEqual(runs(), [], "settled: nothing more");
+  // The sidebar: a space a cell shows keeps the Grid, its cell gets the keyboard.
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.equal(grid.active(), true, "a space in the Grid keeps the Grid");
+  assert.deepEqual(runs(), [["pane.focus", { terminal: "t1" }]]);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  // Picked by its space only (another tab or pane of it shown): that space's cell.
+  await show({ space: "s2", tab: "tab-other", pane: "p-other", terminal: "a-other" });
+  assert.equal(grid.active(), true);
+  assert.deepEqual(runs(), [["tab.select", { id: "tab2" }], ["pane.focus", { terminal: "t2" }]]);
+  await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+  // Re-picking, in the shown space, an agent no cell shows still leaves (D9-1); so does a space no cell shows.
+  await show({ space: "s2", tab: "tab2", pane: "p-agent", terminal: "a9" });
+  assert.equal(grid.active(), false, "an agent the Grid doesn't show: its tab");
+  assert.deepEqual(runs(), [], "a pick leaving shows what was picked, nothing else");
+  await bar.command("enter", cx);
+  await show({ space: "s2", tab: "tab2", pane: null, terminal: "t2" });
+  runs();
+  await show({ space: "s9", tab: "tab9", pane: "p9", terminal: "a9" });
+  assert.equal(grid.active(), false, "a space the Grid doesn't show: normal tabs");
+  assert.deepEqual(runs(), []);
+  // Leaving with the button, shortcut or command shows the Grid's selected shell: space, tab, pane.
+  await bar.command("enter", cx);
+  await show({ space: "s9", tab: "tab9", pane: "p9", terminal: "a9" });
+  await show({ space: "s9", tab: "tab9", pane: null, terminal: "t2" });
+  runs();
+  await bar.command("toggle", cx);
+  assert.equal(grid.active(), false);
+  assert.deepEqual(runs(), [["space.select", { id: "s2" }], ["tab.select", { id: "tab2" }], ["pane.focus", { pane: "p2" }]]);
+  // The keyboard off the cells at that moment (a toolbar, a popup): the last cell that had it.
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  grid.focus = { space: "s1", tab: "tab1", pane: null, terminal: null };
+  runs();
+  await bar.command("leave", cx);
+  assert.deepEqual(runs(), [["space.select", { id: "s1" }], ["tab.select", { id: "tab1" }], ["pane.focus", { pane: "p1" }]]);
 });
 
 test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the Grid's shape, and an empty saved Grid still comes straight back", async () => {

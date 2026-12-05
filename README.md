@@ -138,12 +138,13 @@ Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-
 
 ## Terminal Grid
 
-1. The grid icon in the top row (or in herdr-git's `git-tabs` row when integrated) opens the Grid. The first time, move the pointer over 1–10 rows and 1–10 columns and click to apply. After that the icon, Cmd+Option+G / Ctrl+Shift+G and `terminal-grid.toggle` bring the saved Grid straight back (rows and columns, cells, sizes, removed slots) and, in the Grid, go back to the tabs. Change rows and columns from the Grid toolbar's size button (`2×3 ▾` or `4 cells ▾`).
+1. The grid icon in the top row (or in herdr-git's `git-tabs` row when integrated) opens the Grid. The first time, move the pointer over 1–10 rows and 1–10 columns and click to apply. After that the icon, Cmd+Option+G / Ctrl+Shift+G and `terminal-grid.toggle` bring the saved Grid straight back (rows and columns, cells, sizes, removed slots) and, in the Grid, go back to the tabs, showing the shell selected in the Grid (its space, tab and pane). Change rows and columns from the Grid toolbar's size button (`2×3 ▾` or `4 cells ▾`).
 2. In an empty cell, the add button searches spaces, tabs and terminals by name. In a narrow cell, the ellipsis button opens the cell's actions.
 3. Drag the borders between cells to change row heights and the column widths within a row. The even-split button restores them.
 4. Fonts follow the terminal area and split ratios. `−` and `+` set 7–32 px, and `↺` goes back to the automatic size.
 5. The terminal icon brings the tab list back. In the Grid, every key you use for moving between panes (`pane.go`) moves between cells instead: Cmd+Option+arrows in Herdr's macOS keymap, Alt+arrows and Alt+H/J/K/L in its Windows keymap.
-6. Picking a space, an agent or a tab in the sidebar or tab bar while the Grid shows leaves the Grid and shows what you picked; the Grid's cells stay for next time. Herdr gives Mods no event for those clicks, so the Grid reacts to what they change: the selected space or tab, or the keyboard moving from a Grid cell to the pane of the agent already shown. Focusing a cell, folding or resizing the sidebar, menus, status changes and a cell whose terminal ended never leave it.
+6. Clicking a cell shows its shell's space as selected in the Spaces sidebar (and selects its tab); the keyboard stays in the cell.
+7. Picking a space, an agent or a tab in the sidebar while the Grid shows keeps the Grid when a cell shows it, and gives that cell the keyboard: the picked terminal's cell, else a cell of the picked tab, else of the picked space. Only what no cell shows leaves the Grid and shows what you picked; the Grid's cells stay for next time. Herdr gives Mods no event for those clicks, so the Grid reacts to what they change: the selected space or tab, or the keyboard moving from a Grid cell to the pane of the agent already shown. Folding or resizing the sidebar, menus, status changes and a cell whose terminal ended never leave it.
 
 Shrinking the Grid remembers the slots that are no longer visible and brings them back when it grows again. Rows and columns, size ratios and manual fonts are kept per arrangement. Switching modes never changes where a shell lives or its PID.
 
@@ -259,7 +260,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 
 ## Known Limitations
 
-- **Picking the shown space** doesn't leave the Grid: Herdr reports no event for it. Use the Grid button or its shortcut. Picking the shown agent while no Grid cell has had the keyboard doesn't either.
+- **Picking the shown space** changes nothing: Herdr reports no event for it. In the Grid that is the selected cell's space. Picking the shown agent while no Grid cell has had the keyboard doesn't leave the Grid either; use the Grid button or its shortcut.
 - **Windows and herdr-git:** herdr-git can't read repositories in folders on the computer itself (it needs `env`, which isn't on Windows' PATH); folders on a connected machine work. This is herdr-git's limit; the Toolkit doesn't work around it.
 - **Windows and the external Usage Bar:** that project doesn't support Windows.
 - **herdr-git's branch selector:** it can't sit between Files and Changes (Herdr draws them as one block), has no icon-only mode, and recent herdr-git versions don't draw the line under it. A layout made before 0.1.0's alignment fix may show it about 4 px low after updating herdr-git to `bac5e44` or later: add `"padding": [4, 0], "background": "chrome"` to the `git-vcs-widget` block, or rebuild and place other Mods' blocks again.
