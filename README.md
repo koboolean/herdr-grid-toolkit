@@ -80,10 +80,10 @@ Read https://github.com/koboolean/herdr-grid-toolkit/blob/main/INSTALL.md and in
 
 The agent will guide you through installation and ask whether you would like to install optional integrations, including Git Integration and Usage Bar.
 
-For manual installation, see the [Installation Guide](INSTALL.md), which installs the latest release. The commands below install the code on `main`:
+For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.1.1` (the clone stays on that release, a "detached HEAD"; that is expected):
 
 ```sh
-git clone https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -91,12 +91,12 @@ cd herdr-grid-toolkit
 On Windows PowerShell:
 
 ```powershell
-git clone https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
 
-`install all` installs the Grid Toolkit layout (`toolkit-layout`), the Terminal Grid Mod and Machine Login; herdr-git is not needed. Use `--home` or `HERDR_APP_HOME` for another Herdr settings folder, and `--lang ko` for Korean installer messages (the Toolkit's own language is chosen inside Herdr).
+To use the development version instead, clone without `--branch` (the `main` branch; see [Updating](#updating)). `install all` installs the Grid Toolkit layout (`toolkit-layout`), the Terminal Grid Mod and Machine Login; herdr-git is not needed. Use `--home` or `HERDR_APP_HOME` for another Herdr settings folder, and `--lang ko` for Korean installer messages (the Toolkit's own language is chosen inside Herdr).
 
 | Task | macOS | Windows PowerShell |
 |---|---|---|
@@ -187,11 +187,17 @@ These are separate projects, installed with their own instructions. Neither is r
 
 ## Updating
 
+To update to the latest stable release (its tag is on the [releases page](https://github.com/koboolean/herdr-grid-toolkit/releases/latest)):
+
 ```sh
 cd herdr-grid-toolkit        # or the folder you cloned into, whatever its name
-git pull --ff-only
+git status                   # changes of your own? commit or stash them first; never discard them
+git fetch --tags
+git checkout v0.1.1          # the latest release's tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
+
+**Development version:** if you follow the `main` branch instead, run `git checkout main` and `git pull --ff-only`, then `update all`. `main` may hold changes not yet released.
 
 `update all` updates **what is installed** and never adds a feature; a repeat changes nothing. It keeps the Grid Toolkit layout you have: it only adds Toolkit parts that are missing and keeps the Toolkit's own controls in order. Herdr reloads the Mods without a restart.
 
@@ -224,7 +230,7 @@ git pull --ff-only
 ./install.sh update all             # Windows: .\install.ps1 update all
 ```
 
-Your clone's folder name doesn't matter. The version stays 0.1.0, so the installer decides what to move from what is installed, not from a version number. The next `install` or `update`:
+Your clone's folder name doesn't matter. The rename kept version 0.1.0, so the installer decides what to move from what is installed, not from a version number. The next `install` or `update`:
 
 - **moves the installer's folder** `herdr-koboolean-toolkit/` to `herdr-grid-toolkit/` whole (manifest and every backup as they were; only the manifest's own references are updated). If both folders exist, it stops without merging anything; keep the one you want and run it again.
 - **copies the layout** `koboolean-toolkit` as `grid-toolkit` (titled Grid Toolkit) as it stands: the Grid, sizes, herdr-git's views, blocks you or other Mods added, and its key section (`layout:koboolean-toolkit` → `layout:grid-toolkit`). Your Grid, terminals, agents, machine connections, keys and settings stay as they are.

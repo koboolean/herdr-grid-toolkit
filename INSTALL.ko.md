@@ -32,7 +32,7 @@
 
 ## 3. Herdr Grid Toolkit 설치
 
-`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 첫 Release인 `v0.1.0`을 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
+`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.1.1`을 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
 
 ### 이미 설치되어 있다면
 
@@ -40,10 +40,13 @@
 
 ```sh
 cd herdr-grid-toolkit                 # 클론한 폴더
+git status                            # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.1.0                   # 최신 Release의 Tag
+git checkout v0.1.1                   # 최신 Release의 Tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
+
+개발 버전(`main`)을 의도적으로 따라가는 경우에는 Tag 대신 `git checkout main`과 `git pull --ff-only`를 사용합니다. 그 외에는 `main`을 기본으로 사용하지 않습니다.
 
 이전 이름(Herdr Koboolean Toolkit, 설정 폴더의 `herdr-koboolean-toolkit/`)으로 설치한 환경도 같은 `update all`이 옮깁니다. README의 [이전 안내](README.ko.md#herdr-koboolean-toolkit에서-이전하기)를 참고하세요.
 
@@ -52,7 +55,7 @@ git checkout v0.1.0                   # 최신 Release의 Tag
 macOS:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -60,7 +63,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.1.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -150,7 +153,7 @@ Claude 값을 표시하려면 macOS Keychain 접근이 필요하며, 그 Mod의 
 ### 원칙
 
 - 사용자가 선택하지 않은 외부 Mod는 설치하지 않고, 이미 답한 항목은 다시 묻지 않습니다.
-- 설치된 것은 다시 설치하지 않습니다. Toolkit은 `update all`을 사용합니다.
+- 설치된 것은 다시 설치하지 않습니다. Toolkit은 `update all`을 사용합니다. 클론에 사용자가 직접 바꾼 내용이 있으면(`git status`) 어떻게 할지 묻고, 덮어쓰거나 버리지 않습니다.
 - 외부 Mod는 각자의 설치 안내를 따릅니다. Toolkit, herdr-git, Usage Bar 어느 프로젝트의 소스도 수정하지 않습니다.
 - 사용자의 터미널, Agent, Machine 연결, 설정을 유지합니다. 아무것도 종료·초기화·제거하지 않으며 Herdr를 재시작하지 않습니다.
 - 설치기의 보호를 지킵니다. 사용자가 요청하지 않는 한 `--force`, `--rebuild`, `uninstall`을 사용하지 않습니다. 설치기가 직접 백업하므로 별도의 백업 절차를 추가하지 않습니다.
@@ -165,7 +168,7 @@ Claude 값을 표시하려면 macOS Keychain 접근이 필요하며, 그 Mod의 
 ```text
 Herdr Grid Toolkit 설치가 완료되었습니다.
 
-- Herdr Grid Toolkit: 설치됨 (v0.1.0)
+- Herdr Grid Toolkit: 설치됨 (v0.1.1)
 - Git Integration: 설치됨 / 건너뜀 / 이미 설치됨
 - Usage Bar: 설치됨 / 건너뜀 / 이미 설치됨 / 지원하지 않음
 

@@ -32,7 +32,7 @@ The Herdr settings folder (`<HERDR_HOME>` below) is `~/.config/herdr-app` by def
 
 ## 3. Install Herdr Grid Toolkit
 
-Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.1.0`, the first one. Replace it with the latest release's tag.
+Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.1.1`. Replace it with the latest release's tag.
 
 ### Already installed?
 
@@ -40,10 +40,13 @@ If `<HERDR_HOME>/herdr-grid-toolkit/manifest.json` exists, the Toolkit is instal
 
 ```sh
 cd herdr-grid-toolkit                 # the folder you cloned into
+git status                            # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.1.0                   # the latest release's tag
+git checkout v0.1.1                   # the latest release's tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
+
+If you follow the development version (`main`) on purpose, use `git checkout main` and `git pull --ff-only` instead of the tag; `main` isn't the default for anyone else.
 
 An install made under the earlier name (Herdr Koboolean Toolkit, `herdr-koboolean-toolkit/` in the settings folder) is moved by the same `update all`; see the README's [migration section](README.md#migrating-from-herdr-koboolean-toolkit).
 
@@ -52,7 +55,7 @@ An install made under the earlier name (Herdr Koboolean Toolkit, `herdr-koboolea
 macOS:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -60,7 +63,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.1.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -150,7 +153,7 @@ You are installing Herdr Grid Toolkit for a person. Speak their language. Do onl
 ### Rules
 
 - Install no external Mod the person didn't choose, and don't ask again about one they already answered.
-- Don't reinstall what is installed; use `update all` for the Toolkit.
+- Don't reinstall what is installed; use `update all` for the Toolkit. If the clone has changes of the person's own (`git status`), ask what to do; never overwrite or discard them.
 - Use each external Mod's own installation instructions. Don't change any project's source: not the Toolkit's, not herdr-git's, not the Usage Bar's.
 - Keep the person's terminals, agents, machine connections and settings. Don't close, reset or remove anything, and don't restart Herdr.
 - Keep the installer's protections: no `--force`, no `--rebuild`, no `uninstall` unless the person asks for it. The installer makes its own backups; add no backup steps of your own.
@@ -165,7 +168,7 @@ Report only what actually happened, for example:
 ```text
 Herdr Grid Toolkit installation complete.
 
-- Herdr Grid Toolkit: Installed (v0.1.0)
+- Herdr Grid Toolkit: Installed (v0.1.1)
 - Git Integration: Installed / Skipped / Already installed
 - Usage Bar: Installed / Skipped / Already installed / Unsupported
 

@@ -80,10 +80,10 @@ https://github.com/koboolean/herdr-grid-toolkit/blob/main/INSTALL.ko.md 문서�
 
 Agent는 설치를 진행하면서 Git Integration 및 Usage Bar 등 선택적 연동 기능을 함께 설치할지 사용자에게 질문합니다.
 
-직접 설치하려면 최신 Release를 설치하는 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 `main`의 코드를 설치합니다.
+직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.1.1`을 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 
 ```sh
-git clone https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -91,12 +91,12 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.1.1 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
 
-`install all`은 Grid Toolkit 레이아웃(`toolkit-layout`), Terminal Grid Mod, Machine Login을 설치하며 herdr-git이 필요하지 않습니다. 다른 Herdr 설정 폴더는 `--home` 또는 `HERDR_APP_HOME`으로 지정하고, 설치기 메시지를 한국어로 보려면 `--lang ko`를 붙입니다(Toolkit 화면 언어는 Herdr 안에서 선택).
+개발 버전을 쓰려면 `--branch` 없이 클론합니다(`main` 브랜치, [업데이트](#업데이트) 참고). `install all`은 Grid Toolkit 레이아웃(`toolkit-layout`), Terminal Grid Mod, Machine Login을 설치하며 herdr-git이 필요하지 않습니다. 다른 Herdr 설정 폴더는 `--home` 또는 `HERDR_APP_HOME`으로 지정하고, 설치기 메시지를 한국어로 보려면 `--lang ko`를 붙입니다(Toolkit 화면 언어는 Herdr 안에서 선택).
 
 | 작업 | macOS | Windows PowerShell |
 |---|---|---|
@@ -187,11 +187,17 @@ Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이�
 
 ## 업데이트
 
+최신 안정 Release로 업데이트합니다([Release 페이지](https://github.com/koboolean/herdr-grid-toolkit/releases/latest)에서 Tag 확인).
+
 ```sh
 cd herdr-grid-toolkit        # 또는 Clone한 폴더(이름과 무관)
-git pull --ff-only
+git status                   # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
+git fetch --tags
+git checkout v0.1.1          # 최신 Release의 Tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
+
+**개발 버전:** `main` 브랜치를 따라가는 경우 `git checkout main`과 `git pull --ff-only` 뒤 `update all`을 실행합니다. `main`에는 아직 릴리스되지 않은 변경이 있을 수 있습니다.
 
 `update all`은 **설치된 기능만** 업데이트하고 새 기능을 추가하지 않으며, 반복 실행해도 바뀌는 것이 없습니다. 사용 중인 Grid Toolkit 레이아웃을 유지하고 없는 Toolkit 구성 요소만 추가하며 Toolkit 자체 컨트롤의 순서만 맞춥니다. Herdr는 재시작 없이 Mod를 다시 불러옵니다.
 
@@ -224,7 +230,7 @@ git pull --ff-only
 ./install.sh update all             # Windows: .\install.ps1 update all
 ```
 
-Clone 폴더 이름은 그대로 두어도 됩니다. 버전은 0.1.0 그대로이므로 설치기는 버전 번호가 아니라 실제 설치 상태로 이전할 내용을 판단합니다. 다음 `install` 또는 `update`는:
+Clone 폴더 이름은 그대로 두어도 됩니다. 이름 변경 때 버전은 0.1.0 그대로였으므로 설치기는 버전 번호가 아니라 실제 설치 상태로 이전할 내용을 판단합니다. 다음 `install` 또는 `update`는:
 
 - **설치기 폴더를 옮깁니다.** `herdr-koboolean-toolkit/`을 `herdr-grid-toolkit/`으로 통째로 옮기며, 매니페스트와 모든 백업은 그대로이고 매니페스트 안의 경로만 갱신합니다. 두 폴더가 모두 있으면 아무것도 합치지 않고 멈추므로, 사용할 폴더만 남긴 뒤 다시 실행하세요.
 - **레이아웃을 복사합니다.** `koboolean-toolkit`을 있는 그대로 `grid-toolkit`(제목 Grid Toolkit)으로 복사합니다. Grid, 크기, herdr-git 뷰, 사용자나 다른 Mod가 추가한 블록, 키 섹션(`layout:koboolean-toolkit` → `layout:grid-toolkit`)이 그대로입니다. Grid, 터미널, Agent, Machine 연결, 단축키, 설정은 바뀌지 않습니다.
