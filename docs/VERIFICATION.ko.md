@@ -131,5 +131,10 @@
   - D30: Grid Toolkit이 이미 표시된 상태에서 터미널로 `herdr-app do layout.switch '{"name":"grid-toolkit"}'` 실행(`{"ok": true}`, 계속 `grid-toolkit`). 별도 설정 폴더에서 설치(레이아웃 생성, 설치 완료)와 리브랜딩 전 설치의 업데이트(레이아웃 복사)가 영어·한국어 모두 이 형식 하나만 안내했고, 레이아웃을 전환하지 않았습니다.
   - 사용 중인 환경에서 `update all`이 바뀐 Mod 파일을 교체했고(백업 1개), 다음 실행은 매니페스트의 백업 목록을 갱신했으며, 그다음 실행은 아무것도 바꾸지 않았습니다. Grid Toolkit 표시가 유지됐고 레이아웃, 단축키, 설정, 창, Claude Code 설정, Grid 상태, 언어, 터미널 9개, Machine(`needs_login`), herdr-git, 외부 Usage Bar가 그대로였습니다. 설치된 Mod는 저장소와 같고 `herdr-app check`를 통과합니다.
   - 여기서 확인하지 않음: macOS 실제 파일 잠금, PowerShell 7, cmd.exe.
+- macOS 27.2, Herdr 0.1.20, M3 Max, D33(Spaces와 Agents 사이 경계선):
+  - Machine Login 블록(고정 px 노드, Herdr 저장 상태에서 0px)이 Spaces와 Agents 사이에 있을 때 `layout.resize`로 블록을 200px로 늘리면 Agents 경계선이 그 절반 정도만 움직이고 빈 공간이 생겼습니다. 합성 입력 드래그로는 경계선이 어느 방향으로도 움직이지 않았습니다.
+  - 수정 후(`npm test` 96건 모두 통과) 사용 중인 환경에서 `update all`이 `grid-toolkit`과 `git-tools`의 블록과 Spaces를 `toolkit-spaces` 열로 옮겼습니다(백업 1개, 두 파일의 다른 부분은 변경 없음). 로그인이 필요한 Machine의 Machine Login 행이 Spaces 아래에 다시 표시됐고, 경계선을 아래로 100px, 위로 150px 드래그하면 포인터를 따라 움직였습니다(Herdr가 `toolkit-spaces`, `agents` 가중치를 저장). 1:1로 되돌렸습니다.
+  - Grid 모드 진입·종료 후에도 열이 유지됐고, 반복 업데이트는 변경과 백업이 없었습니다. 단축키, 설정, `main`, Claude Code 설정, Grid 상태, 터미널 9개, Machine(`needs_login`)이 그대로였고 두 Mod 모두 `herdr-app check`를 통과했습니다.
+  - 여기서 확인하지 않음: Windows.
 
 테스트는 `npm test`로 실행합니다. 설치·업데이트·복원 테스트는 임시 설정 폴더와 합성 데이터를 사용합니다.
