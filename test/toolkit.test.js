@@ -2866,7 +2866,8 @@ test("Rebrand: a fresh install is Grid Toolkit only: grid-toolkit, its keys, her
   assert.ok(s.read("keys.json")["layout:grid-toolkit"] && !s.read("keys.json")["layout:koboolean-toolkit"]);
   assert.ok(s.has("herdr-grid-toolkit/manifest.json") && !s.has("herdr-koboolean-toolkit"));
   assert.match(r.stdout, /Grid Toolkit layout/);
-  assert.match(s.run("status").stdout, /toolkit-layout\s+installed 0\.1\.0/);
+  const version = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  assert.match(s.run("status").stdout, new RegExp(`toolkit-layout\\s+installed ${version.replaceAll(".", "\\.")}`));
   assert.equal(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).repository.url, "https://github.com/koboolean/herdr-grid-toolkit.git");
   // What people see carries the new name only: the earlier one stays where it is a compatibility id.
   for (const language of ["en", "ko"]) for (const [key, text] of Object.entries(i18nModule.CATALOGS[language])) assert.doesNotMatch(String(text), /Koboolean/, `${language} ${key}`);
