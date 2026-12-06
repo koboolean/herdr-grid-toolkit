@@ -66,11 +66,31 @@ export function gridFont(state, base, viewport) {
 export const CELL_COLORS = ["blue", "green", "purple", "orange", "red", "gray"];
 export const LABEL_MAX = 60;
 
+/** D58: a cell's name, trimmed and at most LABEL_MAX characters as people see them (grapheme clusters
+ *  where the runtime has Intl.Segmenter, else code points): never cut inside an emoji or a Hangul
+ *  syllable. Halves of a pair an earlier cut left (lone surrogates) are dropped. */
+export function cleanLabel(text) {
+  if (typeof text !== "string") return "";
+  let whole = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) { whole += text[i] + text[i + 1]; i++; }
+    } else if (code < 0xdc00 || code > 0xdfff) whole += text[i];
+  }
+  whole = whole.trim();
+  let parts;
+  try { parts = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(whole), (item) => item.segment); }
+  catch { parts = Array.from(whole); }
+  return parts.length > LABEL_MAX ? parts.slice(0, LABEL_MAX).join("").trim() : whole;
+}
+
 /** D54: a cell's own name and color, kept on its assignment (they move with it, go when it goes).
  *  Optional: states from before have neither. */
 function appearance(ref) {
   const out = {};
-  const label = typeof ref?.label === "string" ? ref.label.trim().slice(0, LABEL_MAX) : "";
+  const label = cleanLabel(ref?.label);
   if (label) out.label = label;
   if (CELL_COLORS.includes(ref?.color)) out.color = ref.color;
   return out;

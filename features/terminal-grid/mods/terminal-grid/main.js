@@ -23,7 +23,7 @@ import {
 } from "herdr";
 import {
   BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, clearCells, hasAssigned, setAppearance, CELL_COLORS, LABEL_MAX, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
+  closeCell, clearCells, hasAssigned, setAppearance, CELL_COLORS, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
@@ -1002,7 +1002,7 @@ export default class TerminalGrid extends View {
             .child(Input.new(this.nameInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
           .child(Button.new("tg-rename-save").h(24).px(8).flex().items_center().rounded(5).bg(t.raised).text_size(11.5)
             .text_color(t.foreground).hover(el => el.bg(t.hover)).child(tx("grid.cell.save"))
-            .on_click(() => this.saveLook({ label: this.nameInput.value().trim().slice(0, LABEL_MAX) }))))
+            .on_click(() => this.saveLook({ label: this.nameInput.value() }))))   // D58: cleanLabel cuts it
         .child(div().px(7).pt(4).text_size(11).text_color(t.dim).child(tx("grid.cell.color")))
         .child(h_flex().h(28).px(7).gap(6).items_center().children([null, ...CELL_COLORS].map(swatch)))
         .child(item("reset-look", null, tx("grid.cell.resetLook"), () => this.saveLook({ label: null, color: null }))));

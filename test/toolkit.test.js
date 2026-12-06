@@ -4079,6 +4079,39 @@ test("D54: a cell's own name and color stay with its terminal: moved and swapped
   assert.deepEqual(normalize(JSON.parse(JSON.stringify(state))), state);
 });
 
+test("D58: a cell's name is cut at 60 characters as people see them, never inside one", () => {
+  const { cleanLabel, setAppearance, LABEL_MAX } = gridCore;
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const family = "👨‍👩‍👧";
+  const cases = [
+    ["a".repeat(59) + "🚀", "a".repeat(59) + "🚀"],
+    ["가".repeat(60), "가".repeat(60)],
+    ["가".repeat(61), "가".repeat(60)],
+    ["😀".repeat(61), "😀".repeat(60)],
+    ["e\u0301".repeat(61), "e\u0301".repeat(60)],
+    [family.repeat(61), family.repeat(60)],
+    ["  이름 🚀  ", "이름 🚀"],
+    ["", ""], ["   ", ""],
+    ["abc\uD83D", "abc"], ["\uDE80abc", "abc"],   // halves an earlier UTF-16 cut stored
+  ];
+  for (const [input, expected] of cases) {
+    const out = cleanLabel(input);
+    assert.equal(out, expected, JSON.stringify(input).slice(0, 40));
+    assert.equal(lone.test(out), false);
+  }
+  // Every way in goes through it: the menu (setAppearance), a stored state (normalize), and only that cell.
+  let state = assign(assign(normalize(), 0, ref(1)), 1, ref(2));
+  state = setAppearance(state, 1, { color: "green", label: "keep" });
+  state = setAppearance(state, 0, { label: "a".repeat(59) + "🚀" + "tail" });
+  assert.equal(state.cells[0].label, "a".repeat(59) + "🚀");
+  assert.deepEqual([state.cells[1].label, state.cells[1].color], ["keep", "green"]);
+  const stored = JSON.parse(JSON.stringify(state));
+  stored.cells[0].label = "a".repeat(59) + "\uD83D";
+  assert.equal(normalize(stored).cells[0].label, "a".repeat(59));
+  assert.equal(setAppearance(state, 0, { label: "   " }).cells[0].label, undefined, "blank: back to the space's name");
+  assert.equal(LABEL_MAX, 60);
+});
+
 test("D52/D53/D54: a cell header shows the project (or its own name) first, Herdr's agent status, and frames a cell that needs the person", () => {
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
   const a = ref(1);
