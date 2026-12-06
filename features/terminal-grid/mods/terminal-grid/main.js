@@ -26,7 +26,7 @@ import {
   closeCell, clearCells, hasAssigned, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
-import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode } from "./integration.js";
+import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
 import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
@@ -766,6 +766,18 @@ export default class TerminalGrid extends View {
     setShared(EMPTY_FOCUS_KEY, { at: Date.now() });
   }
 
+  /** D55: normal mode shown with the Grid's font left in the layout (switched without toggleMode): the
+   *  normal font back, once (leftGridFont drops the marks; WRITE_STALE keeps a write in flight from
+   *  being asked again). Only while no layout write of the Grid's is pending. */
+  restoreFont(cx) {
+    if (checking() || writing() || this.fontFix > Date.now() || !leftGridFont(layout())) return;
+    this.fontFix = Date.now() + WRITE_STALE;
+    cx.timer.after(1, (cx) => cx.spawn(async () => {
+      const next = writing() ? null : leftGridFont(layout());
+      if (next) await writeLayout(next, this);
+    }));
+  }
+
   /** D34: shows a cell's shell in Herdr's selection (space, tab) and gives the cell the keyboard. */
   showCell(shell, now) {
     this.follow = { terminal: shell.address, space: shell.space, tab: shell.tab, until: Date.now() + FOLLOW_MS };
@@ -784,7 +796,7 @@ export default class TerminalGrid extends View {
 
   bar(cx) {
     const t = theme();
-    if (this.role === "bar") { this.queueSync(cx); this.followSelection(cx); }
+    if (this.role === "bar") { this.queueSync(cx); this.followSelection(cx); this.restoreFont(cx); }
     if (props()?.integrated) {
       const grid = onGrid();
       return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)

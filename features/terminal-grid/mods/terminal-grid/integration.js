@@ -409,6 +409,7 @@ export function applyIntegratedGrid(tree, state, font) {
   if (font !== undefined) {
     const props = findNode(next, TOOLBAR)?.content.props;
     if (gridActive(tree) && props && !Object.hasOwn(props, "normalFont")) props.normalFont = tree.font_size ?? null;
+    if (props) props.gridFont = font;   // D55: the font the Grid set, to tell it from one set later
     next.font_size = font;
   }
   return next;
@@ -435,6 +436,27 @@ export function setIntegratedMode(tree, state, active, font) {
   if (!active && props) {
     restoreFont(next, props.normalFont);
     delete props.normalFont;
+    delete props.gridFont;
   }
+  return next;
+}
+
+/** D55: `tree` back to its normal font when it shows normal mode with the Grid's font still in it
+ *  (the stack switched without the Grid's own leave: a layout.select, a saved click, a layout.set
+ *  with an older tree), the marks gone; null when there is nothing to do. A font no longer the one
+ *  the Grid set (`gridFont`) was changed since by the person: kept, only the marks go. Layouts from
+ *  before D55 have no `gridFont`: their font goes back. */
+export function leftGridFont(tree) {
+  if (!isIntegrated(tree) || gridActive(tree)) return null;
+  const props = findNode(tree, TOOLBAR)?.content?.props;
+  if (!props || !Object.hasOwn(props, "normalFont")) return null;
+  const next = clone(tree);
+  const marks = findNode(next, TOOLBAR).content.props;
+  // Herdr writes the file back with f32 numbers (13.6 becomes 13.600000381...).
+  const gridFontLeft = !Object.hasOwn(marks, "gridFont") || Math.fround(next.font_size) === Math.fround(marks.gridFont);
+  if (gridFontLeft) restoreFont(next, marks.normalFont);
+  delete marks.normalFont;
+  delete marks.gridFont;
+  configureToolbar(next, false);   // D9-2: normal tabs back with normal mode
   return next;
 }

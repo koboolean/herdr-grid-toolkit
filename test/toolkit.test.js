@@ -222,6 +222,58 @@ test("direction keys with nothing focused start from the first shown cell, even 
   assert.deepEqual(grid.focused, ["t3"]);
 });
 
+test("D55: normal mode reached without the Grid's own leave gets its normal font back, once; a font changed since is kept", async () => {
+  const grid = gridHarness();
+  grid.tree.font_size = 16.8;
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  cx.timer = { after: (_ms, fn) => fn(cx), every() {} };
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const marks = () => findNode(grid.tree, "tg-grid-toolbar").content.props;
+  await bar.command("enter", cx);
+  const gridFont = grid.tree.font_size;
+  assert.ok(grid.active());
+  assert.deepEqual([marks().normalFont, marks().gridFont], [16.8, gridFont]);
+  // Entered and left the usual way: font back, no marks, nothing more to do.
+  await bar.command("leave", cx);
+  assert.equal(grid.tree.font_size, 16.8);
+  assert.equal(gridIntegration.leftGridFont(grid.tree), null);
+  // A layout.select (or a saved click) shows normal mode, the Grid's font still in the layout.
+  await bar.command("enter", cx);
+  assert.equal(grid.tree.font_size, gridFont, "the Grid's own font again on re-entry");
+  findNode(grid.tree, "tg-git-terminal-mode").active = "main";
+  const writes = grid.writes.length;
+  bar.bar(cx); await flush();
+  assert.equal(grid.tree.font_size, 16.8, "the normal font back");
+  assert.equal(Object.hasOwn(marks(), "normalFont") || Object.hasOwn(marks(), "gridFont"), false);
+  assert.equal(grid.writes.length, writes + 1);
+  grid.clock.now += 60_000;
+  bar.bar(cx); bar.bar(cx); await flush();
+  assert.equal(grid.writes.length, writes + 1, "restored once, never again");
+  // The font changed in normal mode since (Herdr's text size): the person's, kept; only the marks go.
+  await bar.command("enter", cx);
+  findNode(grid.tree, "tg-git-terminal-mode").active = "main";
+  grid.tree.font_size = 18;
+  grid.clock.now += 60_000;
+  bar.bar(cx); await flush();
+  assert.equal(grid.tree.font_size, 18);
+  assert.equal(Object.hasOwn(marks(), "normalFont"), false);
+  // Herdr's f32 copy of the Grid's font is still the Grid's font; a layout from before D55 (no gridFont)
+  // gets its font back; a layout with no normal font loses the Grid's.
+  const left = structuredClone(grid.tree);
+  Object.assign(findNode(left, "tg-grid-toolbar").content.props, { normalFont: 12, gridFont: 13.6 });
+  left.font_size = Math.fround(13.6);
+  assert.equal(gridIntegration.leftGridFont(left).font_size, 12);
+  delete findNode(left, "tg-grid-toolbar").content.props.gridFont;
+  left.font_size = 11;
+  assert.equal(gridIntegration.leftGridFont(left).font_size, 12);
+  findNode(left, "tg-grid-toolbar").content.props.normalFont = null;
+  assert.equal(Object.hasOwn(gridIntegration.leftGridFont(left), "font_size"), false);
+  // In Grid mode nothing is touched.
+  findNode(left, "tg-git-terminal-mode").active = "tg-grid";
+  assert.equal(gridIntegration.leftGridFont(left), null);
+});
+
 test("applyIntegratedGrid returns null instead of throwing when the grid node is gone", () => {
   const installed = installGrid(original);
   const broken = structuredClone(installed);
@@ -1475,7 +1527,7 @@ test("sheet layout: a Grid installed with the toolbar inside it moves it to the 
   old.font_size = 15;
   const now = applyIntegratedGrid(old, normalize(), 15);   // the bar's next sync, still in Grid mode
   assert.equal(findNode(now, "tg-tab-mode").active, "tg-grid-toolbar");
-  assert.deepEqual(findNode(now, "tg-grid-toolbar").content.props, { normalFont: 12, role: "controls" }, "the font to go back to is kept");
+  assert.deepEqual(findNode(now, "tg-grid-toolbar").content.props, { normalFont: 12, gridFont: 15, role: "controls" }, "the font to go back to is kept");
   assert.equal(findNode(now, "tg-grid").type, "row");
   assert.equal(findNode(now, "tg-grid-body"), null);
   const left = setIntegratedMode(now, normalize(), false);
