@@ -97,6 +97,8 @@ export default {
   "installer.warning.noHerdr": "경고: herdr-app을 찾지 못했습니다. 검사 없이 계속합니다 (--force)",
   "installer.warning.oldHerdr": "경고: Herdr {version}은(는) {minimum}보다 낮습니다. 계속합니다 (--force)",
   "installer.error.invalidManifest": "올바르지 않은 매니페스트 파일 경로입니다.",
+  "installer.error.badManifest": "설치기의 매니페스트 {path}를 사용할 수 없습니다({detail}). 아무것도 변경하지 않았습니다. 파일을 고치거나 가지고 있는 사본으로 되돌린 뒤 다시 실행하세요.",
+  "installer.error.homeNotFolder": "{home}은(는) 파일이며 Herdr 설정 폴더가 아닙니다. --home 또는 HERDR_APP_HOME에 Herdr 설정 폴더를 지정하세요.",
   "installer.error.noGitTools": "먼저 git-tools 레이아웃을 설치하세요.",
   "installer.error.otherGrid": "{layout}에 이미 다른 Terminal Grid 통합이 있습니다.",
   "installer.keys.kept": "{key}: 기존 단축키를 유지했습니다. 탭 막대 버튼을 사용하세요.",

@@ -98,6 +98,8 @@ export default {
   "installer.warning.noHerdr": "warning: herdr-app not found; continuing without checks (--force)",
   "installer.warning.oldHerdr": "warning: Herdr {version} is older than {minimum}; continuing (--force)",
   "installer.error.invalidManifest": "Invalid manifest file path.",
+  "installer.error.badManifest": "The installer's manifest {path} can't be used ({detail}). Nothing was changed. Fix the file or put back a copy you have, then run this again.",
+  "installer.error.homeNotFolder": "{home} is a file, not a Herdr app home folder. Pass --home or set HERDR_APP_HOME to Herdr's settings folder.",
   "installer.error.noGitTools": "Install the git-tools layout first.",
   "installer.error.otherGrid": "Another Terminal Grid integration already exists in {layout}.",
   "installer.keys.kept": "{key}: kept your existing shortcut. Use the tab bar button.",

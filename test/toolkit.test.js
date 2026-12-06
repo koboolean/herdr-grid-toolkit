@@ -1587,6 +1587,93 @@ function standalone(t, { main = WINDOWS("main.json"), git = null } = {}) {
   return { home, run, read, has, snapshot, manifest };
 }
 
+test("D59: a manifest the installer can't use stops update, uninstall and install with the file named; nothing changes", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const file = path.join(s.home, "herdr-grid-toolkit", "manifest.json");
+  const good = fs.readFileSync(file, "utf8");
+  const bad = ["", "{ not json", "null", "[]", "\"x\"", '{"features":null}', '{"features":"x"}', '{"features":[]}',
+    '{"features":{},"backups":"x"}', '{"features":{},"backups":[1]}', '{"features":{"terminal-grid":[]}}',
+    '{"features":{"terminal-grid":{"files":[]}}}', '{"features":{"terminal-grid":{"files":{"main.js":1}}}}',
+    '{"features":{"machine-login":{"slots":"grid-toolkit"}}}'];
+  for (const [i, text] of bad.entries()) {
+    fs.writeFileSync(file, text);
+    const layouts = s.snapshot();
+    const commands = i < 2 ? [["update", "all"], ["uninstall", "all"], ["install", "all"], ["uninstall", "terminal-grid"]] : [["update", "all"]];
+    for (const [command, ...names] of commands) {
+      for (const lang of i < 2 ? ["en", "ko"] : ["en"]) {
+        const r = s.run(command, ...names, "--lang", lang);
+        assert.equal(r.status, 1, `${command} with ${JSON.stringify(text)} must fail`);
+        assert.ok(r.stderr.includes(file), `${command}: the file is named (${r.stderr})`);
+        assert.match(r.stderr, lang === "ko" ? /사용할 수 없습니다/ : /can't be used/);
+        assert.doesNotMatch(r.stdout, /Installed|Updated|Removed|설치|제거/);
+      }
+    }
+    assert.equal(fs.readFileSync(file, "utf8"), text, "the manifest is never repaired or reset");
+    assert.deepEqual(s.snapshot(), layouts);
+  }
+  fs.writeFileSync(file, good);
+  assert.equal(s.run("update", "all").status, 0, "a valid manifest still works");
+  // Its own home given as a file: said plainly, not ENOTDIR.
+  const notDir = path.join(s.home, "keys.json");
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "update", "all", "--home", notDir, "--no-app"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /is a file, not a Herdr app home folder/);
+  assert.doesNotMatch(r.stderr, /ENOTDIR/);
+});
+
+test("D64: a run against a home that doesn't exist fails without making it (relative or absolute)", (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-nohome-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const installer = fileURLToPath(new URL("../install.mjs", import.meta.url));
+  for (const home of ["missing", path.join(base, "absent", "deeper")]) {
+    for (const args of [["install", "all"], ["update", "all"], ["uninstall", "all"], ["backup"]]) {
+      const r = spawnSync(process.execPath, [installer, ...args, "--home", home, "--no-app"], { cwd: base, encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(base, "claude") } });
+      assert.equal(r.status, 1, `${args[0]} ${home}`);
+      assert.match(r.stderr, /No Herdr app home/);
+      assert.equal(fs.existsSync(path.resolve(base, home)), false, `${args[0]} left ${home}`);
+    }
+  }
+  assert.deepEqual(fs.readdirSync(base), []);
+});
+
+test("D63: install.sh keeps the caller's folder, so a relative --home is the caller's, from any folder and path", { skip: process.platform === "win32" }, (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-sh-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = fileURLToPath(new URL("..", import.meta.url));
+  const caller = path.join(fs.realpathSync(base), "작업 폴더 ✓");
+  fs.mkdirSync(path.join(caller, "home dir", "layouts"), { recursive: true });
+  fs.writeFileSync(path.join(caller, "home dir", "layouts", "main.json"), JSON.stringify(WINDOWS("main.json")));
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(base, "claude") };
+  for (const script of [path.join(repo, "install.sh"), path.relative(caller, path.join(repo, "install.sh"))]) {
+    const r = spawnSync("/bin/sh", [script, "status", "--home", "./home dir", "--no-app"], { cwd: caller, encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(path.join(caller, "home dir")), r.stdout);
+  }
+  const r = spawnSync("/bin/sh", ["./install.sh", "install", "terminal-grid", "--home", path.join(caller, "home dir"), "--no-app"], { cwd: repo, encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(caller, "home dir", "mods", "terminal-grid", "main.js")), "from the repository folder too");
+  assert.equal(fs.existsSync(path.join(repo, "home dir")), false);
+});
+
+test("D65: files the installer rewrites keep their mode; new ones are made as before", { skip: process.platform === "win32" }, (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  const mode = (name) => fs.statSync(path.join(s.home, name)).mode & 0o777;
+  const files = ["keys.json", "layouts/grid-toolkit.json", "herdr-grid-toolkit/manifest.json"];
+  for (const [i, wanted] of [0o600, 0o640, 0o644].entries()) {
+    for (const name of files) fs.chmodSync(path.join(s.home, name), wanted);
+    // Something to write each time: a key changed back, the layout's title, a manifest version.
+    const keys = s.read("keys.json"); delete keys["layout:grid-toolkit"]; fs.writeFileSync(path.join(s.home, "keys.json"), JSON.stringify(keys));
+    fs.chmodSync(path.join(s.home, "keys.json"), wanted);
+    const r = s.run("install", "all");
+    assert.equal(r.status, 0, r.stderr);
+    for (const name of ["keys.json", "herdr-grid-toolkit/manifest.json"]) assert.equal(mode(name).toString(8), wanted.toString(8), `${name}, round ${i}`);
+    assert.equal(mode("layouts/grid-toolkit.json").toString(8), wanted.toString(8));
+  }
+  assert.deepEqual(fs.readdirSync(path.join(s.home, "layouts")).filter((name) => name.includes(".tmp")), []);
+});
+
 test("S1: with only Herdr, install all builds the Toolkit layout in its own design, with every feature, and repeats cleanly", (t) => {
   const s = standalone(t);
   const main = fs.readFileSync(path.join(s.home, "layouts", "main.json"), "utf8");
@@ -3524,7 +3611,8 @@ test("Rebrand (D29, Windows): a manifest held open (EBUSY on read) and a rename 
   const good = fs.readFileSync(earlierManifest, "utf8");
   fs.writeFileSync(earlierManifest, "{ not json");
   error = attempt(update);
-  assert.ok(error instanceof SyntaxError, "a damaged manifest is still a parse error, not a lock and not a missing manifest");
+  // D59: a damaged manifest is no lock and no missing manifest: said with the file, nothing changed.
+  assert.ok(error?.message.includes(earlierManifest) && /can't be used/.test(error.message), error?.message);
   assert.equal(fs.readFileSync(earlierManifest, "utf8"), "{ not json", "and it isn't replaced");
   assert.equal(s.has("herdr-grid-toolkit/manifest.json"), false);
   fs.writeFileSync(earlierManifest, good);

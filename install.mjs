@@ -261,8 +261,13 @@ const exists = (file) => fs.existsSync(file);
 function writeWhole(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(temp, data);
+  // D65: a file replaced keeps its mode (0600 stays 0600); its temporary is made owner-only, so the
+  // content is never readable by more people than the file was. Windows has no POSIX modes (D45 as is).
+  const mode = process.platform !== "win32" && exists(file) ? fs.statSync(file).mode & 0o777 : null;
+  fs.rmSync(temp, { force: true });
+  fs.writeFileSync(temp, data, mode === null ? undefined : { mode: 0o600 });
   try {
+    if (mode !== null) fs.chmodSync(temp, mode);
     fs.renameSync(temp, file);
   } catch (error) {
     // D45: refused (on Windows a read-only file can't be replaced): the file stays, no temporary left by it.
@@ -325,6 +330,30 @@ export function installerCommand(source, platform = process.platform) {
   return `cd '${source.replace(/'/g, "'\\''")}' && ./install.sh`;
 }
 
+const plainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** D59: what the installer reads from its manifest, checked before anything is changed. The shapes
+ *  every earlier version wrote pass (features without files, `gitSlot`, `slots`); anything else stops
+ *  the run with the file named. Never repaired or reset here. */
+export function manifestProblem(manifest) {
+  if (!plainObject(manifest)) return "not a JSON object";
+  if (manifest.features !== undefined && !plainObject(manifest.features)) return "\"features\" is not an object";
+  if (manifest.backups !== undefined && !(Array.isArray(manifest.backups) && manifest.backups.every((item) => typeof item === "string"))) return "\"backups\" is not a list of folders";
+  for (const [name, entry] of Object.entries(manifest.features ?? {})) {
+    if (!plainObject(entry)) return `feature "${name}" is not an object`;
+    for (const key of ["files", "originals", "git"]) {
+      if (entry[key] !== undefined && !plainObject(entry[key])) return `"${name}.${key}" is not an object`;
+    }
+    for (const key of ["keys", "displaced", "slots"]) {
+      if (entry[key] !== undefined && !Array.isArray(entry[key])) return `"${name}.${key}" is not a list`;
+    }
+    if (Object.values(entry.files ?? {}).some((hash) => typeof hash !== "string")) return `"${name}.files" has an entry that is not a hash`;
+    if (Object.values(entry.originals ?? {}).some((file) => file !== null && typeof file !== "string")) return `"${name}.originals" has an entry that is not a path`;
+    if (entry.gitSlot !== undefined && typeof entry.gitSlot !== "string") return `"${name}.gitSlot" is not a name`;
+  }
+  return null;
+}
+
 function writeJsonAtomic(file, value) {
   const text = JSON.stringify(value, null, 2) + "\n";
   const mode = exists(file) ? fs.statSync(file).mode & 0o777 : 0o600;
@@ -368,9 +397,13 @@ export class Toolkit {
       // D29: on Windows a manifest another program holds open can't be read (EBUSY, seen before the
       // rebrand move ran). Said in the person's language with the system's code and text kept; nothing
       // was written yet. Never taken for a missing manifest. Any other error (bad JSON...) stays as it is.
+      if (error instanceof SyntaxError) throw fail("installer.error.badManifest", { path: file, detail: error.message });
       if (error?.code !== "EBUSY") throw error;
       throw Object.assign(fail("installer.error.manifestInUse", { path: file, code: error.code, detail: error.message }), { code: error.code, cause: error });
     }
+    const problem = manifestProblem(manifest);
+    if (problem) throw fail("installer.error.badManifest", { path: file, detail: problem });
+    manifest.features ??= {};
     // D41: a move run before D41 on Windows left "\\" originals pointing into the earlier folder.
     if (file === this.manifestFile && !exists(this.earlier)) movedOriginals(manifest);
     for (const root of [this.legacy, this.earlier, this.own]) {
@@ -620,7 +653,15 @@ export class Toolkit {
     }
   }
 
+  /** The home must be a folder. A file there is said as such (not ENOTDIR); a missing one stops before
+   *  anything is made in it (D64: the lock folder below once created it, and a failed run left it). */
+  checkHome({ needed = true } = {}) {
+    if (exists(this.home) && !fs.statSync(this.home).isDirectory()) throw fail("installer.error.homeNotFolder", { home: this.home });
+    if (needed && !exists(this.home)) throw fail("installer.error.noHome", { home: this.home });
+  }
+
   transaction(operation, { restore = false } = {}) {
+    this.checkHome();
     this.moveDataDir();
     const ownCreated = !exists(this.own);
     fs.mkdirSync(this.own, { recursive: true, mode: 0o700 });
@@ -1366,6 +1407,7 @@ export class Toolkit {
   }
 
   status() {
+    this.checkHome({ needed: false });
     const manifest = this.manifest(), state = this.appState();
     this.log(t("installer.status.home", { home: this.home }));
     const connection = state.running === null ? t("installer.status.unknown")
