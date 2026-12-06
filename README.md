@@ -94,10 +94,10 @@ Optional integrations are never required to use Herdr Grid Toolkit.
 
 ### Manual installation
 
-For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.1.4` (the clone stays on that release, a "detached HEAD"; that is expected):
+For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.2.0` (the clone stays on that release, a "detached HEAD"; that is expected):
 
 ```sh
-git clone --branch v0.1.4 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.2.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -105,7 +105,7 @@ cd herdr-grid-toolkit
 On Windows PowerShell:
 
 ```powershell
-git clone --branch v0.1.4 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.2.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -210,7 +210,7 @@ To update to the latest stable release (its tag is on the [releases page](https:
 cd herdr-grid-toolkit        # or the folder you cloned into, whatever its name
 git status                   # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.1.4          # the latest release's tag
+git checkout v0.2.0          # the latest release's tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 
