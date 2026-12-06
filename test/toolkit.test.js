@@ -3834,10 +3834,13 @@ test("D56: install.ps1 finds Node.js on PATH, else in Node.js's standard install
   const home = path.join(dir, "home");
   fs.mkdirSync(home);
   const system = path.join(process.env.SystemRoot, "System32");
-  const run = (searchPath, programFiles, ...extra) => spawnSync("powershell.exe",
+  // By its full path: the child's Path below lacks WindowsPowerShell\v1.0, and Windows looks the program up there.
+  const powershell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+  // A 64-bit process starts with ProgramFiles copied from ProgramW6432 (an empty one empties it), so both name the folder.
+  const run = (searchPath, programFiles, ...extra) => spawnSync(powershell,
     ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "status", "--home", home, ...extra], { encoding: "utf8",
       env: { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT, TEMP: process.env.TEMP, TMP: process.env.TMP,
-        Path: searchPath, ProgramFiles: programFiles, "ProgramFiles(x86)": "", ProgramW6432: "" } });
+        Path: searchPath, ProgramFiles: programFiles, "ProgramFiles(x86)": "", ProgramW6432: programFiles } });
   const none = path.join(dir, "none");
   fs.mkdirSync(none);
   // On PATH.
