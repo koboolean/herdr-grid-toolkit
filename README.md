@@ -64,7 +64,7 @@ It doesn't start agents or split one terminal into panes; it arranges the termin
 ## Requirements
 
 - Herdr 0.1.18 or later (checked with 0.1.20). Open Herdr once before installing, so it writes `layouts/main.json`.
-- Node.js 18 or later on the computer that runs the installer. On Windows, for example `winget install OpenJS.NodeJS.LTS`.
+- Node.js 18 or later on the computer that runs the installer. On Windows, for example `winget install OpenJS.NodeJS.LTS`; `install.ps1` also finds it in `%ProgramFiles%\nodejs` when it isn't on the PATH yet.
 - Optional: [herdr-git](https://github.com/ukkiee/herdr-git) for Git views (Git for Windows on Windows).
 - Before installing, `herdr-app --version`, `hc --version` and `herdr-app status` should answer.
 

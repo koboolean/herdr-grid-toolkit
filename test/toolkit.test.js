@@ -3825,3 +3825,41 @@ test("D45 (Windows): a read-only file the run must replace stops it; the file an
   assert.deepEqual(fs.readdirSync(s.home).filter((name) => name.includes(".tmp-")), []);
   fs.chmodSync(keys, 0o666);
 });
+
+test("D56: install.ps1 finds Node.js on PATH, else in Node.js's standard install folder; none usable stops saying where it looked", { skip: process.platform !== "win32" }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-ps1-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../install.ps1", import.meta.url));
+  const home = path.join(dir, "home");
+  fs.mkdirSync(home);
+  const system = path.join(process.env.SystemRoot, "System32");
+  const run = (searchPath, programFiles, ...extra) => spawnSync("powershell.exe",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "status", "--home", home, ...extra], { encoding: "utf8",
+      env: { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT, TEMP: process.env.TEMP, TMP: process.env.TMP,
+        Path: searchPath, ProgramFiles: programFiles, "ProgramFiles(x86)": "", ProgramW6432: "" } });
+  const none = path.join(dir, "none");
+  fs.mkdirSync(none);
+  // On PATH.
+  let r = run(`${path.dirname(process.execPath)};${system}`, none);
+  assert.equal(r.status, 0, r.stderr);
+  // Not on PATH, installed in the standard folder (a path with a space).
+  const programFiles = path.join(dir, "Program Files");
+  fs.mkdirSync(path.join(programFiles, "nodejs"), { recursive: true });
+  fs.copyFileSync(process.execPath, path.join(programFiles, "nodejs", "node.exe"));
+  r = run(system, programFiles);
+  assert.equal(r.status, 0, r.stderr);
+  // An older node on PATH is passed over for the standard folder's; with nothing else it stops.
+  const old = path.join(dir, "old");
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, "node.cmd"), "@echo 16.20.2\r\n");
+  r = run(`${old};${system}`, programFiles);
+  assert.equal(r.status, 0, r.stderr);
+  r = run(`${old};${system}`, none);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Node\.js 18\+ is required\. No usable Node\.js was found on PATH or in the standard install folder/);
+  // None at all, in the installer's language.
+  r = run(system, none, "--lang", "ko");
+  assert.notEqual(r.status, 0);
+  // (Windows PowerShell 5.1 writes it in the console's code page: only that it isn't the English one.)
+  assert.doesNotMatch(r.stderr, /No usable Node\.js/);
+});

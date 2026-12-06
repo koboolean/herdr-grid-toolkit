@@ -14,7 +14,7 @@ herdr-app check ~/.config/herdr-app/mods/terminal-grid   # check the INSTALLED c
 herdr-app status                                      # running window: layout, overlays, errors
 ```
 
-`install.ps1` (Windows) runs the same `install.mjs` (`.\install.ps1 install all`, ...). There is no build or lint step; Node 18+, no dependencies.
+`install.ps1` (Windows) runs the same `install.mjs` (D56: with `node` from PATH, else `%ProgramFiles%\nodejs\node.exe` (and the x86/W6432 folders), the first that reports 18+, by its full path; PATH is never changed; the file has a UTF-8 BOM so Windows PowerShell 5.1 reads its Korean message) (`.\install.ps1 install all`, ...). There is no build or lint step; Node 18+, no dependencies.
 
 The Toolkit layout is the Toolkit's own design (D18, `toolkitBase()` in integration.js), not a copy of Herdr's `main`; its only OS difference is `buttonSide()` (Toolkit buttons right of the tab bar on macOS, left elsewhere, picked by the installer from `this.platform`). Keep all other layout code free of OS branches. A herdr-git `git-tools` built from Herdr 0.1.20's sheet `main` has no `git-tabs` row and stays unintegrated (a Usage Bar row an earlier version docked into it with `--dock` is taken out by the D22 migration, giving the file back). Herdr on Windows runs a `tab.new` argv as `powershell.exe -NoExit -Command "& 'a' 'b' ..."` (one string; the shell stays after the program ends), and its `foreground` is the program while it runs: see `loginMachine()`.
 

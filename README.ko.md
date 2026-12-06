@@ -64,7 +64,7 @@ Agent를 실행하거나 터미널 하나를 분할하는 도구가 아니라, �
 ## 요구 사항
 
 - Herdr 0.1.18 이상(0.1.20에서 확인). 설치 전에 Herdr를 한 번 실행해 `layouts/main.json`을 만들어 두세요.
-- 설치기를 실행할 컴퓨터에 Node.js 18 이상. Windows 예: `winget install OpenJS.NodeJS.LTS`.
+- 설치기를 실행할 컴퓨터에 Node.js 18 이상. Windows 예: `winget install OpenJS.NodeJS.LTS`. PATH에 아직 없으면 `install.ps1`이 `%ProgramFiles%\nodejs`에서도 찾습니다.
 - 선택: Git 뷰를 위한 [herdr-git](https://github.com/ukkiee/herdr-git)(Windows에서는 Git for Windows 필요).
 - 설치 전에 `herdr-app --version`, `hc --version`, `herdr-app status`가 응답하는지 확인하세요.
 
