@@ -111,7 +111,7 @@ function gridHarness(initial) {
   const shell = ref(1);
   const state = initial ?? assign(normalize(), 0, shell);
   const clock = { now: 1_000_000 };
-  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], focused: [], overlays: [], runs: [], shares: [], saved: true, clock };
+  const harness = { tree: installGrid(original), writes: [], plan: [], notices: [], focused: [], overlays: [], closed: [], runs: [], shares: [], saved: true, clock };
   const element = new Proxy({}, { get: () => () => element });
   const bindings = {
     ...gridCore, ...gridIntegration,
@@ -119,12 +119,14 @@ function gridHarness(initial) {
     View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
-    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : null,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : key === "terminal-grid.cell-menu" ? harness.menu ?? null : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
+    closeOverlay: (id) => harness.closed.push(id),
     setShared: (key, value) => {
       harness.shares.push(value === null ? `${key}=null` : key);
       if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address);
       if (key === "terminal-grid.focus-empty") harness.emptyAsk = value;
+      if (key === "terminal-grid.cell-menu") harness.menu = value;
     },
     notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
@@ -457,8 +459,10 @@ test("i18n: one stored language, legacy key honoured only when set, no needless 
 function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   const texts = [];
   const clicks = {};
+  const calls = [];
   let lastId = null;
   const element = new Proxy({}, { get: (_t, name) => (...args) => {
+    calls.push([name, ...args]);
     if (["child", "tooltip", "accessibility_label"].includes(name) && typeof args[0] === "string") texts.push(args[0]);
     if (name === "when") return args[0] ? args[1](element) : element;
     if (name === "on_click") clicks[lastId] = args.at(-1);
@@ -489,7 +493,7 @@ function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   view.init?.({}, cx);
   view.role = role;
   view.render(cx);
-  return { texts, clicks, writes, runs, timers, cx, view, store: sharedState };
+  return { texts, clicks, calls, writes, runs, timers, cx, view, store: sharedState };
 }
 
 test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
@@ -2387,6 +2391,97 @@ test("Grid (D9-1): re-picking the agent already shown leaves the Grid; a closed 
   assert.equal(closed.active(), true, "focus falling back from a closed cell is not a pick");
 });
 
+test("D60: entering the Grid gives the keyboard to the cell of what is selected, and a pick meanwhile wins", async () => {
+  const two = assign(assign(normalize(), 0, ref(1)), 1, ref(2));
+  const setup = (state = two) => {
+    const grid = gridHarness(state);
+    const bar = grid.bar();
+    const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+    const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+    return { grid, bar, cx, show };
+  };
+  const focusRuns = (grid) => grid.runs.filter(([name]) => name === "pane.focus").map(([, args]) => args.terminal);
+  // The terminal of the second cell had the keyboard in normal mode: its cell, not the first.
+  let { grid, bar, cx, show } = setup();
+  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "t2" });
+  await bar.command("enter", cx);
+  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "t2" });
+  assert.deepEqual(focusRuns(grid), ["t2"]);
+  assert.equal(grid.active(), true);
+  // A tab the Grid doesn't show, in a space it does: that space's cell.
+  ({ grid, bar, cx, show } = setup());
+  await show({ space: "s2", tab: "tab9", pane: "p9", terminal: "t9" });
+  await bar.command("enter", cx);
+  await show({ space: "s2", tab: "tab9", pane: "p9", terminal: "t9" });
+  assert.deepEqual(focusRuns(grid), ["t2"]);
+  assert.ok(grid.runs.some(([name, args]) => name === "tab.select" && args.id === "tab2"));
+  // Back from another layout: a new bar copy, the Grid already shown, the keyboard on the second shell.
+  ({ grid, bar, cx, show } = setup());
+  await bar.command("enter", cx);
+  const back = grid.bar();
+  grid.focus = { space: "s2", tab: "tab2", pane: "p2", terminal: "t2" };
+  back.render(cx); await settled(); await settled();
+  assert.equal(focusRuns(grid).at(-1), "t2");
+  // A space picked right after entering, while the Grid's own move settles, is the person's pick.
+  ({ grid, bar, cx, show } = setup());
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.deepEqual(focusRuns(grid), ["t1"]);
+  await show({ space: "s2", tab: "tab2", pane: "p2", terminal: "t2" });
+  assert.deepEqual(focusRuns(grid), ["t1", "t2"], "not sent back to the first cell");
+  assert.equal(grid.active(), true);
+  // A zoomed cell is the only one shown: it takes the keyboard, never the hidden selected terminal.
+  ({ grid, bar, cx, show } = setup({ ...two, zoom: 1 }));
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.deepEqual(focusRuns(grid), ["t2"]);
+});
+
+test("D61: a cell menu left open goes when the Grid is left, closing itself by its own id", async () => {
+  const grid = gridHarness(assign(assign(normalize(), 0, ref(1)), 1, ref(2)));
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  const show = async (focus) => { grid.focus = focus; bar.render(cx); await settled(); await settled(); };
+  await bar.command("enter", cx);
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  grid.menu = "overlay-7";                                    // a header opened its menu
+  await show({ space: "s1", tab: "tab1", pane: null, terminal: "t1" });
+  assert.equal(grid.menu, "overlay-7", "on the Grid it stays");
+  await bar.command("leave", cx);
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.equal(grid.menu, null, "the bar clears the key (a redraw of every Mod)");
+  assert.deepEqual(grid.closed, [], "the bar never closes an overlay by a stored id");
+  // Left without the Grid's own leave (a layout set from outside, a pick): the same.
+  await bar.command("enter", cx);
+  grid.menu = "overlay-8";
+  findNode(grid.tree, "tg-git-terminal-mode").active = "main";
+  await show({ space: "s1", tab: "tab1", pane: "p1", terminal: "t1" });
+  assert.equal(grid.menu, null);
+});
+
+test("D61: the cell menu, drawn off the Grid, closes itself once; closed any way, it takes its id out of the key", async () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const store = new Map([["terminal-grid.cell-menu", "o5"]]);
+  const closed = [];
+  const off = { checking: () => false, closeOverlay: (id) => closed.push(id),
+    layout: () => setIntegratedMode(installGrid(original), assign(setPreset(normalize(), "2x2"), 0, ref(1)), false) };
+  const r = renderTexts(GRID, "cell-actions", store, { terminal: "t1", overlay: "o5" }, off);
+  r.timers.splice(0).forEach((fn) => fn(r.cx));
+  r.view.render(r.cx); r.timers.splice(0).forEach((fn) => fn(r.cx));
+  assert.deepEqual(closed, ["o5"], "its own id, once");
+  await r.view.close();
+  assert.equal(store.get("terminal-grid.cell-menu"), null);
+  // On the Grid it stays open; another menu's id in the key is left alone.
+  const kept = new Map([["terminal-grid.cell-menu", "o9"]]);
+  const on = renderTexts(GRID, "cell-actions", kept, { terminal: "t1", overlay: "o6" }, { checking: () => false, closeOverlay: (id) => closed.push(id) });
+  on.timers.forEach((fn) => fn(on.cx));
+  assert.deepEqual(closed, ["o5"]);
+  await on.view.close();
+  assert.equal(kept.get("terminal-grid.cell-menu"), "o9");
+});
+
 test("Grid (D23): entering keeps the Grid when the space changed before it with no frame between; D9 and D9-1 still leave", async () => {
   // Herdr redraws the bar (and so its D9 check) only when it renders it: with the screen locked, the
   // window hidden, or a command doing it, the space can change in normal mode with no frame between.
@@ -2401,8 +2496,9 @@ test("Grid (D23): entering keeps the Grid when the space changed before it with 
   grid.focus = here;                                         // picked since, no frame (locked screen, a command)
   await bar.command("enter", cx);
   assert.equal(grid.active(), true);
-  assert.deepEqual(grid.focused, ["t1"], "entering asks the keyboard for the first cell");
+  assert.deepEqual(grid.focused, [], "D60: entering asks for no cell itself");
   await show(here);                                          // the first frame in Grid mode, keyboard still on the pane
+  assert.equal(grid.runs.at(-1)[0] + " " + grid.runs.at(-1)[1].terminal, "pane.focus t1", "the first Grid frame: the cell of the selected space");
   assert.equal(grid.active(), true, "a change from before the Grid was entered is no pick");
   await show(here);
   assert.equal(grid.active(), true);
@@ -4011,6 +4107,40 @@ test("D52/D53/D54: a cell header shows the project (or its own name) first, Herd
   assert.ok(r.texts.includes("m3-max"));
   r = renderTexts(GRID, "header", away, {}, { panes: () => [], machines: () => [{ name: "m3-max", layout: "loading" }] });
   assert.equal(r.texts.includes("Disconnected"), false, "still loading: nothing claimed");
+  // D57: Herdr still listing the machine's terminals (Windows) with their last status: disconnected wins,
+  // no attention; ready or loading, the terminal's own status.
+  const listed = (layout) => ({ ...withStatus("blocked"), spaces: () => [{ id: a.space, name: "S", machine: "m3-max", tabs: [{ id: a.tab, name: "1" }] }],
+    machines: () => [{ name: null, layout: "ready" }, { name: "m3-max", layout }] });
+  r = renderTexts(GRID, "header", away, {}, listed("unavailable"));
+  assert.ok(r.texts.includes("Disconnected"));
+  assert.equal(r.texts.includes("Needs input"), false, "no older status or attention while disconnected");
+  for (const layout of ["ready", "loading"]) {
+    r = renderTexts(GRID, "header", away, {}, listed(layout));
+    assert.ok(r.texts.includes("Needs input"), layout);
+    assert.equal(r.texts.includes("Disconnected"), false, layout);
+  }
+  // A local shell is never taken for a remote machine's.
+  r = renderTexts(GRID, "header", new Map(), {}, { ...withStatus(null), machines: () => [{ name: "m3-max", layout: "unavailable" }] });
+  assert.equal(r.texts.includes("Disconnected"), false);
+});
+
+test("D62: a focused cell that needs the person keeps the focus line inside its attention frame", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const a = ref(1);
+  const theme = () => ({ accent: "#acc", blocked: "#b10", selected: "#5e1", chrome: "#c4c", border: "#b0b" });
+  const look = (status, focus) => renderTexts(GRID, "header", new Map(), {}, {
+    theme, focused: () => focus ? { space: a.space, tab: a.tab, pane: null, terminal: a.address } : null,
+    panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status, program: { name: "Claude Code", agent: true } }] }).calls;
+  const has = (calls, name, value) => calls.some(([n, v]) => n === name && v === value);
+  let calls = look("blocked", true);
+  assert.ok(has(calls, "border_color", "#b10"), "framed for attention");
+  assert.ok(has(calls, "bg", "#acc"), "and the focus line drawn");
+  calls = look("blocked", false);
+  assert.ok(has(calls, "border_color", "#b10"));
+  assert.equal(has(calls, "bg", "#acc"), false, "no focus line on a cell without the keyboard");
+  calls = look("working", true);
+  assert.ok(has(calls, "border_color", "#acc"), "a focused cell otherwise: its accent border line, as before");
+  assert.equal(has(calls, "border_color", "#b10"), false);
 });
 
 test("D54: the cell menu renames, colors and resets the cell it was opened for", () => {

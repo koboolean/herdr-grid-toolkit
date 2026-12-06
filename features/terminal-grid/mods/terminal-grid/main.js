@@ -64,6 +64,9 @@ function cancelDrag(cx) {
 const FOCUS_KEY = "terminal-grid.focus";
 /** D35: asks the Grid's first empty cell to take the keyboard, so no terminal hidden behind the Grid has it. */
 const EMPTY_FOCUS_KEY = "terminal-grid.focus-empty";
+// D61: the open cell menu's overlay id, so the bar can close it once the Grid is left (its copy may run
+// with module state of its own: Windows).
+const MENU_KEY = "terminal-grid.cell-menu";
 /** D19: how the Git buttons show in the top row ("labels" | "icons" | "hidden"), set by the row meter. */
 const ROOM_KEY = "terminal-grid.top-room";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
@@ -171,11 +174,8 @@ async function toggleMode(cx, owner, active = !onGrid(), reveal = null) {
   const tree = setIntegratedMode(layout(), state, active, active ? gridFont(state, base, viewport) : undefined);
   if (!tree) return;
   setShared(FOCUS_KEY, null);
-  if (active) {
-    const count = dims(state.preset).count;
-    const slot = state.zoom ?? state.cells.findIndex((ref, index) => ref && index < count);
-    if (slot >= 0) focusCell(state, slot);
-  }
+  // D60: no cell is picked here. The bar's first frame in Grid mode gives the keyboard to the cell of
+  // what is selected then (secureKeyboard), so a pick made meanwhile is not overwritten.
   const written = await writeLayout(tree, owner);
   if (written && !active && reveal) {
     run("space.select", { id: reveal.space });
@@ -231,12 +231,14 @@ const CELL_COLOR = { blue: "#3b82f6", green: "#22c55e", purple: "#a855f7", orang
 
 /** D52: what a cell's terminal is doing, from Herdr only: its pane's agent status (`panes()`: working,
  *  blocked, done, idle; null for a program that reports none, a plain shell), or, while its shell isn't
- *  listed, its machine's connection (`machines()`: unavailable is disconnected, anything else unknown).
- *  Herdr reports no error state. */
+ *  listed, unknown. D57: its machine reported unavailable (`machines()`) is disconnected first, whether
+ *  Herdr still lists the machine's terminals (seen on Windows) or not (macOS): no older agent status
+ *  stays. Loading claims nothing. Herdr reports no error state. */
 function cellStatus(ref, shell) {
-  if (shell) return shell.status ?? null;
-  const entry = machines().find((item) => (item.name ?? null) === (ref.machine ?? null));
-  return entry?.layout === "unavailable" ? "disconnected" : "unknown";
+  const machine = (shell ? shell.machine : ref.machine) ?? null;
+  const entry = machines().find((item) => (item.name ?? null) === machine);
+  if (entry?.layout === "unavailable") return "disconnected";
+  return shell ? shell.status ?? null : "unknown";
 }
 
 function statusColor(t, status) {
@@ -296,6 +298,14 @@ function gridShells() {
 
 /** D35: an empty-cell keyboard request is spent once taken and void once a cell shows a terminal or
  *  the Grid is left: dropped from the shared state, so no later empty cell (a new block after ×) takes it. */
+/** D61: a cell menu left open belongs to the Grid: it goes when the Grid does (button, command, a pick,
+ *  a layout set from outside), unsaved. The bar only clears the key: setShared redraws every Mod, and
+ *  the menu, off the Grid, closes itself by its own id (an id kept from an earlier start never closes
+ *  someone else's overlay). */
+function closeCellMenu() {
+  if (shared(MENU_KEY)) setShared(MENU_KEY, null);
+}
+
 function dropEmptyAsk() {
   if (shared(EMPTY_FOCUS_KEY)) setShared(EMPTY_FOCUS_KEY, null);
 }
@@ -403,6 +413,8 @@ export default class TerminalGrid extends View {
   async close() {
     if (layoutWrite?.owner === this) layoutWrite = null;
     if (drag?.owner === this) drag = null;
+    // D61: a menu closed any way (Esc, a click beside it, Save) takes its id out of the shared key.
+    if (this.role === "cell-actions" && props()?.overlay && shared(MENU_KEY) === props().overlay) setShared(MENU_KEY, null);
   }
 
   // ---- bar: commands -------------------------------------------------------------------
@@ -743,14 +755,16 @@ export default class TerminalGrid extends View {
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid()) { this.follow = null; this.emptyAsked = null; dropEmptyAsk(); return; }
+    if (!onGrid()) { this.follow = null; this.emptyAsked = null; dropEmptyAsk(); closeCellMenu(); return; }
     if (!now.pane) this.emptyAsked = null;
     if (this.cellFocus) { this.lastCell = this.cellFocus; dropEmptyAsk(); }
     const follow = this.follow;
     if (follow) {
       const settled = !now.pane && now.terminal === follow.terminal && now.space === follow.space && now.tab === follow.tab;
       const elsewhere = !now.pane && now.terminal && now.terminal !== follow.terminal;   // another cell picked meanwhile
-      if (!settled && !elsewhere && Date.now() < follow.until) {
+      // D60: a space that is neither where this started nor where it goes was picked by the person meanwhile.
+      const picked = now.space !== follow.space && now.space !== follow.from;
+      if (!settled && !elsewhere && !picked && Date.now() < follow.until) {
         if (now.pane) run("pane.focus", { terminal: follow.terminal });
         return;
       }
@@ -763,7 +777,7 @@ export default class TerminalGrid extends View {
       return;
     }
     if (!now.pane) return;
-    if (before === undefined || !seenOnGrid) { this.secureKeyboard(now); return; }
+    if (before === undefined || !seenOnGrid) { this.secureKeyboard(now, true); return; }
     // D24: a cell the Grid itself emptied (Clear, ×) loses its block, and Herdr moves the keyboard to a
     // pane: that is no pick. D9-1 counts only while the cell still shows that terminal on screen (D37: a
     // smaller size or another cell zoomed hides it, and that is no pick either).
@@ -783,9 +797,13 @@ export default class TerminalGrid extends View {
    *  terminal nobody sees. It goes to a cell still showing a terminal, else to the first empty cell
    *  (a Mod element: keys reach no terminal), asked once per pane that took it. Not for picks:
    *  D9/D34 decide those before this. */
-  secureKeyboard(now) {
+  secureKeyboard(now, entering = false) {
     const cells = gridShells();
-    if (cells.length) { dropEmptyAsk(); this.showCell(cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
+    // D60: on entering (the button, a layout switched back), the cell of what is selected: its terminal,
+    // else its tab, else its space. A keyboard the Grid itself lost (D24, D37) keeps the last cell or the first.
+    const selected = entering ? cells.find((item) => item.address === now.terminal)
+      ?? cells.find((item) => item.tab === now.tab) ?? cells.find((item) => item.space === now.space) : undefined;
+    if (cells.length) { dropEmptyAsk(); this.showCell(selected ?? cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
     if (this.emptyAsked === now.pane) return;
     this.emptyAsked = now.pane;
     setShared(EMPTY_FOCUS_KEY, { at: Date.now() });
@@ -805,7 +823,7 @@ export default class TerminalGrid extends View {
 
   /** D34: shows a cell's shell in Herdr's selection (space, tab) and gives the cell the keyboard. */
   showCell(shell, now) {
-    this.follow = { terminal: shell.address, space: shell.space, tab: shell.tab, until: Date.now() + FOLLOW_MS };
+    this.follow = { terminal: shell.address, space: shell.space, tab: shell.tab, from: now.space, until: Date.now() + FOLLOW_MS };
     if (shell.space !== now.space) run("space.select", { id: shell.space });
     if (shell.tab !== now.tab) run("tab.select", { id: shell.tab });
     run("pane.focus", { terminal: shell.address });
@@ -1042,7 +1060,7 @@ export default class TerminalGrid extends View {
 
   /** D54: the cell's menu (its actions, its name and color) at the pointer. */
   openCellMenu(cell, ref) {
-    openOverlay({ mod: MOD, kind: "popup", width: 236, height: 268, props: { role: "cell-actions", cell, terminal: ref.address } });
+    setShared(MENU_KEY, openOverlay({ mod: MOD, kind: "popup", width: 236, height: 268, props: { role: "cell-actions", cell, terminal: ref.address } }));
   }
 
   header() {
@@ -1080,6 +1098,9 @@ export default class TerminalGrid extends View {
       // D53: a cell that needs the person is framed in the status color; focus keeps its own accent line.
       .when(attention && !target, (el) => el.border_1().border_color(t.blocked))
       .when(!attention || target, (el) => el.border_b(target ? 2 : 1).border_color(target || active ? t.accent : t.border))
+      // D62: the frame took the accent line's place; a focused cell that needs the person keeps it inside.
+      .when(attention && active && !target, (el) => el.relative()
+        .child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)))
       .track_focus(this.dragFocus)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && drag?.from === cell) { cancelDrag(cx); cx.stop_propagation(); }
@@ -1229,7 +1250,13 @@ export default class TerminalGrid extends View {
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
     if (this.role === "presets") return this.presets();
     if (this.role === "clear-cells") return this.clearConfirm();
-    if (this.role === "cell-actions") return this.cellMenu();
+    if (this.role === "cell-actions") {
+      if (!onGrid() && !this.closing) {   // D61
+        this.closing = true;
+        cx.timer.after(1, () => closeOverlay(props().overlay));
+      }
+      return this.cellMenu();
+    }
     if (this.role === "header") return this.header();
     if (this.role === "empty") return this.empty(cx);
     return this.picker();
