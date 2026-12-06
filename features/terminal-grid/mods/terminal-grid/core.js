@@ -20,7 +20,7 @@ export const FONT_MIN = 7;
 export const FONT_MAX = 32;
 export const GRID_CONTENT_ID = "tg-grid-content";
 export const DEFAULT_PRESET = "2x2";
-export const HEADER_PX = 26;
+export const HEADER_PX = 30;
 
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -62,6 +62,20 @@ export function gridFont(state, base, viewport) {
   return clamp(base * scale);
 }
 
+/** D54: the colors a cell's header can be marked with (the default: none, the theme's). */
+export const CELL_COLORS = ["blue", "green", "purple", "orange", "red", "gray"];
+export const LABEL_MAX = 60;
+
+/** D54: a cell's own name and color, kept on its assignment (they move with it, go when it goes).
+ *  Optional: states from before have neither. */
+function appearance(ref) {
+  const out = {};
+  const label = typeof ref?.label === "string" ? ref.label.trim().slice(0, LABEL_MAX) : "";
+  if (label) out.label = label;
+  if (CELL_COLORS.includes(ref?.color)) out.color = ref.color;
+  return out;
+}
+
 function cleanRef(ref) {
   if (!ref || typeof ref !== "object" || typeof ref.address !== "string" || !ref.address) return null;
   if (typeof ref.pane !== "string" || !ref.pane) return null;
@@ -71,7 +85,21 @@ function cleanRef(ref) {
     tab: typeof ref.tab === "string" ? ref.tab : null,
     space: typeof ref.space === "string" ? ref.space : null,
     machine: typeof ref.machine === "string" && ref.machine ? ref.machine : null,
+    ...appearance(ref),
   };
+}
+
+/** D54: slot's name and color set (`label`/`color` undefined: left as they are; "" or null: back to
+ *  the default). Only an assigned slot has them. */
+export function setAppearance(state, slot, { label, color } = {}) {
+  const next = normalize(state);
+  const ref = next.cells[slot];
+  if (!ref) return next;
+  const kept = { ...ref };
+  if (label !== undefined) { delete kept.label; if (label) kept.label = label; }
+  if (color !== undefined) { delete kept.color; if (color) kept.color = color; }
+  next.cells[slot] = cleanRef(kept);
+  return next;
 }
 
 /** Any stored value → a valid state. Unknown presets, bad slots and duplicates are dropped. */
@@ -150,6 +178,9 @@ export function assign(state, slot, ref) {
   if (!clean || !Number.isInteger(slot) || slot < 0 || slot >= SLOTS || state.removed?.includes(slot)) return state;
   const next = normalize(state);
   const from = slotOf(next, clean.address);
+  // D54: a terminal the Grid already shows keeps its name and color when it moves (a shell from the
+  // picker carries none).
+  if (from >= 0 && !clean.label && !clean.color) Object.assign(clean, appearance(next.cells[from]));
   if (from === slot) { next.cells[slot] = clean; return next; }
   const displaced = next.cells[slot];
   next.cells[slot] = clean;

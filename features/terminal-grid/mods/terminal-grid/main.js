@@ -23,7 +23,7 @@ import {
 } from "herdr";
 import {
   BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
-  closeCell, clearCells, hasAssigned, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
+  closeCell, clearCells, hasAssigned, setAppearance, CELL_COLORS, LABEL_MAX, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
@@ -226,6 +226,26 @@ function statusMark(t, status) {
   return null;
 }
 
+// D54: a cell's own color, a mark at its header's left edge (the terminal's colors never change).
+const CELL_COLOR = { blue: "#3b82f6", green: "#22c55e", purple: "#a855f7", orange: "#f97316", red: "#ef4444", gray: "#9ca3af" };
+
+/** D52: what a cell's terminal is doing, from Herdr only: its pane's agent status (`panes()`: working,
+ *  blocked, done, idle; null for a program that reports none, a plain shell), or, while its shell isn't
+ *  listed, its machine's connection (`machines()`: unavailable is disconnected, anything else unknown).
+ *  Herdr reports no error state. */
+function cellStatus(ref, shell) {
+  if (shell) return shell.status ?? null;
+  const entry = machines().find((item) => (item.name ?? null) === (ref.machine ?? null));
+  return entry?.layout === "unavailable" ? "disconnected" : "unknown";
+}
+
+function statusColor(t, status) {
+  return { working: t.working, blocked: t.blocked, done: t.done, idle: t.idle }[status] ?? t.dim;
+}
+
+/** D53: a status that asks for the person (Herdr's blocked: input or approval). */
+const needsAttention = (status) => status === "blocked";
+
 function machineChip(t, machine) {
   return h_flex().flex_none().gap(4).items_center().px(5).h(17).rounded(4)
     .bg(machine ? t.accent + "22" : t.raised).text_size(10.5).text_color(machine ? t.accent : t.dim)
@@ -314,6 +334,11 @@ export default class TerminalGrid extends View {
       if (props()?.overlay && !checking()) this.search.focus();
     }
     if (this.role === "header") this.dragFocus = cx.focus_handle();
+    if (this.role === "cell-actions" && !checking()) {
+      // D54: the cell's own name, edited in its menu (Enter saves, Esc closes).
+      this.nameInput = InputState.new({ placeholder: tx("grid.cell.renameHint"), value: load().cells[props()?.cell]?.label ?? "" });
+      this.nameInput.on("submit", () => this.saveLook({ label: this.nameInput.value().trim() }));
+    }
     if (this.role === "empty") this.keyboard = cx.focus_handle();
     this.applied = null;
     this.tries = 0;
@@ -926,17 +951,43 @@ export default class TerminalGrid extends View {
     ];
   }
 
+  /** D54: the cell's name or color saved (only while it still shows the same terminal), menu closed. */
+  saveLook(look) {
+    const cell = props().cell;
+    const state = load();
+    if (onGrid() && state.cells[cell]?.address === props().terminal) save(setAppearance(state, cell, look));
+    closeOverlay(props().overlay);
+  }
+
   cellMenu() {
     const t = theme();
     const cell = props().cell;
     const state = load();
     const ref = state.cells[cell];
     const actions = ref ? this.cellActions(cell, ref, state.zoom === cell) : [];
+    const item = (id, icon, label, action) => Button.new(`tg-menu-${id}`).h_flex().h(27).justify_start()
+      .px(7).gap(8).items_center().rounded(5).text_size(12).text_color(t.foreground)
+      .hover(el => el.bg(t.hover)).child(icon ? svg(ICON(icon)).size(14) : div().w(14)).child(label).on_click(action);
+    const swatch = (color) => Button.new(`tg-color-${color ?? "default"}`).size(20).flex_none().rounded(10)
+      .border_2().border_color(ref?.color === color || (!ref?.color && !color) ? t.foreground : "#00000000")
+      .bg(color ? CELL_COLOR[color] : t.raised).hover(el => el.opacity(0.85))
+      .tooltip(tx(`grid.color.${color ?? "default"}`)).accessibility_label(tx(`grid.color.${color ?? "default"}`))
+      .on_click(() => this.saveLook({ color: color ?? null }));
     return v_flex().w_full().p(4).gap(1).bg(t.popover ?? t.chrome)
-      .children(actions.map(([id, icon, label, action]) => Button.new(`tg-menu-${id}`).h_flex().h(27)
-        .px(7).gap(8).items_center().rounded(5).text_size(12).text_color(t.foreground)
-        .hover(el => el.bg(t.hover)).child(svg(ICON(icon)).size(14)).child(label)
-        .on_click(() => { closeOverlay(props().overlay); if (onGrid()) void action(); })));
+      .children(actions.map(([id, icon, label, action]) => item(id, icon, label,
+        () => { closeOverlay(props().overlay); if (onGrid()) void action(); })))
+      .when(Boolean(ref && this.nameInput), (el) => el
+        .child(div().h(1).my(3).bg(t.border))
+        .child(div().px(7).pt(2).text_size(11).text_color(t.dim).child(tx("grid.cell.rename")))
+        .child(h_flex().h(28).px(4).gap(4).items_center()
+          .child(h_flex().flex_1().h(24).px(6).items_center().rounded(5).border(1).border_color(t.input).bg(t.background)
+            .child(Input.new(this.nameInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
+          .child(Button.new("tg-rename-save").h(24).px(8).flex().items_center().rounded(5).bg(t.raised).text_size(11.5)
+            .text_color(t.foreground).hover(el => el.bg(t.hover)).child(tx("grid.cell.save"))
+            .on_click(() => this.saveLook({ label: this.nameInput.value().trim().slice(0, LABEL_MAX) }))))
+        .child(div().px(7).pt(4).text_size(11).text_color(t.dim).child(tx("grid.cell.color")))
+        .child(h_flex().h(28).px(7).gap(6).items_center().children([null, ...CELL_COLORS].map(swatch)))
+        .child(item("reset-look", null, tx("grid.cell.resetLook"), () => this.saveLook({ label: null, color: null }))));
   }
 
   dropTarget(element, cell, kind) {
@@ -989,6 +1040,11 @@ export default class TerminalGrid extends View {
       .child(svg(ICON(swapping ? "swap" : "go")).size(11)).child(tx(swapping ? "grid.drag.swap" : "grid.drag.move"));
   }
 
+  /** D54: the cell's menu (its actions, its name and color) at the pointer. */
+  openCellMenu(cell, ref) {
+    openOverlay({ mod: MOD, kind: "popup", width: 236, height: 268, props: { role: "cell-actions", cell, terminal: ref.address } });
+  }
+
   header() {
     const t = theme();
     const cell = props()?.cell;
@@ -998,26 +1054,50 @@ export default class TerminalGrid extends View {
     const shell = shells().find((item) => item.address === ref.address && item.pane === ref.pane);
     const active = focused()?.terminal === ref.address && !focused()?.pane;
     const zoomed = state.zoom === cell;
+    // Width tiers: under 155 px name and ⋯ only; under 300 px the name, status mark and buttons;
+    // wider, the machine, the tab and terminal, and the status in words too (D54 §6.7).
     const compact = this.compactHeader ?? false;
-    const pic = shell && !compact ? programIcon(shell.program, 14, t.dim) : null;
-    const title = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : "";
+    const wide = this.wideHeader ?? false;
+    const status = cellStatus(ref, shell);   // D52
+    const attention = needsAttention(status); // D53
+    const pic = shell && wide ? programIcon(shell.program, 14, t.dim) : null;
+    // D54: the project (the space's name, or the cell's own name) is what the header is for.
+    const name = ref.label || shell?.spaceName || ref.machine || tx("grid.terminal");
+    const where = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : (ref.machine ?? "");
+    const tip = ref.label && where ? `${ref.label} — ${where}` : name === where || !where ? name : `${name} — ${where}`;
+    const sub = shell ? [shell.tabName, shellName(shell)].filter(Boolean).join(" · ") : "";
     const target = Boolean(drag?.moved && drag.target === cell);
     const source = Boolean(drag?.moved && drag.from === cell);
-    return this.dropTarget(h_flex().id(`tg-head-${cell}`).size_full().min_w(0).px(compact ? 3 : 5).gap(4).items_center().overflow_hidden()
-      .bg(target ? t.accent + "33" : source ? t.raised : active ? t.selected : t.chrome)
-      .border_b(target ? 2 : 1).border_color(target || active ? t.accent : t.border).text_size(11.5)
+    const mark = status && status !== "unknown" ? div().size(8).flex_none().rounded(4).bg(statusColor(t, status))
+      .when(status === "working", (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1200 })) : null;
+    // Words for the status: always for one that needs the person (D53) or a lost connection, else when wide.
+    const words = status && status !== "unknown" && (wide || attention || status === "disconnected") && !compact
+      ? div().flex_none().px(attention ? 6 : 0).h(18).flex().items_center().rounded(5).bg(attention ? t.blocked + "26" : "#00000000")
+        .text_size(11).when(attention, (el) => el.font_semibold()).text_color(statusColor(t, status)).child(tx(`grid.status.${status}`))
+      : null;
+    return this.dropTarget(h_flex().id(`tg-head-${cell}`).size_full().min_w(0).pr(compact ? 3 : 5).gap(6).items_center().overflow_hidden()
+      .bg(target ? t.accent + "33" : source ? t.raised : active ? t.selected : attention ? t.blocked + "14" : t.chrome)
+      // D53: a cell that needs the person is framed in the status color; focus keeps its own accent line.
+      .when(attention && !target, (el) => el.border_1().border_color(t.blocked))
+      .when(!attention || target, (el) => el.border_b(target ? 2 : 1).border_color(target || active ? t.accent : t.border))
       .track_focus(this.dragFocus)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && drag?.from === cell) { cancelDrag(cx); cx.stop_propagation(); }
       })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (onGrid()) this.openCellMenu(cell, ref); })
       .on_size_change((size, cx) => {
         const zoom = Number(settings()?.zoom) || 1;
         const narrow = size.width / zoom < 155;
-        if (narrow !== this.compactHeader) { this.compactHeader = narrow; cx.notify(); }
+        const roomy = size.width / zoom >= 300;
+        if (narrow !== this.compactHeader || roomy !== this.wideHeader) { this.compactHeader = narrow; this.wideHeader = roomy; cx.notify(); }
       })
+      .child(div().w(3).h_full().flex_none().bg(ref.color ? CELL_COLOR[ref.color] : "#00000000"))
+      .when(Boolean(mark), el => el.child(mark))
       .when(Boolean(pic), el => el.child(pic))
-      .child(div().id(`tg-head-title-${cell}`).flex_1().min_w(0).truncate().text_color(active ? t.foreground : t.muted)
-        .tooltip(title).child(title)
+      .child(h_flex().id(`tg-head-title-${cell}`).flex_1().min_w(0).gap(7).items_center().overflow_hidden().tooltip(tip)
+        .child(div().flex_shrink_0().max_w_full().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(name))
+        .when(wide && Boolean(shell?.machine), (el) => el.child(machineChip(t, shell.machine)))
+        .when(wide && Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub)))
         .when(!zoomed, el => el.when(drag?.moved && drag.from === cell, el => el.cursor_grabbing())
           .when(!drag?.moved, el => el.cursor_grab())
           .on_mouse_down("left", (e) => {
@@ -1027,13 +1107,14 @@ export default class TerminalGrid extends View {
             drag = { from: cell, ref, start: e.position, focus: this.dragFocus, owner: this, shape: shapeKey(current), moved: false, target: null };
           }))
         .on_click(() => { if (!drag?.moved) requestFocus(ref.address); }))
+      .when(Boolean(words), el => el.child(words))
       .when(target, el => el.child(this.dropHint(t, true)))
       .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
         .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
         .tooltip(tx("grid.cell.actions")).accessibility_label(tx("grid.cell.actions"))
         .on_click((_event, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: MOD, kind: "popup", width: 202, height: 122, props: { role: "cell-actions", cell } });
+          this.openCellMenu(cell, ref);
         })))
       .when(!compact, el => el.children(this.cellActions(cell, ref, zoomed).map(([id, icon, label, action]) =>
         iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))), cell, "head");

@@ -454,7 +454,7 @@ test("i18n: one stored language, legacy key honoured only when set, no needless 
   assert.equal(i18n.language(), "en");
 });
 
-function renderTexts(file, role, sharedState, extra = {}) {
+function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   const texts = [];
   const clicks = {};
   let lastId = null;
@@ -480,6 +480,7 @@ function renderTexts(file, role, sharedState, extra = {}) {
     settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos", active: true, visible: true }),
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, appHome: () => "/h",
     exec: () => Promise.resolve({ code: 0, stdout: "{}" }), run: (...args) => runs.push(args), notify() {}, openOverlay: (o) => runs.push(["openOverlay", o.props?.role]), closeOverlay() {},
+    ...overrides,
   };
   const View = loadMod(file, bindings);
   const view = new View();
@@ -3862,4 +3863,78 @@ test("D56: install.ps1 finds Node.js on PATH, else in Node.js's standard install
   assert.notEqual(r.status, 0);
   // (Windows PowerShell 5.1 writes it in the console's code page: only that it isn't the English one.)
   assert.doesNotMatch(r.stderr, /No usable Node\.js/);
+});
+
+test("D54: a cell's own name and color stay with its terminal: moved and swapped with it, gone when it is unassigned", () => {
+  const a = ref(1), b = ref(2);
+  let state = assign(assign(setPreset(normalize(), "2x2"), 0, a), 1, b);
+  state = gridCore.setAppearance(state, 0, { label: "  Lexorma Backend  ", color: "blue" });
+  assert.deepEqual([state.cells[0].label, state.cells[0].color], ["Lexorma Backend", "blue"]);
+  assert.equal(gridCore.setAppearance(state, 2, { label: "x" }).cells[2], null, "an empty cell has none");
+  // Swapped (drag & drop) and moved (picked for another cell): with the terminal.
+  const swapped = gridCore.swap(state, 0, 1);
+  assert.deepEqual([swapped.cells[1].label, swapped.cells[1].color, swapped.cells[0].label], ["Lexorma Backend", "blue", undefined]);
+  const moved = assign(state, 3, a);
+  assert.deepEqual([moved.cells[3].label, moved.cells[3].color], ["Lexorma Backend", "blue"]);
+  // Another terminal put in its cell doesn't take them; the displaced one keeps its own.
+  const replaced = assign(state, 0, ref(3));
+  assert.equal(replaced.cells[0].label, undefined);
+  // Unassigned or all cleared: gone, so the next terminal there starts plain.
+  assert.equal(gridCore.closeCell(state, 0).cells[0], null);
+  assert.ok(gridCore.clearCells(state).cells.every((cell) => cell === null));
+  // Reset, and states from before D54 or with values out of range.
+  const reset = gridCore.setAppearance(state, 0, { label: null, color: null });
+  assert.deepEqual(reset.cells[0], { ...a, machine: null });
+  assert.deepEqual(normalize({ cells: [a] }).cells[0], { ...a, machine: null });
+  const odd = normalize({ cells: [{ ...a, label: "x".repeat(80), color: "#ff0000" }] }).cells[0];
+  assert.deepEqual([odd.label.length, odd.color], [gridCore.LABEL_MAX, undefined]);
+  // The stored state survives a save and a load.
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(state))), state);
+});
+
+test("D52/D53/D54: a cell header shows the project (or its own name) first, Herdr's agent status, and frames a cell that needs the person", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const a = ref(1);
+  const withStatus = (status, extra = {}) => ({ panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status, program: { name: "Claude Code", agent: true } }], ...extra });
+  // A plain shell: the space's name, no status.
+  let r = renderTexts(GRID, "header", new Map(), {}, withStatus(null));
+  assert.ok(r.texts.includes("S"));
+  assert.equal(r.texts.some((text) => /Working|Needs input|Done|Idle|Disconnected|Unknown/.test(text)), false);
+  // Needs input: said in words even when narrow (D53).
+  r = renderTexts(GRID, "header", new Map(), {}, withStatus("blocked"));
+  assert.ok(r.texts.includes("Needs input"));
+  // Working: a mark; the word only in a wide header.
+  r = renderTexts(GRID, "header", new Map(), {}, withStatus("working"));
+  assert.equal(r.texts.includes("Working"), false);
+  // Its own name, in Korean too; the full place in its tooltip.
+  const named = new Map([[gridCore.STATE_KEY, gridCore.setAppearance(assign(setPreset(normalize(), "2x2"), 0, a), 0, { label: "Lexorma Backend" })], [LANGUAGE_KEY, "ko"]]);
+  r = renderTexts(GRID, "header", named, {}, withStatus("blocked"));
+  assert.ok(r.texts.includes("Lexorma Backend"));
+  assert.ok(r.texts.some((text) => text.startsWith("Lexorma Backend — S")));
+  assert.ok(r.texts.includes("입력 필요"));
+  // Its machine gone (shell not listed, machine unavailable): disconnected, never the last agent status.
+  const remote = { ...a, machine: "m3-max" };
+  const away = new Map([[gridCore.STATE_KEY, assign(setPreset(normalize(), "2x2"), 0, remote)]]);
+  r = renderTexts(GRID, "header", away, {}, { panes: () => [], machines: () => [{ name: "m3-max", layout: "unavailable" }] });
+  assert.ok(r.texts.includes("Disconnected"));
+  assert.ok(r.texts.includes("m3-max"));
+  r = renderTexts(GRID, "header", away, {}, { panes: () => [], machines: () => [{ name: "m3-max", layout: "loading" }] });
+  assert.equal(r.texts.includes("Disconnected"), false, "still loading: nothing claimed");
+});
+
+test("D54: the cell menu renames, colors and resets the cell it was opened for", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const store = new Map();
+  const live = { checking: () => false };
+  let r = renderTexts(GRID, "cell-actions", store, { terminal: "t1" }, live);
+  for (const word of ["Rename", "Change color", "Reset appearance", "Blue", "Default"]) assert.ok(r.texts.includes(word), word);
+  r.clicks["tg-color-blue"]();
+  assert.equal(store.get(gridCore.STATE_KEY).cells[0].color, "blue");
+  r = renderTexts(GRID, "cell-actions", store, { terminal: "t1" }, live);
+  r.clicks["tg-menu-reset-look"]();
+  assert.equal(store.get(gridCore.STATE_KEY).cells[0].color, undefined);
+  // Opened for a terminal the cell no longer shows: nothing saved.
+  r = renderTexts(GRID, "cell-actions", store, { terminal: "t9" }, live);
+  r.clicks["tg-color-red"]();
+  assert.equal(store.get(gridCore.STATE_KEY).cells[0].color, undefined);
 });
