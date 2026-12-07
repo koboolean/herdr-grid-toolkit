@@ -459,16 +459,17 @@ test("i18n: one stored language, legacy key honoured only when set, no needless 
 function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   const texts = [];
   const clicks = {};
+  const buttons = {};   // a Button's own on_click (clicks also takes later div clicks under the last Button's id)
   const calls = [];
   let lastId = null;
   const element = new Proxy({}, { get: (_t, name) => (...args) => {
     calls.push([name, ...args]);
     if (["child", "tooltip", "accessibility_label"].includes(name) && typeof args[0] === "string") texts.push(args[0]);
     if (name === "when") return args[0] ? args[1](element) : element;
-    if (name === "on_click") clicks[lastId] = args.at(-1);
+    if (name === "on_click") { clicks[lastId] = args.at(-1); buttons[lastId] ??= args.at(-1); }
     return element;
   } });
-  const make = (id) => { lastId = id; return element; };
+  const make = (id) => { lastId = id; delete buttons[id]; return element; };
   const a = ref(1);
   const state = assign(setPreset(normalize(), "2x2"), 0, a);
   const writes = [], runs = [], timers = [];
@@ -493,7 +494,7 @@ function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   view.init?.({}, cx);
   view.role = role;
   view.render(cx);
-  return { texts, clicks, calls, writes, runs, timers, cx, view, store: sharedState };
+  return { texts, clicks, buttons, calls, writes, runs, timers, cx, view, store: sharedState };
 }
 
 test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
@@ -2403,6 +2404,28 @@ test("Grid (D37): a smaller size or another cell zoomed takes the keyboard's cel
     assert.deepEqual(JSON.parse(JSON.stringify(grid.runs.at(-1))), ["pane.focus", { terminal: "t1" }], "the cell still shown gets the keyboard");
     assert.equal(grid.state.cells[1].address, "t2", "the hidden cell keeps its terminal");
   }
+});
+
+test("Grid picker (UX-01): machine, then space, then terminal; folds per machine; search keeps the tree and the folds", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const space = (id, name, machine) => ({ id, name, machine, tabs: [{ id: `tab-${id}`, name: "1" }] });
+  const pane = (n, id) => ({ terminal: `t${n}`, pane: `p${n}`, tab: `tab-${id}`, program: { name: `agent${n}` } });
+  const { texts, buttons: clicks, view, cx } = renderTexts(GRID, "picker", new Map(), {}, {
+    spaces: () => [space("r", "app", "zeta"), space("l", "home", undefined), space("m", "app", "m3")],
+    panes: () => [pane(1, "r"), pane(2, "l"), pane(3, "m")],
+  });
+  const shown = () => texts.filter((text) => ["This computer", "home", "app", "m3", "zeta", "agent1", "agent2", "agent3"].includes(text))
+    .filter((text, i, all) => text !== all[i - 1]);   // a machine header's label, then its name
+  const again = (query = "") => { texts.length = 0; view.search = { value: () => query }; view.render(cx); return shown(); };
+  assert.deepEqual(shown(), ["This computer", "home", "agent2", "m3", "app", "agent3", "zeta", "app", "agent1"], "this computer first, same-named spaces apart");
+  clicks["tg-pick-machine-m3"]({}, cx);
+  assert.deepEqual(again(), ["This computer", "home", "agent2", "m3", "zeta", "app", "agent1"], "m3 folded");
+  assert.deepEqual(again("m3"), ["m3", "app", "agent3"], "a machine's name finds its terminals, unfolded, as a tree");
+  assert.deepEqual(again("app"), ["m3", "app", "agent3", "zeta", "app", "agent1"]);
+  assert.deepEqual(again("computer"), ["This computer", "home", "agent2"]);
+  assert.deepEqual(again(), ["This computer", "home", "agent2", "m3", "zeta", "app", "agent1"], "the fold is back after the search");
+  clicks["tg-pick-machine-m3"]({}, cx);
+  assert.equal(again().length, 9);
 });
 
 test("Grid (D39): pick with cell 1 removed and every shown cell full opens the picker for a cell that is shown", async () => {

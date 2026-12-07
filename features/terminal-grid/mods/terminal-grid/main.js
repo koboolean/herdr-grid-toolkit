@@ -5,7 +5,7 @@
 //   controls     the Grid toolbar shown in place of the tab bar (git-tools integration).
 //   header       one per shown shell: where it lives, what runs in it, go / replace / zoom / close.
 //   empty        a cell without a shell: opens the picker.
-//   picker       a popup listing every shell of every space and tab, grouped by space.
+//   picker       a popup listing every shell of every space and tab, grouped by machine, then space.
 //   presets      the rows-and-columns popup (and the language choice).
 //   cell-actions a narrow header's menu.  measure  reports the grid's size for the font.
 //   clear-cells  the Grid toolbar eraser's question before Clear All Cells (D24).
@@ -1184,16 +1184,26 @@ export default class TerminalGrid extends View {
     const firstEmpty = state.cells.findIndex((ref, i) => !ref && visibleSlot(state, i));
     const cell = Number.isInteger(asked) ? asked : firstEmpty >= 0 ? firstEmpty : visibleRows(state).flat()[0];
     const query = this.search.value().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const local = tx("grid.picker.thisComputer");
     const list = shells().filter(shell => {
-      const label = [shell.spaceName, shell.tabName, shellName(shell), shell.program?.name, shell.machine].join(" ").toLowerCase();
+      const label = [shell.machine ?? local, shell.spaceName, shell.tabName, shellName(shell), shell.program?.name].join(" ").toLowerCase();
       return query.every(term => label.includes(term));
     });
+    // Machine (Herdr's space.machine, null = this computer) → space → terminal, in Herdr's order;
+    // this computer first, then remote machines by name. Same-named spaces stay under their own machine.
     const groups = [];
     for (const shell of list) {
-      let group = groups.find((item) => item.space === shell.space);
-      if (!group) groups.push(group = { space: shell.space, name: shell.spaceName, machine: shell.machine, rows: [] });
-      group.rows.push(shell);
+      let group = groups.find((item) => item.machine === shell.machine);
+      if (!group) groups.push(group = { machine: shell.machine, spaces: [], count: 0 });
+      let space = group.spaces.find((item) => item.space === shell.space);
+      if (!space) group.spaces.push(space = { space: shell.space, name: shell.spaceName, rows: [] });
+      space.rows.push(shell);
+      group.count++;
     }
+    groups.sort((a, b) => (a.machine !== null) - (b.machine !== null) || String(a.machine ?? "").localeCompare(String(b.machine ?? "")));
+    // Folding lives in this popup copy only; a search shows every match unfolded and leaves the folds as they were.
+    this.collapsed ??= new Set();
+    const folded = (group) => query.length === 0 && this.collapsed.has(group.machine);
     const choose = (shell) => {
       if (!onGrid() || !visibleSlot(load(), cell)) return close();
       save(assign(load(), cell, shell));
@@ -1205,7 +1215,7 @@ export default class TerminalGrid extends View {
       const here = at === cell;
       const placed = at >= 0 && at < count;
       const pic = programIcon(shell.program, 15, t.muted);
-      return h_flex().id(`tg-pick-${shell.address}`).w_full().gap(8).px(10).h(34).items_center().rounded(6)
+      return h_flex().id(`tg-pick-${shell.address}`).w_full().gap(8).pl(40).pr(10).h(34).items_center().rounded(6)
         .cursor_pointer().bg(here ? t.selected : "#00000000").hover((s) => s.bg(here ? t.selected : t.hover))
         .accessibility_label(`${shell.spaceName} ${shellName(shell)}`)
         .when(placed && !here, (el) => el.tooltip(tx("grid.picker.moves")))
@@ -1234,10 +1244,24 @@ export default class TerminalGrid extends View {
         .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(tx("grid.picker.notGrid"))))
         .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(tx("grid.picker.empty"))))
         .children(groups.flatMap((group) => [
-          h_flex().id(`tg-pick-space-${group.space}`).w_full().gap(8).px(10).pt(8).pb(4).items_center()
-            .child(div().truncate().text_size(11.5).font_semibold().text_color(t.muted).child(group.name))
-            .child(machineChip(t, group.machine)),
-          ...group.rows.map(row),
+          Button.new(`tg-pick-machine-${group.machine ?? ""}`).w_full().flex_none().gap(7).px(8).h(30).mt(4).flex().items_center().rounded(6)
+            .cursor_pointer().bg(t.raised).hover((s) => s.bg(t.hover))
+            .accessibility_label(group.machine ?? local)
+            .on_click((_e, cx) => {
+              if (query.length) return;
+              if (this.collapsed.has(group.machine)) this.collapsed.delete(group.machine); else this.collapsed.add(group.machine);
+              cx.notify();
+            })
+            .child(svg(`mods/workspace-chrome/chevron-${folded(group) ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim))
+            .child(svg(group.machine === null ? "mods/workspace-chrome/monitor.svg" : ICON("server")).size(13).flex_none().text_color(group.machine === null ? t.muted : t.accent))
+            .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(group.machine ?? local))
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.count))),
+          ...(folded(group) ? [] : group.spaces.flatMap((space) => [
+            h_flex().id(`tg-pick-space-${group.machine ?? ""}-${space.space}`).w_full().gap(6).pl(26).pr(10).pt(6).pb(2).items_center()
+              .child(svg("mods/workspace-chrome/folder.svg").size(12).flex_none().text_color(t.dim))
+              .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.muted).child(space.name)),
+            ...space.rows.map(row),
+          ])),
         ])));
   }
 

@@ -35,7 +35,7 @@ export default {
   "grid.back": "Back",
   "grid.drag.move": "Move here",
   "grid.drag.swap": "Swap terminals",
-  "grid.picker.search": "Search spaces, tabs or terminals",
+  "grid.picker.search": "Search machines, spaces, tabs or terminals",
   "grid.picker.empty": "No terminals available.",
   "grid.picker.thisComputer": "This computer",
   "grid.picker.thisCell": "This cell",

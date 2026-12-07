@@ -34,7 +34,7 @@ export default {
   "grid.back": "돌아가기",
   "grid.drag.move": "여기로 이동",
   "grid.drag.swap": "터미널 교환",
-  "grid.picker.search": "Space, 탭 또는 터미널 검색",
+  "grid.picker.search": "머신, 스페이스, 탭 또는 터미널 검색",
   "grid.picker.empty": "사용 가능한 터미널 없음",
   "grid.picker.thisComputer": "이 컴퓨터",
   "grid.picker.thisCell": "현재 셀",
