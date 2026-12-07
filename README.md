@@ -277,7 +277,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`), not on the repository's folders: their translations (`i18n/`) are copied in at install time.
 - `herdr-app do layout.switch` says `args are not JSON` in Windows PowerShell 5.1: it drops the inner double quotes, so write them as `\"` (`'{\"name\":\"grid-toolkit\"}'`). Git Bash takes the form without backslashes.
 - Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The installer says so in your language, with the system's own code and text in brackets: a manifest it can't read (`EBUSY`), or a folder it can't move because a file in it is in use or permissions are missing (`EBUSY` or `EPERM` on Windows). Close that program (or fix the folder's permissions) and run `update all` again.
-- The language: choose `English | 한국어` at the bottom of the Grid size popup; Terminal Grid and Machine Login switch together without restarting Herdr.
+- The language: choose `English | 한국어` in the Grid toolbar's settings button (right of the eraser); Terminal Grid and Machine Login switch together without restarting Herdr.
 
 ## Contributing
 

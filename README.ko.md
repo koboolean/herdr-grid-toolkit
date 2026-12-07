@@ -277,7 +277,7 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 - `herdr-app check`는 저장소 폴더가 아니라 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`)에서 실행하세요. 번역 파일(`i18n/`)은 설치할 때 복사됩니다.
 - Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
 - Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 설치기가 사용자 언어로 알려 주며, 괄호 안에 시스템 원래 코드와 문구를 함께 표시합니다: 읽을 수 없는 매니페스트(`EBUSY`), 또는 파일 사용 중이거나 권한이 부족해 옮길 수 없는 폴더(Windows에서 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료하거나 폴더 권한을 확인한 뒤 `update all`을 다시 실행하세요.
-- 언어: Grid 크기 팝업 하단의 `English | 한국어`에서 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
+- 언어: Grid 툴바의 설정 버튼(지우개 오른쪽)에서 `English | 한국어`를 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
 
 ## 기여
 
