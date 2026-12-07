@@ -94,10 +94,10 @@ Optional integrations are never required to use Herdr Grid Toolkit.
 
 ### Manual installation
 
-For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.3.0` (the clone stays on that release, a "detached HEAD"; that is expected):
+For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.4.0` (the clone stays on that release, a "detached HEAD"; that is expected):
 
 ```sh
-git clone --branch v0.3.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -105,7 +105,7 @@ cd herdr-grid-toolkit
 On Windows PowerShell:
 
 ```powershell
-git clone --branch v0.3.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -162,7 +162,7 @@ The terminal picker filters by placement (**All**, **Unassigned**, **Assigned**,
 
 The Grid toolbar sums up the agents the Grid holds (hidden cells too; plain shells left out) by Herdr's status, only the statuses some agent has, **Needs you** in words. Click one to move the keyboard to that cell, or pick from a list when there are several; a hidden cell is listed but gets no keyboard. Nothing moves on its own when a status changes.
 
-**Grid Profiles** (toolbar) save the Grid's arrangement under a name: rows and columns, which terminal is in which cell, cell names and colors, removed cells, sizes and fonts (not the zoom). Save, show, update, rename and delete them from the menu; a changed Grid shows `*` after the profile's name and is never saved on its own. Switching with unsaved changes asks: Save and switch, Switch without saving, or Cancel. Profiles only change what the Grid shows: no terminal is started, moved or ended, and a terminal a profile names that is gone leaves its cell empty (the profile keeps it). Deleting a profile keeps the Grid on screen. They are kept in Herdr's shared state (`terminal-grid.profiles`); without any, the Grid works as before.
+**Grid Profiles** (toolbar) save the Grid's arrangement under a name. A profile is a saved screen arrangement, not a terminal environment: rows and columns, which terminal is in which cell, cell names and colors, removed cells, sizes and fonts (not the zoom). Save, show, update, rename and delete them from the menu; a changed Grid shows `*` after the profile's name and is never saved on its own. Switching with unsaved changes asks: Save and switch, Switch without saving, or Cancel. Profiles only change what the Grid shows: no terminal is started, moved or ended, and a terminal a profile names that is gone leaves its cell empty (the profile keeps it). Deleting a profile keeps the Grid on screen. They are kept in Herdr's shared state (`terminal-grid.profiles`); without any, the Grid works as before.
 
 Placement, removed slots, split sizes and manual font sizes are stored in Herdr's shared state on this computer. Each placed shell is checked against its current space, tab, pane and machine.
 
@@ -216,7 +216,7 @@ To update to the latest stable release (its tag is on the [releases page](https:
 cd herdr-grid-toolkit        # or the folder you cloned into, whatever its name
 git status                   # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.3.0          # the latest release's tag
+git checkout v0.4.0          # the latest release's tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 
@@ -283,7 +283,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 - Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`), not on the repository's folders: their translations (`i18n/`) are copied in at install time.
 - `herdr-app do layout.switch` says `args are not JSON` in Windows PowerShell 5.1: it drops the inner double quotes, so write them as `\"` (`'{\"name\":\"grid-toolkit\"}'`). Git Bash takes the form without backslashes.
 - Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The installer says so in your language, with the system's own code and text in brackets: a manifest it can't read (`EBUSY`), or a folder it can't move because a file in it is in use or permissions are missing (`EBUSY` or `EPERM` on Windows). Close that program (or fix the folder's permissions) and run `update all` again.
-- The language: choose `English | 한국어` in the Grid toolbar's settings button (right of the eraser); Terminal Grid and Machine Login switch together without restarting Herdr.
+- The language: choose `English | 한국어` in the Grid toolbar's settings button (right of the eraser; Grid mode only, also with an empty Grid: Toolkit Settings can't be reached in normal mode); Terminal Grid and Machine Login switch together without restarting Herdr.
 
 ## Contributing
 

@@ -94,10 +94,10 @@ Git Integration 및 Usage Bar는 선택적 기능이며, 설치하지 않아도 
 
 ### 직접 설치하기
 
-직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.3.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
+직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.4.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 
 ```sh
-git clone --branch v0.3.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -105,7 +105,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.3.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -162,7 +162,7 @@ Grid 툴바의 지우개 버튼(셀 도구 옆, Grid 모드에서만 표시)은 
 
 Grid 툴바는 Grid에 배치된 Agent(숨겨진 셀 포함, 일반 Shell 제외)를 Herdr 상태별로 요약하며, 해당 Agent가 있는 상태만 보이고 **입력 필요**는 문구로 표시합니다. 누르면 그 셀로 키보드를 옮기고, 여러 개이면 목록에서 고릅니다. 숨겨진 셀은 목록에 보이지만 키보드를 받지 않습니다. 상태가 바뀌었다고 저절로 이동하지 않습니다.
 
-**그리드 프로필**(툴바)은 Grid의 배치를 이름을 붙여 저장합니다: 행·열, 셀별 터미널, 셀 이름과 색상, 제거한 셀, 크기, 글자 크기(확대 상태는 제외). 메뉴에서 저장, 적용, 갱신, 이름 변경, 삭제를 합니다. 변경된 Grid는 프로필 이름 뒤에 `*`가 붙고 저절로 저장되지 않습니다. 저장하지 않은 변경이 있을 때 전환하면 저장 후 전환, 저장하지 않고 전환, 취소 중에서 고릅니다. 프로필은 Grid에 보이는 구성만 바꾸며 터미널을 시작·이동·종료하지 않고, 프로필의 터미널이 없어졌으면 그 셀은 비워 둡니다(프로필에는 남음). 프로필을 삭제해도 화면의 Grid는 그대로입니다. 프로필은 Herdr shared state(`terminal-grid.profiles`)에 저장되며, 프로필이 없어도 Grid는 전과 같이 동작합니다.
+**그리드 프로필**(툴바)은 Grid의 배치를 이름을 붙여 저장합니다. 프로필은 터미널 실행 환경이 아니라 저장된 화면 구성입니다: 행·열, 셀별 터미널, 셀 이름과 색상, 제거한 셀, 크기, 글자 크기(확대 상태는 제외). 메뉴에서 저장, 적용, 갱신, 이름 변경, 삭제를 합니다. 변경된 Grid는 프로필 이름 뒤에 `*`가 붙고 저절로 저장되지 않습니다. 저장하지 않은 변경이 있을 때 전환하면 저장 후 전환, 저장하지 않고 전환, 취소 중에서 고릅니다. 프로필은 Grid에 보이는 구성만 바꾸며 터미널을 시작·이동·종료하지 않고, 프로필의 터미널이 없어졌으면 그 셀은 비워 둡니다(프로필에는 남음). 프로필을 삭제해도 화면의 Grid는 그대로입니다. 프로필은 Herdr shared state(`terminal-grid.profiles`)에 저장되며, 프로필이 없어도 Grid는 전과 같이 동작합니다.
 
 배치, 제거한 셀, 분할 크기, 직접 정한 글자 크기는 이 컴퓨터의 Herdr 공유 상태에 저장됩니다. 배치된 Shell은 현재 Space, 탭, Pane, Machine과 대조해 확인합니다.
 
@@ -216,7 +216,7 @@ Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이�
 cd herdr-grid-toolkit        # 또는 Clone한 폴더(이름과 무관)
 git status                   # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.3.0          # 최신 Release의 Tag
+git checkout v0.4.0          # 최신 Release의 Tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 
@@ -283,7 +283,7 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 - `herdr-app check`는 저장소 폴더가 아니라 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`)에서 실행하세요. 번역 파일(`i18n/`)은 설치할 때 복사됩니다.
 - Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
 - Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 설치기가 사용자 언어로 알려 주며, 괄호 안에 시스템 원래 코드와 문구를 함께 표시합니다: 읽을 수 없는 매니페스트(`EBUSY`), 또는 파일 사용 중이거나 권한이 부족해 옮길 수 없는 폴더(Windows에서 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료하거나 폴더 권한을 확인한 뒤 `update all`을 다시 실행하세요.
-- 언어: Grid 툴바의 설정 버튼(지우개 오른쪽)에서 `English | 한국어`를 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
+- 언어: Grid 툴바의 설정 버튼(지우개 오른쪽, 빈 Grid에서도 열리지만 Grid 모드에서만 표시되며 일반 모드에서는 Toolkit 설정을 열 수 없음)에서 `English | 한국어`를 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
 
 ## 기여
 

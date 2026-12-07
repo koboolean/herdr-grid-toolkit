@@ -26,7 +26,7 @@ export const t = (key, params) => translate(language, key, params);
 /** An error to show, translated: `code` names the catalog entry for errors raised elsewhere. */
 const fail = (key, params) => new Error(t(key, params));
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 /** The name in messages (the repository's name). */
 const PROJECT = "herdr-grid-toolkit";
 /** The installer's own folder in the Herdr settings folder (manifest, backups), and the one it had under
