@@ -1,0 +1,23 @@
+# Linux GUI development and verification environment (optional; see docker/README.md).
+#   docker compose -f docker/compose.yaml up -d --build
+name: herdr-grid-toolkit-dev
+services:
+  herdr:
+    build:
+      context: .
+    image: herdr-grid-toolkit-dev:latest
+    hostname: herdr-dev
+    init: true
+    shm_size: 1gb
+    environment:
+      GEOMETRY: ${GEOMETRY:-1920x1080}
+      TOOLKIT_REPO: ${TOOLKIT_REPO:-https://github.com/koboolean/herdr-grid-toolkit.git}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      HERDR_AUTOSTART: ${HERDR_AUTOSTART:-1}
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"   # noVNC only, loopback only
+    volumes:
+      - home:/home/dev        # Herdr, its settings, the Toolkit, the workspace clone
+    restart: unless-stopped
+volumes:
+  home:
