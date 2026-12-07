@@ -477,7 +477,7 @@ export class Toolkit {
   herdr(args) {
     if (!this.app) return { code: 127, out: "", err: "herdr-app not called (--no-app)" };
     const r = spawnSync("herdr-app", args, { timeout: 15000, encoding: "utf8", env: { ...process.env, HERDR_APP_HOME: this.home } });
-    return { code: r.error?.code === "ENOENT" ? 127 : r.status ?? 1, out: r.stdout ?? "", err: r.error ? r.error.message : r.stderr ?? "" };
+    return { code: r.error?.code === "ENOENT" ? 127 : r.status ?? 1, out: r.stdout ?? "", err: r.error ? r.error.message : r.stderr ?? "", signal: r.signal ?? null };
   }
 
   /** { version, running, layout } of the app this home belongs to; nulls when it can't be asked. */
@@ -1081,7 +1081,9 @@ export class Toolkit {
     if (!this.app) return true;
     const r = this.herdr(["check", path.join(this.home, "mods", "git-tools")]);
     if (r.code === 0) return true;
-    this.log(`  ${t("installer.git.notLoaded", { layout: TOOLKIT_LAYOUT, output: `${r.out}${r.err}`.trim() })}`);
+    // How it ended goes with what it said: a check killed by a signal says nothing itself.
+    const output = [r.signal ? `signal ${r.signal}` : `exit ${r.code}`, `${r.out}${r.err}`.trim()].filter(Boolean).join(", ");
+    this.log(`  ${t("installer.git.notLoaded", { layout: TOOLKIT_LAYOUT, output })}`);
     return false;
   }
 

@@ -2197,8 +2197,20 @@ test("D66: a herdr-git check that doesn't pass leaves the Toolkit layout as it i
   const backups = () => fs.readdirSync(path.join(s.home, "herdr-grid-toolkit", "backups")).length;
   // Not loading yet: nothing is added, and it is said.
   gitCheck = { code: 1, out: "", err: "error: main.js: load failed" };
-  assert.match(update(), /did not pass herdr-app check[^]*load failed/);
+  assert.match(update(), /did not pass herdr-app check[^]*exit 1, error: main\.js: load failed/);
   assert.equal(findNode(toolkit(), "tg-git-buttons"), null);
+  // A check that ended on a signal prints nothing: the signal is said (herdr() keeps it from spawnSync).
+  gitCheck = { code: 1, out: "", err: "", signal: "SIGSEGV" };
+  assert.match(update(), /did not pass herdr-app check[^]*signal SIGSEGV/);
+  if (process.platform !== "win32") {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-d66-"));
+    t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(bin, "herdr-app"), "#!/bin/sh\nkill -SEGV $$\n", { mode: 0o755 });
+    const saved = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${saved}`;
+    try { assert.equal(new Toolkit({ home: s.home, log: () => {} }).herdr(["check", "x"]).signal, "SIGSEGV"); }
+    finally { process.env.PATH = saved; }
+  }
   gitCheck = { code: 0, out: "check passed\n", err: "" };
   assert.match(update(), /herdr-git: its Git panels/);
   assert.ok(findNode(toolkit(), "tg-git-buttons") && findNode(toolkit(), "git-log"));
