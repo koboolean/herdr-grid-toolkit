@@ -119,7 +119,7 @@ function gridHarness(initial) {
     View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
-    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : key === "terminal-grid.cell-menu" ? harness.menu ?? null : null,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : key === "terminal-grid.cell-menu" ? harness.menu ?? null : key === gridCore.PROFILES_KEY ? harness.profiles ?? null : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
     closeOverlay: (id) => harness.closed.push(id),
     setShared: (key, value) => {
@@ -127,6 +127,7 @@ function gridHarness(initial) {
       if (key === "terminal-grid.focus" && value?.address) harness.focused.push(value.address);
       if (key === "terminal-grid.focus-empty") harness.emptyAsk = value;
       if (key === "terminal-grid.cell-menu") harness.menu = value;
+      if (key === gridCore.PROFILES_KEY) harness.profiles = value;
     },
     notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
@@ -4221,9 +4222,10 @@ test("D52/D53/D54: a cell header shows the project (or its own name) first, Herd
   // Needs input: said in words even when narrow (D53).
   r = renderTexts(GRID, "header", new Map(), {}, withStatus("blocked"));
   assert.ok(r.texts.includes("Needs input"));
-  // Working: a mark; the word only in a wide header.
+  // Working: a dot (its word as the dot's tooltip); the word shown only in a wide header (UX-04: one element).
   r = renderTexts(GRID, "header", new Map(), {}, withStatus("working"));
-  assert.equal(r.texts.includes("Working"), false);
+  assert.equal(r.calls.some(([name, text]) => name === "child" && text === "Working"), false);
+  assert.ok(r.calls.some(([name, text]) => name === "tooltip" && text === "Working"));
   // Its own name, in Korean too; the full place in its tooltip.
   const named = new Map([[gridCore.STATE_KEY, gridCore.setAppearance(assign(setPreset(normalize(), "2x2"), 0, a), 0, { label: "Lexorma Backend" })], [LANGUAGE_KEY, "ko"]]);
   r = renderTexts(GRID, "header", named, {}, withStatus("blocked"));
@@ -4289,4 +4291,231 @@ test("D54: the cell menu renames, colors and resets the cell it was opened for",
   r = renderTexts(GRID, "cell-actions", store, { terminal: "t9" }, live);
   r.clicks["tg-color-red"]();
   assert.equal(store.get(gridCore.STATE_KEY).cells[0].color, undefined);
+});
+
+// ---- UX-02..UX-06, UX-08 ---------------------------------------------------------------------
+
+test("UX-06: profiles keep an arrangement apart from the live Grid; delete keeps the Grid; a gone terminal is no change", () => {
+  const { addProfile, updateProfile, renameProfile, deleteProfile, applyProfile, profileChanged, normalizeProfiles } = gridCore;
+  const live = [{ ...ref(1) }, { ...ref(2) }];
+  let state = assign(assign(setPreset(normalize(), "1x2"), 0, ref(1)), 1, ref(2));
+  state = { ...gridCore.setAppearance(state, 0, { label: "API", color: "green" }), zoom: 0, back: "main", fonts: { "1x2": 11 }, ratios: { "1x2": { "cell-0": { weight: 0.3 } } } };
+  assert.deepEqual(normalizeProfiles(null), { active: null, list: [] }, "no profiles: the Grid works as before");
+  assert.deepEqual(normalizeProfiles({ active: "x", list: [{ id: "a" }, { id: "b", name: " " }, 5] }), { active: null, list: [] }, "bad entries dropped");
+  let profiles = addProfile(null, "  Development ", state);
+  assert.equal(profiles.active, "p1");
+  assert.equal(profiles.list[0].name, "Development");
+  assert.equal(profiles.list[0].grid.zoom, undefined, "no zoom, no back, no focus in a profile");
+  assert.equal(profiles.list[0].grid.back, undefined);
+  assert.equal(addProfile(profiles, "   ", state).list.length, 1, "no name: nothing saved");
+  assert.equal(profileChanged(normalize(state), profiles.list[0], live), false);
+  // Herdr writes sizes back as f32: not a change.
+  const f32 = { ...state, ratios: { "1x2": { "cell-0": { weight: Math.fround(0.3) } } } };
+  assert.equal(profileChanged(f32, profiles.list[0], live), false);
+  // A terminal of the profile gone: the bar empties its cell, which is no change of the person's.
+  assert.equal(profileChanged(closeCell(state, 1), profiles.list[0], [live[0]]), false);
+  assert.equal(profileChanged(closeCell(state, 1), profiles.list[0], live), true, "unassigned by the person: changed");
+  assert.equal(profileChanged(gridCore.setAppearance(state, 0, { color: "red" }), profiles.list[0], live), true, "colors count");
+  profiles = addProfile(profiles, "Infra", setPreset(normalize(), "3x3"));
+  assert.deepEqual(profiles.list.map((p) => p.id), ["p1", "p2"]);
+  // Applying: the arrangement, zoom off, the layout to go back to kept; the gone terminal still referenced.
+  const shown = applyProfile({ ...setPreset(normalize(), "3x3"), back: "main" }, profiles.list[0]);
+  assert.equal(shown.preset, "1x2");
+  assert.equal(shown.zoom, null);
+  assert.equal(shown.back, "main");
+  assert.equal(shown.fonts["1x2"], 11);
+  assert.deepEqual(shown.cells.slice(0, 2).map((c) => [c.address, c.label, c.color]), [["t1", "API", "green"], ["t2", undefined, undefined]]);
+  assert.equal(gridCore.reconcile(shown, [live[0]]).cells[1], null, "a gone terminal shows as an empty cell, never another one");
+  assert.equal(profiles.list[0].grid.cells[1].address, "t2", "and stays in the profile");
+  profiles = updateProfile(profiles, "p1", setPreset(normalize(), "2x2"));
+  assert.equal(profiles.list[0].grid.preset, "2x2");
+  profiles = renameProfile(profiles, "p1", "Dev");
+  assert.equal(profiles.list[0].name, "Dev");
+  profiles = deleteProfile(profiles, "p2");
+  assert.equal(profiles.active, "p2" === profiles.active ? null : profiles.active);
+  profiles = { ...profiles, active: "p1" };
+  profiles = deleteProfile(profiles, "p1");
+  assert.deepEqual(profiles, { active: null, list: [] }, "the active one deleted: no profile linked");
+  // The same terminal in two profiles is fine; one Grid never shows it twice.
+  const twice = normalize({ preset: "1x2", cells: [ref(1), ref(1)] });
+  assert.equal(twice.cells[1], null);
+});
+
+test("UX-06: showing a profile writes its arrangement, sizes and font at once, starts or ends no terminal, and gives the keyboard to a shown cell", async () => {
+  const state = assign(setPreset(normalize(), "1x1"), 0, ref(1));
+  const grid = gridHarness(state);
+  grid.tree = setIntegratedMode(installGrid(original), state, true, 13);
+  let saved = assign(assign(setPreset(normalize(), "1x2"), 0, ref(9)), 1, ref(2));   // t9 is gone
+  saved = { ...saved, fonts: { "1x2": 17 }, ratios: { "1x2": { "cell-0": { weight: 0.25 }, "cell-1": { weight: 0.75 } } } };
+  grid.profiles = gridCore.addProfile(gridCore.addProfile(null, "Dev", saved), "Other", state);
+  const bar = grid.bar();
+  const cx = { ...asyncCx(grid.clock), timer: { after: (_ms, fn) => fn(cx), every() {} }, spawn: (fn) => fn(cx) };
+  await bar.command("profile-p1", cx);
+  assert.equal(grid.profiles.active, "p1");
+  const cells = [];
+  const walk = (node) => { if (node?.content?.terminal) cells.push(node.content.terminal); for (const child of node?.children ?? []) walk(child); };
+  walk(grid.tree);
+  assert.deepEqual(cells, ["t2"], "only the live terminal; the gone one's cell is empty");
+  assert.equal(grid.tree.font_size, 17, "the profile's Grid font");
+  const row = gridCore.gridNode(grid.tree).children[0];
+  assert.deepEqual(row.children.map((c) => c.size), [{ weight: 0.25 }, { weight: 0.75 }], "its sizes, not the ones on screen");
+  assert.deepEqual(grid.focused, ["t2"], "the keyboard goes to a shown cell");
+  assert.equal(grid.runs.some(([name]) => /^(pane|tab|space)\.close|terminal\./.test(name)), false, "no terminal touched");
+  assert.equal(grid.profiles.list[0].grid.cells[0].address, "t9", "the gone terminal stays in the profile");
+  // Off the Grid, nothing.
+  grid.tree = installGrid(original);
+  grid.writes.length = 0;
+  await bar.command("profile-p2", cx);
+  assert.equal(grid.writes.length, 0);
+});
+
+test("UX-06: the profile popup asks before replacing unsaved changes, saves only when told, and deleting keeps the Grid", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const a = ref(1);
+  const state = assign(setPreset(normalize(), "2x2"), 0, a);
+  const store = new Map([[gridCore.STATE_KEY, state], [gridCore.PROFILES_KEY, gridCore.addProfile(gridCore.addProfile(null, "Dev", setPreset(normalize(), "1x1")), "Ops", state)]]);
+  store.set(gridCore.PROFILES_KEY, { ...store.get(gridCore.PROFILES_KEY), active: "p1" });
+  let r = renderTexts(GRID, "profiles", store);
+  assert.ok(r.texts.includes("Dev *"), "the active profile marked changed");
+  r.writes.length = 0;
+  r.buttons["tg-profile-p2"](null, r.cx);
+  assert.deepEqual(r.runs, [], "not switched yet: asked first");
+  r.view.render(r.cx);
+  assert.ok(r.texts.includes("“Dev” has unsaved changes."));
+  r.buttons["tg-profile-cancel"](null, r.cx);
+  r.view.render(r.cx);
+  r.buttons["tg-profile-p2"](null, r.cx);
+  r.view.render(r.cx);
+  r.buttons["tg-profile-switch"](null, r.cx);
+  assert.deepEqual(r.runs, [["terminal-grid.profile-p2"]]);
+  assert.deepEqual(r.writes, [], "switch without saving: the profile untouched");
+  // Save and switch updates the active profile first.
+  r = renderTexts(GRID, "profiles", store);
+  r.buttons["tg-profile-p2"](null, r.cx);
+  r.view.render(r.cx);
+  r.buttons["tg-profile-save-switch"](null, r.cx);
+  assert.equal(store.get(gridCore.PROFILES_KEY).list[0].grid.preset, "2x2");
+  assert.deepEqual(r.runs, [["terminal-grid.profile-p2"]]);
+  // Delete: asked, then only the profile goes.
+  r = renderTexts(GRID, "profiles", store);
+  r.writes.length = 0;
+  r.buttons["tg-profile-delete"](null, r.cx);
+  r.view.render(r.cx);
+  r.buttons["tg-profile-delete-confirm"](null, r.cx);
+  assert.deepEqual(r.writes, [gridCore.PROFILES_KEY]);
+  assert.deepEqual(store.get(gridCore.PROFILES_KEY).list.map((p) => p.name), ["Ops"]);
+  assert.equal(store.get(gridCore.PROFILES_KEY).active, null);
+  assert.equal(store.get(gridCore.STATE_KEY), state, "the Grid on screen stays");
+  // Korean.
+  r = renderTexts(GRID, "profiles", new Map([[LANGUAGE_KEY, "ko"]]));
+  assert.ok(r.texts.includes("그리드 프로필") && r.texts.includes("프로필 저장"));
+});
+
+test("UX-02/UX-03: the picker filters by placement with search, counts without its own filter, and sums up in its footer", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const space = (id, name, machine) => ({ id, name, machine, tabs: [{ id: `tab-${id}`, name: "1" }] });
+  const pane = (n, id, extra = {}) => ({ terminal: `t${n}`, pane: `p${n}`, tab: `tab-${id}`, program: { name: `agent${n}` }, ...extra });
+  // t1 in cell 1, t3 in a hidden slot (outside 1x1): both Assigned.
+  let state = assign(setPreset(normalize(), "1x1"), 0, { address: "t1", pane: "p1", tab: "tab-l", space: "l" });
+  state = normalize({ ...state, cells: state.cells.map((c, i) => i === 5 ? { address: "t3", pane: "p3", tab: "tab-m", space: "m", machine: "m3" } : c) });
+  const { texts, buttons, view, cx } = renderTexts(GRID, "picker", new Map([[gridCore.STATE_KEY, state]]), {}, {
+    spaces: () => [space("l", "home", undefined), space("m", "app", "m3")],
+    panes: () => [pane(1, "l", { title: "AUTH-2 FINAL" }), pane(2, "l"), pane(3, "m")],
+  });
+  const names = () => texts.filter((text) => /^agent\d$/.test(text));
+  assert.deepEqual(names(), ["agent1", "agent2", "agent3"], "All by default");
+  assert.ok(texts.includes("AUTH-2 FINAL"), "the task title on its own line");
+  assert.ok(texts.includes("Cell 6 (hidden)"), "a hidden slot says so");
+  assert.ok(texts.includes("3 terminals · 1 unassigned"));
+  assert.ok(texts.includes("Esc to close"));
+  const again = (query = "") => { texts.length = 0; view.search = { value: () => query }; view.render(cx); };
+  buttons["tg-pick-filter-unassigned"](null, cx);
+  again();
+  assert.deepEqual(names(), ["agent2"]);
+  assert.ok(texts.includes("1 terminal · 1 unassigned"));
+  buttons["tg-pick-filter-assigned"](null, cx);
+  again();
+  assert.deepEqual(names(), ["agent1", "agent3"], "hidden slots count as assigned");
+  assert.equal(texts.includes("home") && texts.includes("app"), true);
+  again("m3");
+  assert.deepEqual(names(), ["agent3"], "search and filter together");
+  assert.equal(texts.includes("home"), false, "a group with no match hides");
+  // Counts follow the search, not the chosen filter.
+  const chipCounts = texts.filter((text, i) => /^\d+$/.test(text) && ["All", "Unassigned", "Assigned"].includes(texts[i - 1]));
+  assert.deepEqual(chipCounts, ["1", "0", "1"]);
+  // A fresh picker starts at All.
+  const fresh = renderTexts(GRID, "picker", new Map([[gridCore.STATE_KEY, state]]), {}, {
+    spaces: () => [space("l", "home", undefined)], panes: () => [pane(1, "l"), pane(2, "l")] });
+  assert.deepEqual(fresh.texts.filter((text) => /^agent\d$/.test(text)), ["agent1", "agent2"]);
+  const ko = renderTexts(GRID, "picker", new Map([[LANGUAGE_KEY, "ko"]]));
+  assert.ok(["전체", "미배치", "배치됨", "Esc로 닫기"].every((word) => ko.texts.includes(word)));
+});
+
+test("UX-04: a middle-width header keeps Maximize and Unassign and puts the rest under ⋯; a narrow one keeps ⋯", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const a = ref(1);
+  const r = renderTexts(GRID, "header", new Map(), {}, { panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status: "working", program: { name: "Claude Code", agent: true } }] });
+  const ids = () => Object.keys(r.buttons);
+  assert.ok(["tg-zoom-0", "tg-close-0", "tg-cell-actions-0"].every((id) => ids().includes(id)));
+  assert.equal(ids().includes("tg-go-0") || ids().includes("tg-swap-0"), false);
+  r.view.wideHeader = true; r.view.render(r.cx);
+  assert.ok(["tg-go-0", "tg-swap-0", "tg-zoom-0", "tg-close-0", "tg-cell-actions-0"].every((id) => ids().includes(id)));
+  assert.ok(r.calls.some(([name, text]) => name === "child" && text === "Working"), "wide: the status in words");
+  for (const key of Object.keys(r.buttons)) delete r.buttons[key];
+  r.view.wideHeader = false; r.view.compactHeader = true; r.view.render(r.cx);
+  assert.deepEqual(ids(), ["tg-cell-actions-0"], "narrow: ⋯ only (every action is in its menu)");
+  r.runs.length = 0;
+  r.buttons["tg-cell-actions-0"](null, r.cx);
+  assert.deepEqual(r.runs, [["openOverlay", "cell-actions"]]);
+});
+
+test("UX-05: the Grid toolbar sums up its agents by Herdr's status, plain shells left out; a pick moves the keyboard only then", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const [a, b, c, d] = [ref(1), ref(2), ref(3), ref(4)];
+  let state = [a, b, c].reduce((s, r, i) => assign(s, i, r), setPreset(normalize(), "2x2"));
+  state = normalize({ ...state, cells: state.cells.map((cell, i) => i === 7 ? d : cell) });   // d: hidden slot
+  const panes = () => [
+    { terminal: a.address, pane: a.pane, tab: a.tab, status: "blocked", program: { name: "Claude Code", agent: true } },
+    { terminal: b.address, pane: b.pane, tab: b.tab, status: null, program: { name: "zsh", shell: true } },
+    { terminal: c.address, pane: c.pane, tab: c.tab, status: "working", program: { name: "Codex", agent: true } },
+    { terminal: d.address, pane: d.pane, tab: d.tab, status: "working", program: { name: "Codex", agent: true } },
+  ];
+  const spaces = () => [a, b, c, d].map((r) => ({ id: r.space, name: r.space, tabs: [{ id: r.tab, name: "1" }] }));
+  const store = new Map([[gridCore.STATE_KEY, state]]);
+  const r = renderTexts(GRID, "controls", store, { integrated: false }, { panes, spaces });
+  assert.ok(r.texts.includes("Needs input 1") && r.texts.includes("Working 2"), "hidden cells counted, each agent once");
+  assert.equal(r.texts.some((text) => /^(Idle|Done|Disconnected) /.test(text)), false, "no empty statuses");
+  assert.deepEqual(r.writes, [], "drawing changes nothing");
+  r.buttons["tg-status-blocked"](null, r.cx);
+  assert.deepEqual(r.writes, ["terminal-grid.focus"], "one cell: it gets the keyboard");
+  assert.equal(store.get("terminal-grid.focus").address, "t1");
+  r.writes.length = 0;
+  r.buttons["tg-status-working"](null, r.cx);
+  assert.deepEqual(r.runs.at(-1), ["openOverlay", "status-list"], "more than one: a list");
+  assert.deepEqual(r.writes, []);
+  const list = renderTexts(GRID, "status-list", store, { status: "working" }, { panes, spaces });
+  assert.ok(list.texts.includes("Cell 3") && list.texts.includes("Cell 8 (hidden)"));
+  list.writes.length = 0;
+  list.buttons["tg-status-item-7"](null, list.cx);
+  assert.deepEqual(list.writes, [], "a hidden cell gets no keyboard");
+  list.buttons["tg-status-item-2"](null, list.cx);
+  assert.deepEqual(list.writes, ["terminal-grid.focus"]);
+  // A cell behind a zoomed one: the zoom goes first.
+  store.set(gridCore.STATE_KEY, { ...state, zoom: 0 });
+  list.writes.length = 0;
+  list.buttons["tg-status-item-2"](null, list.cx);
+  assert.deepEqual(list.writes, [gridCore.STATE_KEY, "terminal-grid.focus"]);
+  assert.equal(store.get(gridCore.STATE_KEY).zoom, null);
+});
+
+test("UX-08: the language is a Toolkit setting in the Grid toolbar, reachable with an empty Grid; not in the cell menu", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const empty = new Map([[gridCore.STATE_KEY, normalize()]]);
+  const tools = renderTexts(GRID, "controls", empty, { integrated: false });
+  tools.buttons["tg-settings"](null, tools.cx);
+  assert.deepEqual(tools.runs, [["openOverlay", "settings"]]);
+  const settings = renderTexts(GRID, "settings", empty);
+  assert.ok(settings.texts.includes("Settings") && settings.texts.includes("Language"));
+  const menu = renderTexts(GRID, "cell-actions", new Map());
+  assert.equal(menu.texts.includes("English") || menu.texts.includes("Language"), false);
 });

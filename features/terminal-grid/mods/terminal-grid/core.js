@@ -437,3 +437,81 @@ export function cellAt(boxes, point, bottom = null) {
   }
   return null;
 }
+
+// ---- UX-06: Grid Profiles ------------------------------------------------------------------
+// Saved screen arrangements, in shared key PROFILES_KEY: { active: id | null, list: [{ id, name, grid }] }.
+// `grid` is a profile's arrangement: rows and columns, cells (names and colors on them), removed cells,
+// sizes and fonts. Never the zoom, a focus request or the layout to go back to. The live Grid stays in
+// STATE_KEY as before: a profile changes it only when applied, and is changed only when saved.
+export const PROFILES_KEY = "terminal-grid.profiles";
+
+/** The part of a state a profile keeps. */
+export function profileGrid(state) {
+  const { preset, cells, removed, ratios, fonts } = normalize(state);
+  return { preset, cells, removed, ratios, fonts };
+}
+
+export function normalizeProfiles(raw) {
+  const list = [];
+  for (const item of Array.isArray(raw?.list) ? raw.list : []) {
+    const name = cleanLabel(item?.name);
+    if (typeof item?.id !== "string" || !item.id || !name || list.some((p) => p.id === item.id)) continue;
+    list.push({ id: item.id, name, grid: profileGrid(item.grid) });
+  }
+  const active = list.some((p) => p.id === raw?.active) ? raw.active : null;
+  return { active, list };
+}
+
+/** A new profile from `state`, made the active one. */
+export function addProfile(profiles, name, state) {
+  const next = normalizeProfiles(profiles);
+  const clean = cleanLabel(name);
+  if (!clean) return next;
+  const id = `p${1 + Math.max(0, ...next.list.map((p) => Number(p.id.slice(1)) || 0))}`;
+  next.list.push({ id, name: clean, grid: profileGrid(state) });
+  next.active = id;
+  return next;
+}
+
+export function updateProfile(profiles, id, state) {
+  const next = normalizeProfiles(profiles);
+  const profile = next.list.find((p) => p.id === id);
+  if (profile) profile.grid = profileGrid(state);
+  return next;
+}
+
+export function renameProfile(profiles, id, name) {
+  const next = normalizeProfiles(profiles);
+  const profile = next.list.find((p) => p.id === id);
+  const clean = cleanLabel(name);
+  if (profile && clean) profile.name = clean;
+  return next;
+}
+
+/** Only the saved arrangement goes; the Grid on screen stays as it is. */
+export function deleteProfile(profiles, id) {
+  const next = normalizeProfiles(profiles);
+  next.list = next.list.filter((p) => p.id !== id);
+  if (next.active === id) next.active = null;
+  return next;
+}
+
+/** `state` showing a profile's arrangement: zoom off, the layout to go back to kept. Terminals that are
+ *  gone stay referenced here; the bar's reconcile leaves their cells empty, never filled with another. */
+export function applyProfile(state, profile) {
+  return normalize({ ...normalize(state), ...profileGrid(profile.grid), zoom: null });
+}
+
+/** Whether the Grid differs from its profile. `shells`/`waiting` as in reconcile: a terminal the profile
+ *  names that is gone (its cell emptied by the bar) is no change of the person's. */
+export function profileChanged(state, profile, shells, waiting = () => false) {
+  if (!profile) return false;
+  const view = (grid) => {
+    const live = reconcile(grid, shells, waiting);
+    // Herdr writes sizes back as f32 (0.15 → 0.15000000596046448): compared rounded, or a profile just
+    // applied would read as changed.
+    const ratios = JSON.parse(JSON.stringify(live.ratios), (key, value) => typeof value === "number" ? Number(value.toPrecision(5)) : value);
+    return JSON.stringify({ ...profileGrid(live), ratios, cells: live.cells.map((ref) => ref && { address: ref.address, label: ref.label, color: ref.color }) });
+  };
+  return view(state) !== view(profile.grid);
+}

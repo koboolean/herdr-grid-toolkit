@@ -7,6 +7,7 @@
 //   empty        a cell without a shell: opens the picker.
 //   picker       a popup listing every shell of every space and tab, grouped by machine, then space.
 //   presets      the rows-and-columns popup.  settings  the toolbar's settings popup (language).
+//   profiles     the toolbar's Grid Profiles popup (UX-06).  status-list  the cells of one agent status (UX-05).
 //   cell-actions a narrow header's menu.  measure  reports the grid's size for the font.
 //   clear-cells  the Grid toolbar eraser's question before Clear All Cells (D24).
 //
@@ -24,6 +25,7 @@ import {
 import {
   BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
   closeCell, clearCells, hasAssigned, setAppearance, CELL_COLORS, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
+  PROFILES_KEY, normalizeProfiles, addProfile, updateProfile, renameProfile, deleteProfile, applyProfile, profileChanged,
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
@@ -248,6 +250,48 @@ function statusColor(t, status) {
 /** D53: a status that asks for the person (Herdr's blocked: input or approval). */
 const needsAttention = (status) => status === "blocked";
 
+/** A status as one dot: disconnected is a ring, so it never reads as another status's color. */
+function statusDot(t, status) {
+  return div().size(8).flex_none().rounded(4)
+    .when(status === "disconnected", (el) => el.border_1().border_color(t.dim))
+    .when(status !== "disconnected", (el) => el.bg(statusColor(t, status)))
+    .when(status === "working", (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1200 }));
+}
+
+/** UX-05: the order of the Grid toolbar's status summary; the first one asks for the person. */
+const SUMMARY = ["blocked", "working", "done", "idle", "disconnected"];
+
+/** UX-05: the agents the Grid holds, each once (hidden cells and cells behind a zoomed one too), with
+ *  Herdr's own status (`cellStatus`, D57 first). Plain shells (no status) and unknown ones are left out;
+ *  a disconnected machine's terminal counts while it isn't known to be a plain shell. */
+function gridAgents(state = load()) {
+  const all = shells();
+  const out = [];
+  state.cells.forEach((ref, slot) => {
+    if (!ref) return;
+    const shell = all.find((item) => item.address === ref.address && item.pane === ref.pane);
+    const status = cellStatus(ref, shell);
+    if (!SUMMARY.includes(status) || (status === "disconnected" && shell && !shell.program?.agent)) return;
+    out.push({ slot, ref, shell, status });
+  });
+  return out;
+}
+
+/** UX-05: the person picked a cell from the summary: a cell behind a zoomed one brings the Grid back
+ *  first (zoom off), then the bar gives it the keyboard once its block shows. A hidden cell (outside the
+ *  rows and columns) gets nothing: false. */
+function jumpToCell(item) {
+  const state = load();
+  if (!visibleSlot(state, item.slot)) return false;
+  if (state.zoom !== null && state.zoom !== item.slot) save({ ...state, zoom: null });
+  requestFocus(item.ref.address);
+  return true;
+}
+
+function cellName(ref, shell) {
+  return ref.label || shell?.spaceName || ref.machine || tx("grid.terminal");
+}
+
 function machineChip(t, machine) {
   return h_flex().flex_none().gap(4).items_center().px(5).h(17).rounded(4)
     .bg(machine ? t.accent + "22" : t.raised).text_size(10.5).text_color(machine ? t.accent : t.dim)
@@ -256,7 +300,7 @@ function machineChip(t, machine) {
 }
 
 function openPicker(cell) {
-  openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 440, props: { role: "picker", cell } });
+  openOverlay({ mod: MOD, kind: "dialog", width: 480, height: 520, props: { role: "picker", cell } });
 }
 
 /** Asks for the keyboard to go to a shell's cell. The bar does it once that cell's block is
@@ -350,6 +394,10 @@ export default class TerminalGrid extends View {
       this.nameInput.on("submit", () => this.saveLook({ label: this.nameInput.value().trim() }));
     }
     if (this.role === "empty") this.keyboard = cx.focus_handle();
+    if (this.role === "profiles" && !checking()) {
+      this.profileName = InputState.new({ placeholder: tx("grid.profile.nameHint") });
+      this.profileName.on("submit", (_e, cx) => { this.submitProfileName(); cx.notify(); });
+    }
     this.applied = null;
     this.tries = 0;
     this.gone = {};
@@ -427,6 +475,7 @@ export default class TerminalGrid extends View {
     if (command === "clear-cells") { save(clearCells(load())); return; }   // scripting; the popup asks first
     if (command.startsWith("source-") && onGrid()) return this.goToSource(command.slice(7), cx);
     if (command === "sizes") { if (integrated() || onGrid()) this.openSizes(); return; }
+    if (command.startsWith("profile-")) return this.showProfile(command.slice(8), cx);
     if (command === "safe-tab-close" || command === "safe-pane-close") {
       if (!onGrid()) {
         run(command === "safe-tab-close" ? "tab.close" : "pane.close");
@@ -596,6 +645,186 @@ export default class TerminalGrid extends View {
 
   openSettings() {
     openOverlay({ mod: MOD, kind: "popup", width: 212, height: 64, props: { role: "settings" } });
+  }
+
+  /** UX-06 (bar only): a saved profile shown. The Grid's state takes its arrangement and the layout is
+   *  written at once with its sizes (`sync` compares no sizes, so it would keep the ones on screen and
+   *  save them over the profile's). Terminals are never started, moved or ended: a cell whose terminal
+   *  is gone stays empty (reconcile). The keyboard goes to the first cell shown with a live terminal;
+   *  with none, D35 (secureKeyboard) gives it to an empty cell. */
+  async showProfile(id, cx) {
+    await writeSettled(cx);
+    if (!onGrid()) return;
+    const profiles = normalizeProfiles(shared(PROFILES_KEY));
+    const profile = profiles.list.find((item) => item.id === id);
+    if (!profile) return;
+    const state = save(applyProfile(load(), profile));
+    if (profiles.active !== id) setShared(PROFILES_KEY, { ...profiles, active: id });
+    const list = shells();
+    const shown = reconcile(state, list);
+    // A preset with no sizes saved: even cells, not the ones on screen.
+    const sized = { ...shown, ratios: { ...shown.ratios, [shown.preset]: shown.ratios[shown.preset] ?? {} } };
+    const font = gridFont(state, Number(shared(BASE_KEY)) || Number(settings()?.font_size) || 14, viewport);
+    const tree = integrated() ? applyIntegratedGrid(layout(), sized, font) : applyGrid(layout(), sized);
+    if (tree) await writeLayout(tree, this);
+    const first = visibleRows(shown).flat().map((slot) => shown.cells[slot]).find(Boolean);
+    if (first) requestFocus(first.address);
+    cx.notify();
+  }
+
+  openProfiles() {
+    openOverlay({ mod: MOD, kind: "popup", width: 260, height: 300, props: { role: "profiles" } });
+  }
+
+  /** UX-05: one cell with that status: it gets the keyboard; more (or a hidden one): a list to pick from. */
+  openStatus(status, list) {
+    if (list.length === 1 && jumpToCell(list[0])) return;
+    openOverlay({ mod: MOD, kind: "popup", width: 280, height: Math.min(320, 48 + list.length * 30), props: { role: "status-list", status } });
+  }
+
+  /** UX-05: the Grid toolbar's summary, only the statuses some agent has; Needs you in words. */
+  statusSummary(t) {
+    const agents = gridAgents();
+    return SUMMARY.map((status) => [status, agents.filter((item) => item.status === status)]).filter(([, list]) => list.length)
+      .map(([status, list]) => {
+        const urgent = needsAttention(status);
+        const tip = `${tx(`grid.status.${status}`)} ${list.length}`;
+        return Button.new(`tg-status-${status}`).h_flex().h(22).px(6).gap(4).items_center().rounded(5).flex_none().cursor_pointer()
+          .bg(urgent ? t.blocked + "26" : "#00000000").hover((el) => el.bg(t.hover))
+          .text_size(11).text_color(urgent ? t.blocked : t.muted).when(urgent, (el) => el.font_semibold())
+          .tooltip(tip).accessibility_label(tip)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); if (onGrid()) this.openStatus(status, list); })
+          .child(statusDot(t, status))
+          .when(urgent, (el) => el.child(tx("grid.status.needsYou")))
+          .child(String(list.length));
+      });
+  }
+
+  statusList() {
+    const t = theme();
+    const status = props().status;
+    const state = load();
+    const list = gridAgents(state).filter((item) => item.status === status);
+    return v_flex().w_full().h_full().p(5).gap(2).bg(t.popover ?? t.chrome).text_size(12)
+      .child(h_flex().flex_none().px(6).h(24).gap(6).items_center().child(statusDot(t, status))
+        .child(div().font_semibold().text_color(t.foreground).child(tx(`grid.status.${status}`))))
+      .child(v_flex().id("tg-status-scroll").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
+        .when(!list.length, (el) => el.child(div().px(6).text_color(t.dim).child(tx("grid.summary.none"))))
+        .children(list.map((item) => {
+          const hidden = !visibleSlot(state, item.slot);
+          const name = cellName(item.ref, item.shell);
+          return Button.new(`tg-status-item-${item.slot}`).h_flex().w_full().h(28).px(6).gap(6).items_center().rounded(5).flex_none()
+            .hover((el) => el.bg(t.hover)).disabled(hidden).when(hidden, (el) => el.opacity(0.55))
+            .tooltip(hidden ? tx("grid.summary.hidden") : name).accessibility_label(name)
+            .on_click(() => { if (!hidden && onGrid()) jumpToCell(item); closeOverlay(props().overlay); })
+            .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(name))
+            .child(machineChip(t, item.ref.machine))
+            .child(div().flex_none().text_size(10.5).text_color(t.dim)
+              .child(hidden ? tx("grid.picker.hiddenCell", { cell: item.slot + 1 }) : tx("grid.picker.cell", { cell: item.slot + 1 })));
+        })));
+  }
+
+  // ---- UX-06: Grid Profiles popup ------------------------------------------------------------
+
+  /** The name typed for a new profile or a rename, saved; back to the list. */
+  submitProfileName() {
+    const name = this.profileName?.value() ?? "";
+    const profiles = normalizeProfiles(shared(PROFILES_KEY));
+    if (this.profileMode === "new") {
+      const next = addProfile(profiles, name, load());
+      if (next.list.length === profiles.list.length) return;   // no name: nothing saved
+      setShared(PROFILES_KEY, next);
+    } else if (this.profileMode === "rename" && profiles.active) {
+      setShared(PROFILES_KEY, renameProfile(profiles, profiles.active, name));
+    }
+    this.profileMode = null;
+  }
+
+  /** A profile picked: shown at once, or first asked about the Grid's unsaved changes. */
+  pickProfile(id, unsaved) {
+    if (!onGrid()) return closeOverlay(props().overlay);
+    if (unsaved) { this.profileMode = "switch"; this.switchTo = id; return; }
+    closeOverlay(props().overlay);
+    run(`terminal-grid.profile-${id}`);
+  }
+
+  profilesPopup() {
+    const t = theme();
+    const profiles = normalizeProfiles(shared(PROFILES_KEY));
+    const active = profiles.list.find((item) => item.id === profiles.active) ?? null;
+    const state = load();
+    const changed = profileChanged(state, active, shells(), waiting);
+    // Unsaved: the active profile changed, or a Grid that no profile holds (switching would replace it).
+    const unsaved = active ? changed : hasAssigned(state) && !profiles.list.some((item) => !profileChanged(state, item, shells(), waiting));
+    const close = () => closeOverlay(props().overlay);
+    const mode = this.profileMode ?? null;
+    const button = (id, label, onClick, strong = false, disabled = false) => Button.new(id).h(24).px(8).rounded(4).flex_none()
+      .flex().items_center().text_size(11.5).cursor_pointer().disabled(disabled).when(disabled, (el) => el.opacity(0.45))
+      .bg(strong ? t.selected : "#00000000").text_color(strong ? t.foreground : t.muted)
+      .hover((s) => s.bg(t.hover)).accessibility_label(label)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (!disabled) onClick(cx); cx.notify(); })
+      .child(label);
+    const item = (id, icon, label, onClick, disabled = false) => Button.new(id).h_flex().w_full().h(26).px(7).gap(8).items_center()
+      .rounded(5).flex_none().text_size(12).text_color(disabled ? t.dim : t.foreground).disabled(disabled)
+      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => { if (!disabled) onClick(cx); cx.notify(); })
+      .child(div().w(14).flex_none().text_color(t.muted).child(icon)).child(div().flex_1().min_w(0).truncate().child(label));
+    const root = v_flex().w_full().h_full().p(6).gap(3).bg(t.popover ?? t.chrome).text_size(12).text_color(t.foreground);
+    const question = (text, note) => root
+      .child(div().px(3).pt(2).text_size(12).child(text))
+      .when(Boolean(note), (el) => el.child(div().px(3).text_size(11).text_color(t.dim).child(note)));
+    if (mode === "new" || mode === "rename") {
+      return root.child(div().px(3).pt(2).text_size(12).font_semibold().child(tx(mode === "new" ? "grid.profile.save" : "grid.profile.rename")))
+        .child(h_flex().h(28).px(2).items_center().child(h_flex().flex_1().h(24).px(6).items_center().rounded(5).border(1)
+          .border_color(t.input).bg(t.background).when(Boolean(this.profileName), (el) => el.child(Input.new(this.profileName).flex_1().h_full().text_size(12).text_color(t.foreground)))))
+        .child(h_flex().gap(5).pt(2).justify_end()
+          .child(button("tg-profile-cancel", tx("grid.clear.cancel"), () => { this.profileMode = null; }))
+          .child(button("tg-profile-name-save", tx("grid.cell.save"), () => this.submitProfileName(), true)));
+    }
+    if (mode === "delete" && active) {
+      return question(tx("grid.profile.deleteAsk", { name: active.name }), tx("grid.profile.deleteKeeps"))
+        .child(h_flex().gap(5).pt(4).justify_end()
+          .child(button("tg-profile-cancel", tx("grid.clear.cancel"), () => { this.profileMode = null; }))
+          .child(button("tg-profile-delete-confirm", tx("grid.profile.delete"), () => {
+            setShared(PROFILES_KEY, deleteProfile(profiles, active.id));
+            this.profileMode = null;
+          }, true)));
+    }
+    if (mode === "switch") {
+      const to = this.switchTo;
+      return question(active ? tx("grid.profile.unsaved", { name: active.name }) : tx("grid.profile.unsavedGrid"), tx("grid.profile.unsavedNote"))
+        .child(v_flex().gap(3).pt(4).items_end()
+          .when(Boolean(active), (el) => el.child(button("tg-profile-save-switch", tx("grid.profile.saveSwitch"), () => {
+            setShared(PROFILES_KEY, updateProfile(profiles, active.id, load()));
+            close();
+            if (onGrid()) run(`terminal-grid.profile-${to}`);
+          }, true)))
+          .child(button("tg-profile-switch", tx("grid.profile.switchOnly"), () => { close(); if (onGrid()) run(`terminal-grid.profile-${to}`); }))
+          .child(button("tg-profile-cancel", tx("grid.clear.cancel"), () => { this.profileMode = null; })));
+    }
+    const start = (next, value = "") => () => { this.profileMode = next; this.profileName?.set_value(value); this.profileName?.focus(); };
+    return root
+      .child(div().px(3).pt(2).pb(2).text_size(11).text_color(t.dim).child(tx("grid.profile.title")))
+      .child(v_flex().id("tg-profile-list").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
+        .when(!profiles.list.length, (el) => el.child(div().px(7).py(4).text_size(11.5).text_color(t.dim).child(tx("grid.profile.none"))))
+        .children(profiles.list.map((profile) => {
+          const on = profile.id === profiles.active;
+          return Button.new(`tg-profile-${profile.id}`).h_flex().w_full().h(26).px(7).gap(8).items_center().rounded(5).flex_none()
+            .cursor_pointer().bg(on ? t.selected : "#00000000").hover((s) => s.bg(on ? t.selected : t.hover))
+            .accessibility_label(profile.name)
+            .on_click((_e, cx) => { this.pickProfile(profile.id, unsaved); cx.notify(); })
+            .child(div().w(14).flex_none().text_color(t.accent).child(on ? "✓" : ""))
+            .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(on && changed ? `${profile.name} *` : profile.name));
+        })))
+      .child(div().h(1).flex_none().bg(t.border))
+      .child(item("tg-profile-new", "+", tx("grid.profile.save"), start("new")))
+      .child(item("tg-profile-update", "↻", tx("grid.profile.update"), () => {
+        setShared(PROFILES_KEY, updateProfile(profiles, active.id, load()));
+      }, !active || !changed))
+      .child(item("tg-profile-rename", "✎", tx("grid.profile.rename"), start("rename", active?.name ?? ""), !active))
+      .child(item("tg-profile-delete", "×", tx("grid.profile.delete"), () => { this.profileMode = "delete"; }, !active));
   }
 
   /** D24: Clear All Cells, from the Grid toolbar's eraser: asks once more before anything changes.
@@ -888,6 +1117,8 @@ export default class TerminalGrid extends View {
         .child(svg(ICON("grid")).size(14)).child(state.removed.length ? tx("grid.size.cells", { count: visibleRows(state).flat().length }) : state.preset.replace("x", "×"))
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(10))
         .on_click(() => this.openSizes()))
+      .child(this.profileButton(t, state))
+      .children(this.statusSummary(t))
       .when(!standalone, el => el
         .child(control("tg-font-minus", "−", tx("grid.font.decrease"), () => adjust(-1), font <= FONT_MIN))
         .child(div().text_size(11).text_color(t.muted).child(`${font}px`))
@@ -906,6 +1137,20 @@ export default class TerminalGrid extends View {
         .when(!standalone, el => el.children(this.panelButtons(t)))
         .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
           () => run("layout.switch", { name: backTarget() })))));
+  }
+
+  /** UX-06: the Grid toolbar's profile menu: the active profile's name (`*`: changed since saved). */
+  profileButton(t, state) {
+    const profiles = normalizeProfiles(shared(PROFILES_KEY));
+    const active = profiles.list.find((item) => item.id === profiles.active);
+    const label = active ? `${active.name}${profileChanged(state, active, shells(), waiting) ? " *" : ""}` : tx("grid.profile.title");
+    return Button.new("tg-profiles").h_flex().items_center().h(24).px(6).gap(5).rounded(5).flex_shrink_0().max_w(160)
+      .text_size(11.5).text_color(active ? t.foreground : t.muted).hover(el => el.bg(t.hover))
+      .tooltip(tx("grid.profile.title")).accessibility_label(tx("grid.profile.title"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openProfiles(); })
+      .child(svg(ICON("profiles")).size(14).flex_none()).child(div().min_w(0).truncate().child(label))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(10).flex_none());
   }
 
   /** D17/D18: herdr-git's Changes (its Commit panel) and Git (its Log panel) buttons, in the Toolkit's top
@@ -1084,27 +1329,32 @@ export default class TerminalGrid extends View {
     const shell = shells().find((item) => item.address === ref.address && item.pane === ref.pane);
     const active = focused()?.terminal === ref.address && !focused()?.pane;
     const zoomed = state.zoom === cell;
-    // Width tiers: under 155 px name and ⋯ only; under 300 px the name, status mark and buttons;
-    // wider, the machine, the tab and terminal, and the status in words too (D54 §6.7).
+    // Width tiers (UX-04), what stays as a cell narrows: the name, the status, ⋯ (every action, the name and
+    // color). Under 155 px only those; under 300 px also the tab and terminal (cut first), Maximize and
+    // Unassign; wider, the program, the machine, the status in words, Go and Replace too.
     const compact = this.compactHeader ?? false;
     const wide = this.wideHeader ?? false;
     const status = cellStatus(ref, shell);   // D52
     const attention = needsAttention(status); // D53
     const pic = shell && wide ? programIcon(shell.program, 14, t.dim) : null;
     // D54: the project (the space's name, or the cell's own name) is what the header is for.
-    const name = ref.label || shell?.spaceName || ref.machine || tx("grid.terminal");
+    const name = cellName(ref, shell);
     const where = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : (ref.machine ?? "");
     const tip = ref.label && where ? `${ref.label} — ${where}` : name === where || !where ? name : `${name} — ${where}`;
     const sub = shell ? [shell.tabName, shellName(shell)].filter(Boolean).join(" · ") : "";
     const target = Boolean(drag?.moved && drag.target === cell);
     const source = Boolean(drag?.moved && drag.from === cell);
-    const mark = status && status !== "unknown" ? div().size(8).flex_none().rounded(4).bg(statusColor(t, status))
-      .when(status === "working", (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1200 })) : null;
-    // Words for the status: always for one that needs the person (D53) or a lost connection, else when wide.
-    const words = status && status !== "unknown" && (wide || attention || status === "disconnected") && !compact
-      ? div().flex_none().px(attention ? 6 : 0).h(18).flex().items_center().rounded(5).bg(attention ? t.blocked + "26" : "#00000000")
-        .text_size(11).when(attention, (el) => el.font_semibold()).text_color(statusColor(t, status)).child(tx(`grid.status.${status}`))
-      : null;
+    // One status element (UX-04: the dot and its words were shown apart): words for one that needs the
+    // person (D53) or a lost connection, and for any when wide; under 155 px the dot alone.
+    const known = Boolean(status && status !== "unknown");
+    const words = known && !compact && (wide || attention || status === "disconnected");
+    const statusEl = known ? h_flex().flex_none().gap(5).items_center()
+      .when(words, (el) => el.h(18).px(attention ? 6 : 0).rounded(5).bg(attention ? t.blocked + "26" : "#00000000"))
+      .tooltip(tx(`grid.status.${status}`))
+      .child(statusDot(t, status))
+      .when(words, (el) => el.child(div().text_size(11).when(attention, (x) => x.font_semibold()).text_color(statusColor(t, status))
+        .child(tx(`grid.status.${status}`)))) : null;
+    const shown = this.cellActions(cell, ref, zoomed).filter(([id]) => wide || (!compact && (id === "zoom" || id === "close")));
     return this.dropTarget(h_flex().id(`tg-head-${cell}`).size_full().min_w(0).pr(compact ? 3 : 5).gap(6).items_center().overflow_hidden()
       .bg(target ? t.accent + "33" : source ? t.raised : active ? t.selected : attention ? t.blocked + "14" : t.chrome)
       // D53: a cell that needs the person is framed in the status color; focus keeps its own accent line.
@@ -1125,12 +1375,11 @@ export default class TerminalGrid extends View {
         if (narrow !== this.compactHeader || roomy !== this.wideHeader) { this.compactHeader = narrow; this.wideHeader = roomy; cx.notify(); }
       })
       .child(div().w(3).h_full().flex_none().bg(ref.color ? CELL_COLOR[ref.color] : "#00000000"))
-      .when(Boolean(mark), el => el.child(mark))
       .when(Boolean(pic), el => el.child(pic))
       .child(h_flex().id(`tg-head-title-${cell}`).flex_1().min_w(0).gap(7).items_center().overflow_hidden().tooltip(tip)
         .child(div().flex_shrink_0().max_w_full().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(name))
         .when(wide && Boolean(shell?.machine), (el) => el.child(machineChip(t, shell.machine)))
-        .when(wide && Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub)))
+        .when(!compact && Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub)))
         .when(!zoomed, el => el.when(drag?.moved && drag.from === cell, el => el.cursor_grabbing())
           .when(!drag?.moved, el => el.cursor_grab())
           .on_mouse_down("left", (e) => {
@@ -1140,17 +1389,17 @@ export default class TerminalGrid extends View {
             drag = { from: cell, ref, start: e.position, focus: this.dragFocus, owner: this, shape: shapeKey(current), moved: false, target: null };
           }))
         .on_click(() => { if (!drag?.moved) requestFocus(ref.address); }))
-      .when(Boolean(words), el => el.child(words))
+      .when(Boolean(statusEl), el => el.child(statusEl))
       .when(target, el => el.child(this.dropHint(t, true)))
-      .when(compact, el => el.child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
+      .children(shown.map(([id, icon, label, action]) => iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))
+      .child(Button.new(`tg-cell-actions-${cell}`).size(21).flex_none().rounded(5)
         .text_color(t.muted).hover(x => x.bg(t.hover)).child("⋯")
         .tooltip(tx("grid.cell.actions")).accessibility_label(tx("grid.cell.actions"))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_event, cx) => {
           cx.stop_propagation();
-          this.openCellMenu(cell, ref);
-        })))
-      .when(!compact, el => el.children(this.cellActions(cell, ref, zoomed).map(([id, icon, label, action]) =>
-        iconButton(t, `tg-${id}-${cell}`, icon, label, action, id === "zoom" && zoomed)))), cell, "head");
+          if (onGrid()) this.openCellMenu(cell, ref);
+        })), cell, "head");
   }
 
   // ---- empty cell -------------------------------------------------------------------------
@@ -1197,10 +1446,16 @@ export default class TerminalGrid extends View {
     const cell = Number.isInteger(asked) ? asked : firstEmpty >= 0 ? firstEmpty : visibleRows(state).flat()[0];
     const query = this.search.value().trim().toLowerCase().split(/\s+/).filter(Boolean);
     const local = tx("grid.picker.thisComputer");
-    const list = shells().filter(shell => {
+    const matched = shells().filter(shell => {
       const label = [shell.machine ?? local, shell.spaceName, shell.tabName, shellName(shell), shell.program?.name].join(" ").toLowerCase();
       return query.every(term => label.includes(term));
     });
+    // UX-02: on the Grid = in any slot of its state (hidden and zoomed-away cells too), by terminal
+    // address (each machine's terminals have their own). The filter lives in this popup copy only.
+    const assigned = (shell) => slotOf(state, shell.address) >= 0;
+    const counts = { all: matched.length, unassigned: matched.filter((shell) => !assigned(shell)).length, assigned: matched.filter(assigned).length };
+    this.filter ??= "all";
+    const list = matched.filter((shell) => this.filter === "all" || (this.filter === "assigned") === assigned(shell));
     // Machine (Herdr's space.machine, null = this computer) → space → terminal, in Herdr's order;
     // this computer first, then remote machines by name. Same-named spaces stay under their own machine.
     const groups = [];
@@ -1222,24 +1477,38 @@ export default class TerminalGrid extends View {
       requestFocus(shell.address);
       close();
     };
+    // UX-03: the program first (with its tab), what it works on (its title) on a second line only when it has one.
     const row = (shell) => {
       const at = slotOf(state, shell.address);
       const here = at === cell;
       const placed = at >= 0 && at < count;
       const pic = programIcon(shell.program, 15, t.muted);
-      return h_flex().id(`tg-pick-${shell.address}`).w_full().gap(8).pl(40).pr(10).h(34).items_center().rounded(6)
+      const program = shell.program?.name ?? "shell";
+      const detail = shell.title && shell.title !== program ? shell.title : "";
+      const badge = at < 0 ? null : here ? tx("grid.picker.thisCell") : placed ? tx("grid.picker.cell", { cell: at + 1 }) : tx("grid.picker.hiddenCell", { cell: at + 1 });
+      return h_flex().id(`tg-pick-${shell.address}`).w_full().flex_none().gap(8).pl(40).pr(10).h(detail ? 42 : 32).items_center().rounded(6)
         .cursor_pointer().bg(here ? t.selected : "#00000000").hover((s) => s.bg(here ? t.selected : t.hover))
         .accessibility_label(`${shell.spaceName} ${shellName(shell)}`)
-        .when(placed && !here, (el) => el.tooltip(tx("grid.picker.moves")))
+        .when(at >= 0 && !here, (el) => el.tooltip(tx("grid.picker.moves")))
         .on_click(() => choose(shell))
         .child(div().w(16).flex_none().flex().items_center().justify_center().child(pic ?? div().size(6).rounded(3).bg(t.dim)))
-        .child(div().flex_none().max_w(150).truncate().text_color(t.foreground).child(shell.program?.name ?? "shell"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${shell.tabName} · ${shellName(shell)}`))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().min_w(0).gap(6).items_center()
+            .child(div().flex_shrink_0().max_w(170).truncate().text_color(t.foreground).child(program))
+            .when(Boolean(shell.tabName), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(shell.tabName))))
+          .when(Boolean(detail), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(detail))))
         .when(Boolean(statusMark(t, shell.status)), (el) => el.child(statusMark(t, shell.status)))
-        .when(placed, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5)
+        .when(Boolean(badge), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5)
           .bg(here ? t.accent : t.raised).text_size(10.5).font_semibold()
-          .text_color(here ? t.accent_foreground : t.muted).child(here ? tx("grid.picker.thisCell") : tx("grid.picker.cell", { cell: at + 1 }))));
+          .text_color(here ? t.accent_foreground : t.muted).child(badge)));
     };
+    const chip = (key) => Button.new(`tg-pick-filter-${key}`).h_flex().h(24).px(8).gap(5).items_center().rounded(5).flex_none().cursor_pointer()
+      .bg(this.filter === key ? t.selected : "#00000000").text_color(this.filter === key ? t.foreground : t.muted)
+      .hover((s) => s.bg(this.filter === key ? t.selected : t.hover)).text_size(11.5)
+      .accessibility_label(tx(`grid.picker.filter.${key}`))
+      .on_click((_e, cx) => { this.filter = key; cx.notify(); })
+      .child(tx(`grid.picker.filter.${key}`)).child(div().text_size(10.5).text_color(t.dim).child(String(counts[key])));
+    const shownCount = list.length, shownFree = list.filter((shell) => !assigned(shell)).length;
     return v_flex().id("tg-picker").size_full().bg(t.popover ?? t.chrome).text_size(12).text_color(t.foreground)
       .child(h_flex().flex_none().px(14).h(44).items_center().justify_between().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13.5).child(tx("grid.cell.select", { cell: cell + 1 })))
@@ -1252,6 +1521,7 @@ export default class TerminalGrid extends View {
         .rounded(6).border(1).border_color(t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).text_color(t.dim))
         .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground)))
+      .child(h_flex().flex_none().mx(10).mt(6).gap(3).items_center().children(["all", "unassigned", "assigned"].map(chip)))
       .child(v_flex().id("tg-pick-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
         .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(tx("grid.picker.notGrid"))))
         .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(tx("grid.picker.empty"))))
@@ -1273,10 +1543,15 @@ export default class TerminalGrid extends View {
           ...(folded(group) ? [] : group.spaces.flatMap((space) => [
             h_flex().id(`tg-pick-space-${group.machine ?? ""}-${space.space}`).w_full().gap(6).pl(26).pr(10).pt(6).pb(2).items_center()
               .child(svg("mods/workspace-chrome/folder.svg").size(12).flex_none().text_color(t.dim))
-              .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.muted).child(space.name)),
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_bold().text_color(t.muted).child(space.name)),
             ...space.rows.map(row),
           ])),
-        ])));
+        ])))
+      // UX-03: a footer of its own, outside the scrolled list: what is listed now (search and filter applied).
+      .child(h_flex().flex_none().h(30).px(14).items_center().justify_between().border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.dim)
+        .child(tx("grid.picker.footer", { count: shownCount, free: shownFree }))
+        .child(tx("grid.picker.escClose")));
   }
 
   render(cx) {
@@ -1288,6 +1563,8 @@ export default class TerminalGrid extends View {
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
     if (this.role === "presets") return this.presets();
     if (this.role === "settings") return this.settingsPopup();
+    if (this.role === "profiles") return this.profilesPopup();
+    if (this.role === "status-list") return this.statusList();
     if (this.role === "clear-cells") return this.clearConfirm();
     if (this.role === "cell-actions") {
       if (!onGrid() && !this.closing) {   // D61
