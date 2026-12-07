@@ -158,6 +158,12 @@ An assigned cell's `×` unassigns its terminal (**Clear Cell**; also in a narrow
 
 The Grid toolbar's eraser (next to the cell tools, Grid mode only) is **Clear All Cells**: after you confirm, every cell's terminal is unassigned, hidden slots included. Rows and columns, removed cells, sizes, fonts and Grid mode stay, the terminals and agents keep running, and Cancel changes nothing. With no cell assigned it is disabled. An emptied Grid is still a saved Grid: the Grid button brings it back at once, empty.
 
+The terminal picker filters by placement (**All**, **Unassigned**, **Assigned**, each with its count for the current search; a terminal in a hidden cell counts as assigned) together with the search, keeps the machine → space → terminal tree, shows each terminal's program and tab with its task title on a second line when it has one, and sums up what it lists in a footer. A cell header keeps its name, status and ⋯ (every action, the name and color) as it narrows: under 300 px Go and Replace move into ⋯, under 155 px Maximize and Unassign too. The status is one element: a dot with its word when there is room.
+
+The Grid toolbar sums up the agents the Grid holds (hidden cells too; plain shells left out) by Herdr's status, only the statuses some agent has, **Needs you** in words. Click one to move the keyboard to that cell, or pick from a list when there are several; a hidden cell is listed but gets no keyboard. Nothing moves on its own when a status changes.
+
+**Grid Profiles** (toolbar) save the Grid's arrangement under a name: rows and columns, which terminal is in which cell, cell names and colors, removed cells, sizes and fonts (not the zoom). Save, show, update, rename and delete them from the menu; a changed Grid shows `*` after the profile's name and is never saved on its own. Switching with unsaved changes asks: Save and switch, Switch without saving, or Cancel. Profiles only change what the Grid shows: no terminal is started, moved or ended, and a terminal a profile names that is gone leaves its cell empty (the profile keeps it). Deleting a profile keeps the Grid on screen. They are kept in Herdr's shared state (`terminal-grid.profiles`); without any, the Grid works as before.
+
 Placement, removed slots, split sizes and manual font sizes are stored in Herdr's shared state on this computer. Each placed shell is checked against its current space, tab, pane and machine.
 
 ## Grid Toolkit Layout
