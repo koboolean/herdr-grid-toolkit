@@ -1244,15 +1244,17 @@ export default class TerminalGrid extends View {
         .when(!onGrid(), (el) => el.child(div().p(10).text_color(t.working).child(tx("grid.picker.notGrid"))))
         .when(groups.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child(tx("grid.picker.empty"))))
         .children(groups.flatMap((group) => [
+          // While searching every matching group shows unfolded: the header doesn't fold, so it doesn't look clickable.
           Button.new(`tg-pick-machine-${group.machine ?? ""}`).w_full().flex_none().gap(7).px(8).h(30).mt(4).flex().items_center().rounded(6)
-            .cursor_pointer().bg(t.raised).hover((s) => s.bg(t.hover))
+            .bg(t.raised).disabled(query.length > 0).when(query.length === 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
             .accessibility_label(group.machine ?? local)
             .on_click((_e, cx) => {
               if (query.length) return;
               if (this.collapsed.has(group.machine)) this.collapsed.delete(group.machine); else this.collapsed.add(group.machine);
               cx.notify();
             })
-            .child(svg(`mods/workspace-chrome/chevron-${folded(group) ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim))
+            .child(svg(`mods/workspace-chrome/chevron-${folded(group) ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim)
+              .when(query.length > 0, (el) => el.opacity(0.35)))
             .child(svg(group.machine === null ? "mods/workspace-chrome/monitor.svg" : ICON("server")).size(13).flex_none().text_color(group.machine === null ? t.muted : t.accent))
             .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(group.machine ?? local))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.count))),

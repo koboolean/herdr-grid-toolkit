@@ -2410,7 +2410,7 @@ test("Grid picker (UX-01): machine, then space, then terminal; folds per machine
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
   const space = (id, name, machine) => ({ id, name, machine, tabs: [{ id: `tab-${id}`, name: "1" }] });
   const pane = (n, id) => ({ terminal: `t${n}`, pane: `p${n}`, tab: `tab-${id}`, program: { name: `agent${n}` } });
-  const { texts, buttons: clicks, view, cx } = renderTexts(GRID, "picker", new Map(), {}, {
+  const { texts, buttons: clicks, calls, view, cx } = renderTexts(GRID, "picker", new Map(), {}, {
     spaces: () => [space("r", "app", "zeta"), space("l", "home", undefined), space("m", "app", "m3")],
     panes: () => [pane(1, "r"), pane(2, "l"), pane(3, "m")],
   });
@@ -2420,7 +2420,18 @@ test("Grid picker (UX-01): machine, then space, then terminal; folds per machine
   assert.deepEqual(shown(), ["This computer", "home", "agent2", "m3", "app", "agent3", "zeta", "app", "agent1"], "this computer first, same-named spaces apart");
   clicks["tg-pick-machine-m3"]({}, cx);
   assert.deepEqual(again(), ["This computer", "home", "agent2", "m3", "zeta", "app", "agent1"], "m3 folded");
+  const headers = () => calls.filter(([name]) => name === "disabled").map(([, value]) => value);
+  calls.length = 0;
   assert.deepEqual(again("m3"), ["m3", "app", "agent3"], "a machine's name finds its terminals, unfolded, as a tree");
+  assert.deepEqual(headers(), [true], "while searching the header can't fold, and says so");
+  assert.ok(calls.some(([name, value]) => name === "opacity" && value < 1), "its chevron is dimmed");
+  clicks["tg-pick-machine-m3"]({}, cx);
+  calls.length = 0;
+  assert.deepEqual(again("m3"), ["m3", "app", "agent3"], "a click while searching folds nothing");
+  calls.length = 0;
+  again();
+  assert.deepEqual(headers(), [false, false, false]);
+  assert.ok(!calls.some(([name]) => name === "opacity"));
   assert.deepEqual(again("app"), ["m3", "app", "agent3", "zeta", "app", "agent1"]);
   assert.deepEqual(again("computer"), ["This computer", "home", "agent2"]);
   assert.deepEqual(again(), ["This computer", "home", "agent2", "m3", "zeta", "app", "agent1"], "the fold is back after the search");
