@@ -6,7 +6,7 @@
 //   header       one per shown shell: where it lives, what runs in it, go / replace / zoom / close.
 //   empty        a cell without a shell: opens the picker.
 //   picker       a popup listing every shell of every space and tab, grouped by machine, then space.
-//   presets      the rows-and-columns popup (and the language choice).
+//   presets      the rows-and-columns popup.  settings  the toolbar's settings popup (language).
 //   cell-actions a narrow header's menu.  measure  reports the grid's size for the font.
 //   clear-cells  the Grid toolbar eraser's question before Clear All Cells (D24).
 //
@@ -583,8 +583,19 @@ export default class TerminalGrid extends View {
                 closeOverlay(props().overlay);
                 if (!onGrid()) run("terminal-grid.enter");
               });
-          })))))
+          })))));
+  }
+
+  /** The Grid toolbar's settings popup: Toolkit-wide choices (the language, shared with Machine Login). */
+  settingsPopup() {
+    const t = theme();
+    return v_flex().w_full().h_full().p(7).gap(5).bg(t.popover ?? t.chrome)
+      .child(div().px(3).text_size(12).text_color(t.foreground).child(tx("settings.title")))
       .child(languageRow(t));
+  }
+
+  openSettings() {
+    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 64, props: { role: "settings" } });
   }
 
   /** D24: Clear All Cells, from the Grid toolbar's eraser: asks once more before anything changes.
@@ -616,7 +627,7 @@ export default class TerminalGrid extends View {
   }
 
   openSizes() {
-    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 252, props: { role: "presets" } });
+    openOverlay({ mod: MOD, kind: "popup", width: 212, height: 226, props: { role: "presets" } });
   }
 
   /** The Grid button, its shortcut and `terminal-grid.toggle` (D23): in Grid mode back to normal; a Grid
@@ -889,6 +900,7 @@ export default class TerminalGrid extends View {
       // D24: next to the other cell tools; nothing to clear, nothing to press.
       .child(iconButton(t, "tg-clear-cells", "eraser", tx(hasAssigned(state) ? "grid.clear.all" : "grid.clear.none"), () => this.openClear())
         .disabled(!hasAssigned(state)).when(!hasAssigned(state), (el) => el.opacity(0.4)))
+      .child(iconButton(t, "tg-settings", "settings", tx("settings.title"), () => this.openSettings()))
       )
       .child(h_flex().id("tg-bar-fixed").flex_none().items_center().gap(3)
         .when(!standalone, el => el.children(this.panelButtons(t)))
@@ -1275,6 +1287,7 @@ export default class TerminalGrid extends View {
       // The width meter sits right under the grid content: its top is the grid's lower edge.
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
     if (this.role === "presets") return this.presets();
+    if (this.role === "settings") return this.settingsPopup();
     if (this.role === "clear-cells") return this.clearConfirm();
     if (this.role === "cell-actions") {
       if (!onGrid() && !this.closing) {   // D61

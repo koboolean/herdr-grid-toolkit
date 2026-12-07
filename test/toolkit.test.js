@@ -501,7 +501,7 @@ test("i18n: the Grid follows the one Toolkit language and never shows a key or u
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
   for (const [language, gridWord] of [[undefined, "Terminal"], ["en", "Terminal"], ["ko", "일반 터미널"]]) {
     const store = new Map(language ? [[LANGUAGE_KEY, language]] : []);
-    const grid = [...renderTexts(GRID, "bar", store).texts, ...renderTexts(GRID, "picker", store).texts, ...renderTexts(GRID, "empty", store).texts, ...renderTexts(GRID, "presets", store).texts];
+    const grid = [...renderTexts(GRID, "bar", store).texts, ...renderTexts(GRID, "picker", store).texts, ...renderTexts(GRID, "empty", store).texts, ...renderTexts(GRID, "settings", store).texts];
     assert.ok(grid.includes(gridWord), `${language}: grid shows ${gridWord}`);
     for (const text of grid) {
       assert.equal(/undefined|^(grid|machineLogin|installer|common|settings)\.[\w.]+$/.test(text), false, `${language}: "${text}"`);
@@ -511,7 +511,7 @@ test("i18n: the Grid follows the one Toolkit language and never shows a key or u
 });
 
 test("i18n: choosing a language writes only the language key", () => {
-  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "presets", "tg-lang-ko"]]) {
+  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "settings", "tg-lang-ko"]]) {
     const store = new Map([["terminal-grid.state", "kept"], ["other-mod.view", { collapsed: true, hidden: ["gemini"] }]]);
     const { clicks, writes, cx } = renderTexts(file, role, store);
     writes.length = 0;
@@ -2859,6 +2859,10 @@ test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the G
   assert.deepEqual(tools.writes, [], "asking changes nothing");
   const sizes = renderTexts(GRID, "presets", store);
   assert.equal(sizes.texts.some((text) => /clear/i.test(text)), false, "no Clear in the size popup");
+  assert.equal(sizes.texts.includes("English"), false, "the language is in the settings popup, not the size popup");
+  tools.runs.length = 0;
+  tools.clicks["tg-settings"](null, tools.cx);
+  assert.deepEqual(tools.runs, [["openOverlay", "settings"]]);
   const ask = renderTexts(GRID, "clear-cells", store);
   assert.ok(ask.texts.includes("Clear all cell assignments?") && ask.texts.includes("Running terminals will not be closed."));
   ask.writes.length = 0;

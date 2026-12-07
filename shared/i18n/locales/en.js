@@ -2,6 +2,7 @@
 // Values: a string, or { one, other } chosen by the `count` placeholder.
 export default {
   "common.close": "Close",
+  "settings.title": "Settings",
   "settings.language": "Language",
 
   "grid.title": "Terminal Grid",

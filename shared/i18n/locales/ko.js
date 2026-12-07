@@ -1,6 +1,7 @@
 // 한국어: en.js와 같은 키와 Placeholder를 제공한다. 한국어는 복수형을 구분하지 않는다.
 export default {
   "common.close": "닫기",
+  "settings.title": "설정",
   "settings.language": "언어",
 
   "grid.title": "터미널 그리드",
