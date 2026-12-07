@@ -89,7 +89,7 @@ Read `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts` / `gpui-kit.d.ts` for the 
 
 ## i18n
 
-`shared/i18n/locales/en.js` is the reference catalog; `ko.js` must have the same keys and `{placeholders}`. Feature code uses semantic keys only; tests fail on hard-coded Korean in feature code, missing keys, or placeholder mismatches. The installer translates with `--lang`, which never changes the UI language. README.md (English) and README.ko.md (Korean) must stay in sync.
+D69: installer messages that name the layout shortcut name it for Windows and Linux (same Ctrl+Shift+L). `shared/i18n/locales/en.js` is the reference catalog; `ko.js` must have the same keys and `{placeholders}`. Feature code uses semantic keys only; tests fail on hard-coded Korean in feature code, missing keys, or placeholder mismatches. The installer translates with `--lang`, which never changes the UI language. README.md (English) and README.ko.md (Korean) must stay in sync.
 
 ## Tests
 
@@ -101,6 +101,7 @@ The suite runs on Windows too: use `fileURLToPath(new URL(...))`, never `.pathna
 
 ## Verification policy
 
+- Linux: the optional Docker environment in `docker/` (Herdr via its official script, lavapipe, noVNC on 127.0.0.1:6080, `xdotool` and `herdr-gui shot` inside the container; see docker/README.md). It is a development aid, never an install path.
 - Verify UI yourself first: Herdr's CLI (`herdr-app status|ls|shot|do`), the layout files and, on Windows, real mouse and keyboard input through Win32 from PowerShell (verification only, never in product code). Ask the person only for what can't be driven, and keep their reports apart from what was observed.
 - Leave the person's setup as it was in use: the Toolkit installed, its layout active, their settings, terminals and machine connections untouched. Restore any setting changed for a check; never close their terminals or the window.
 - Never repeat a real Machine Login, type a password, or disconnect a machine to test.

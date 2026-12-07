@@ -57,9 +57,10 @@ It doesn't start agents or split one terminal into panes; it arranges the termin
 | macOS on Apple Silicon | Verified on real machines |
 | Windows 11 | Verified on a real machine |
 | macOS on Intel | Not verified |
-| Linux | Not verified |
+| Linux AMD64 (Ubuntu 24.04, X11) | Verified in Docker |
+| Linux ARM64, native Linux desktops | Not verified |
 
-"Verified" means installed and used with real input on those machines; see [the verification history](docs/VERIFICATION.md). Platforms not listed as verified may work but are not claimed.
+"Verified" means installed and used with real input on those machines; see [the verification history](docs/VERIFICATION.md). The Linux check runs in an optional Docker development environment ([docker/README.md](docker/README.md)); it isn't a way to install the Toolkit. Platforms not listed as verified may work but are not claimed.
 
 ## Requirements
 
@@ -131,7 +132,7 @@ Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-
 
 ## Getting Started
 
-1. Install, then show **Grid Toolkit** directly with `herdr-app do layout.switch '{"name":"grid-toolkit"}'` on macOS and in Git Bash, or `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` in Windows PowerShell 5.1 (it drops unescaped inner quotes). Or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
+1. Install, then show **Grid Toolkit** directly with `herdr-app do layout.switch '{"name":"grid-toolkit"}'` on macOS and in Git Bash, or `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` in Windows PowerShell 5.1 (it drops unescaped inner quotes). Or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows and Linux, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
 2. Click the grid icon at the top (or press Cmd+Option+G / Ctrl+Shift+G). The first time, choose rows and columns.
 3. In an empty cell, click `+` and pick a terminal from any space or machine.
 4. Press the same key or icon to go back to your tabs, and again to bring the Grid back as you left it.
@@ -191,11 +192,11 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 
 ## Keyboard Shortcuts
 
-| Action | macOS | Windows |
+| Action | macOS | Windows, Linux |
 |---|---|---|
 | Next layout (Herdr's `layout.switch`, cycles through layouts) | Cmd+Shift+L | Ctrl+Shift+L |
 | Grid on / off (Grid Toolkit layout) | Cmd+Option+G | Ctrl+Shift+G |
-| Move between cells (in the Grid) | your `pane.go` keys (Cmd+Option+arrows by default) | your `pane.go` keys (Alt+arrows, Alt+H/J/K/L by default) |
+| Move between cells (in the Grid) | your `pane.go` keys (Cmd+Option+arrows by default) | your `pane.go` keys (Alt+arrows, Alt+H/J/K/L by default; on Linux Alt+Up/Down are Herdr's agent keys) |
 | Close safely (in the Grid) | your tab/pane close keys | your tab/pane close keys |
 
 The Toolkit adds these only in its layout's own key section, never over a key you already use; one it left alone is reported, and the Grid button does the same.
@@ -274,7 +275,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 - **herdr-git's branch selector:** it can't sit between Files and Changes (Herdr draws them as one block), has no icon-only mode, and recent herdr-git versions don't draw the line under it. A layout made before 0.1.0's alignment fix may show it about 4 px low after updating herdr-git to `bac5e44` or later: add `"padding": [4, 0], "background": "chrome"` to the `git-vcs-widget` block, or rebuild and place other Mods' blocks again.
 - **Installer:** the run after one that made a backup rewrites the manifest's backup list once; nothing else changes.
 - **Migration:** panel sizes and shown panels of the earlier layout aren't carried to `grid-toolkit` (see above).
-- **Not verified:** macOS on Intel and Linux.
+- **Not verified:** macOS on Intel, Linux ARM64 and native Linux desktops (Linux AMD64 was verified in Docker only).
 
 ## Troubleshooting
 

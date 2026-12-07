@@ -24,7 +24,8 @@
 |---|---|
 | Apple Silicon macOS | 실제 장비에서 검증 |
 | Windows 11(Windows PowerShell 5.1, Git Bash) | 실제 장비에서 검증 |
-| Intel macOS, Linux, PowerShell 7, cmd.exe | 검증하지 않음 |
+| Linux AMD64(Ubuntu 24.04, X11; `install.sh`) | Docker에서 검증([docker/README.md](docker/README.md)) |
+| Intel macOS, Linux ARM64, 실제 Linux 데스크톱, PowerShell 7, cmd.exe | 검증하지 않음 |
 
 검증 목록에 없는 플랫폼도 동작할 수 있지만 보장하지 않습니다. [검증 이력](docs/VERIFICATION.ko.md)을 참고하세요.
 
@@ -79,7 +80,7 @@ cd herdr-grid-toolkit
 | macOS 터미널, Git Bash | `herdr-app do layout.switch '{"name":"grid-toolkit"}'` |
 | Windows PowerShell 5.1 | `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` |
 
-또는 Cmd+Shift+L(macOS) / Ctrl+Shift+L(Windows)을 Grid Toolkit이 나올 때까지 누릅니다. 누를 때마다 다음 레이아웃으로 넘어갑니다. 그다음 상단의 그리드 아이콘(Cmd+Option+G / Ctrl+Shift+G)으로 Grid를 엽니다. [시작하기](README.ko.md#시작하기)를 참고하세요.
+또는 Cmd+Shift+L(macOS) / Ctrl+Shift+L(Windows, Linux)을 Grid Toolkit이 나올 때까지 누릅니다. 누를 때마다 다음 레이아웃으로 넘어갑니다. 그다음 상단의 그리드 아이콘(Cmd+Option+G / Ctrl+Shift+G)으로 Grid를 엽니다. [시작하기](README.ko.md#시작하기)를 참고하세요.
 
 ## 4. 선택: Git 연동
 

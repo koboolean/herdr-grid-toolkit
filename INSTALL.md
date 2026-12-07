@@ -24,7 +24,8 @@ Both integrations are separate projects with their own installation, updates and
 |---|---|
 | macOS on Apple Silicon | Verified on real machines |
 | Windows 11 (Windows PowerShell 5.1, Git Bash) | Verified on a real machine |
-| macOS on Intel, Linux, PowerShell 7, cmd.exe | Not verified |
+| Linux AMD64 (Ubuntu 24.04, X11; `install.sh`) | Verified in Docker ([docker/README.md](docker/README.md)) |
+| macOS on Intel, Linux ARM64, native Linux desktops, PowerShell 7, cmd.exe | Not verified |
 
 Platforms not listed as verified may work but are not claimed. See the [verification history](docs/VERIFICATION.md).
 
@@ -79,7 +80,7 @@ The installer never switches layouts. Show Grid Toolkit with:
 | macOS Terminal, Git Bash | `herdr-app do layout.switch '{"name":"grid-toolkit"}'` |
 | Windows PowerShell 5.1 | `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` |
 
-Or press Cmd+Shift+L (macOS) / Ctrl+Shift+L (Windows), which goes to the next layout each time, until Grid Toolkit shows. Then the grid icon at the top (Cmd+Option+G / Ctrl+Shift+G) opens the Grid; see [Getting Started](README.md#getting-started).
+Or press Cmd+Shift+L (macOS) / Ctrl+Shift+L (Windows, Linux), which goes to the next layout each time, until Grid Toolkit shows. Then the grid icon at the top (Cmd+Option+G / Ctrl+Shift+G) opens the Grid; see [Getting Started](README.md#getting-started).
 
 ## 4. Optional Git Integration
 

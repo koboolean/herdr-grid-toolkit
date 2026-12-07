@@ -57,9 +57,10 @@ Agent를 실행하거나 터미널 하나를 분할하는 도구가 아니라, �
 | macOS (Apple Silicon) | 실제 환경에서 검증 |
 | Windows 11 | 실제 환경에서 검증 |
 | macOS (Intel) | 검증하지 않음 |
-| Linux | 검증하지 않음 |
+| Linux AMD64 (Ubuntu 24.04, X11) | Docker에서 검증 |
+| Linux ARM64, 실제 Linux 데스크톱 | 검증하지 않음 |
 
-"검증"은 해당 환경에 설치하고 실제 입력으로 사용해 확인했다는 뜻입니다. 자세한 내용은 [검증 기록](docs/VERIFICATION.ko.md)을 참고하세요. 검증하지 않은 플랫폼은 동작할 수도 있지만 지원한다고 보장하지 않습니다.
+"검증"은 해당 환경에 설치하고 실제 입력으로 사용해 확인했다는 뜻입니다. 자세한 내용은 [검증 기록](docs/VERIFICATION.ko.md)을 참고하세요. Linux 검증은 선택 사항인 Docker 개발 환경([docker/README.md](docker/README.md))에서 했으며, Toolkit 설치 방법이 아닙니다. 검증하지 않은 플랫폼은 동작할 수도 있지만 지원한다고 보장하지 않습니다.
 
 ## 요구 사항
 
@@ -131,7 +132,7 @@ cd herdr-grid-toolkit
 
 ## 시작하기
 
-1. 설치한 뒤 **Grid Toolkit**을 바로 표시합니다. macOS와 Git Bash에서는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, Windows PowerShell 5.1에서는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`를 실행합니다(PowerShell 5.1은 이스케이프하지 않은 안쪽 따옴표를 제거함). 또는 macOS Cmd+Shift+L / Windows Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
+1. 설치한 뒤 **Grid Toolkit**을 바로 표시합니다. macOS와 Git Bash에서는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, Windows PowerShell 5.1에서는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`를 실행합니다(PowerShell 5.1은 이스케이프하지 않은 안쪽 따옴표를 제거함). 또는 macOS Cmd+Shift+L / Windows·Linux Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
 2. 상단의 그리드 아이콘을 누릅니다(또는 Cmd+Option+G / Ctrl+Shift+G). 처음에는 행과 열을 고릅니다.
 3. 빈 셀의 `+`를 눌러 어느 Space나 Machine의 터미널이든 고릅니다.
 4. 같은 키나 아이콘으로 탭 화면에 돌아가고, 다시 누르면 Grid가 그대로 돌아옵니다.
@@ -191,11 +192,11 @@ Grid 툴바는 Grid에 배치된 Agent(숨겨진 셀 포함, 일반 Shell 제외
 
 ## 단축키
 
-| 동작 | macOS | Windows |
+| 동작 | macOS | Windows, Linux |
 |---|---|---|
 | 다음 레이아웃(Herdr의 `layout.switch`, 레이아웃을 차례로 전환) | Cmd+Shift+L | Ctrl+Shift+L |
 | Grid 켜기·끄기(Grid Toolkit 레이아웃) | Cmd+Option+G | Ctrl+Shift+G |
-| 셀 사이 이동(Grid) | 사용 중인 `pane.go` 키(기본 Cmd+Option+방향키) | 사용 중인 `pane.go` 키(기본 Alt+방향키, Alt+H/J/K/L) |
+| 셀 사이 이동(Grid) | 사용 중인 `pane.go` 키(기본 Cmd+Option+방향키) | 사용 중인 `pane.go` 키(기본 Alt+방향키, Alt+H/J/K/L. Linux에서 Alt+위·아래는 Herdr의 Agent 키) |
 | 안전한 닫기(Grid) | 사용 중인 탭·Pane 닫기 키 | 사용 중인 탭·Pane 닫기 키 |
 
 Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이미 쓰는 키는 덮어쓰지 않습니다. 그대로 둔 키는 알려 주며, 그 경우 Grid 버튼으로 같은 동작을 할 수 있습니다.
@@ -274,7 +275,7 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 - **herdr-git 브랜치 선택기:** Herdr가 Files와 Changes를 한 블록으로 그리므로 그 사이에 둘 수 없고, 아이콘 전용 모드가 없으며, 최근 herdr-git에서는 아래 구분선을 그리지 않습니다. 0.1.0의 정렬 수정 이전에 만든 레이아웃은 herdr-git을 `bac5e44` 이후로 업데이트하면 약 4px 아래에 놓일 수 있습니다. `git-vcs-widget` 블록에 `"padding": [4, 0], "background": "chrome"`을 추가하거나, 다시 만든 뒤 다른 Mod의 블록을 다시 배치하세요.
 - **설치기:** 백업을 만든 실행의 다음 실행은 매니페스트의 백업 목록을 한 번 갱신합니다. 그 밖에는 바뀌지 않습니다.
 - **이전:** 이전 레이아웃의 패널 크기와 열림 상태는 `grid-toolkit`으로 옮겨지지 않습니다(위 참고).
-- **검증하지 않음:** macOS(Intel)와 Linux.
+- **검증하지 않음:** macOS(Intel), Linux ARM64, 실제 Linux 데스크톱(Linux AMD64는 Docker에서만 검증).
 
 ## 문제 해결
 
