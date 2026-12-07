@@ -392,6 +392,14 @@ const sourceOf = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8")
 const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/terminal-grid/mods/terminal-grid/integration.js",
   "../features/machine-login/mods/machine-login/main.js", "../features/machine-login/mods/machine-login/login.js", "../install.mjs"];
 
+test("D69: every installer message that names the layout shortcut names it for Linux too", () => {
+  for (const [lang, catalog] of Object.entries(CATALOGS)) {
+    const named = Object.entries(catalog).filter(([key, text]) => key.startsWith("installer.") && typeof text === "string" && text.includes("Ctrl+Shift+L"));
+    assert.ok(named.length >= 4, `${lang}: ${named.length}`);
+    for (const [key, text] of named) assert.match(text, /Linux/, `${lang} ${key}`);
+  }
+});
+
 test("i18n: Korean has exactly the English keys with the same placeholders", () => {
   const en = Object.keys(CATALOGS.en).sort(), ko = Object.keys(CATALOGS.ko).sort();
   assert.deepEqual(ko, en, "same keys");
