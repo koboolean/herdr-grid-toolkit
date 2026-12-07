@@ -4469,6 +4469,18 @@ test("UX-04: a middle-width header keeps Maximize and Unassign and puts the rest
   assert.deepEqual(r.runs, [["openOverlay", "cell-actions"]]);
 });
 
+test("D68: a middle-width header too narrow for the words keeps a cell that needs the person to its dot, its name and ⋯", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const a = ref(1);
+  const r = renderTexts(GRID, "header", new Map(), {}, { panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status: "blocked", program: { name: "Claude Code", agent: true } }] });
+  const words = () => r.calls.some(([name, text]) => name === "child" && text === "Needs input");
+  assert.equal(words(), false, "under 240 px: the dot only");
+  assert.ok(["tg-zoom-0", "tg-close-0", "tg-cell-actions-0"].every((id) => Object.keys(r.buttons).includes(id)));
+  r.calls.length = 0;
+  r.view.wordsHeader = true; r.view.render(r.cx);
+  assert.equal(words(), true, "240 px and more: the words");
+});
+
 test("UX-05: the Grid toolbar sums up its agents by Herdr's status, plain shells left out; a pick moves the keyboard only then", () => {
   const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
   const [a, b, c, d] = [ref(1), ref(2), ref(3), ref(4)];

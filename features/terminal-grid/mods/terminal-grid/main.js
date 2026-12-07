@@ -1334,6 +1334,7 @@ export default class TerminalGrid extends View {
     // Unassign; wider, the program, the machine, the status in words, Go and Replace too.
     const compact = this.compactHeader ?? false;
     const wide = this.wideHeader ?? false;
+    const roomForWords = this.wordsHeader ?? false;   // D68
     const status = cellStatus(ref, shell);   // D52
     const attention = needsAttention(status); // D53
     const pic = shell && wide ? programIcon(shell.program, 14, t.dim) : null;
@@ -1345,9 +1346,11 @@ export default class TerminalGrid extends View {
     const target = Boolean(drag?.moved && drag.target === cell);
     const source = Boolean(drag?.moved && drag.from === cell);
     // One status element (UX-04: the dot and its words were shown apart): words for one that needs the
-    // person (D53) or a lost connection, and for any when wide; under 155 px the dot alone.
+    // person (D53) or a lost connection, and for any when wide; under 155 px the dot alone. D68: the words
+    // with Maximize, Unassign and ⋯ need 240 px; narrower (seen on Windows at 185 px) they pushed the name
+    // out and cut ⋯ off, so there the dot stays and the frame, tint and tooltip say it.
     const known = Boolean(status && status !== "unknown");
-    const words = known && !compact && (wide || attention || status === "disconnected");
+    const words = known && !compact && (wide || (roomForWords && (attention || status === "disconnected")));
     const statusEl = known ? h_flex().flex_none().gap(5).items_center()
       .when(words, (el) => el.h(18).px(attention ? 6 : 0).rounded(5).bg(attention ? t.blocked + "26" : "#00000000"))
       .tooltip(tx(`grid.status.${status}`))
@@ -1372,7 +1375,10 @@ export default class TerminalGrid extends View {
         const zoom = Number(settings()?.zoom) || 1;
         const narrow = size.width / zoom < 155;
         const roomy = size.width / zoom >= 300;
-        if (narrow !== this.compactHeader || roomy !== this.wideHeader) { this.compactHeader = narrow; this.wideHeader = roomy; cx.notify(); }
+        const words = size.width / zoom >= 240;
+        if (narrow !== this.compactHeader || roomy !== this.wideHeader || words !== this.wordsHeader) {
+          this.compactHeader = narrow; this.wideHeader = roomy; this.wordsHeader = words; cx.notify();
+        }
       })
       .child(div().w(3).h_full().flex_none().bg(ref.color ? CELL_COLOR[ref.color] : "#00000000"))
       .when(Boolean(pic), el => el.child(pic))
