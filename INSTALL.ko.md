@@ -24,8 +24,8 @@
 |---|---|
 | Apple Silicon macOS | 실제 장비에서 검증 |
 | Windows 11(Windows PowerShell 5.1, Git Bash) | 실제 장비에서 검증 |
-| Linux AMD64(Ubuntu 24.04, X11; `install.sh`) | Docker에서 검증([docker/README.md](docker/README.md)) |
-| Intel macOS, Linux ARM64, 실제 Linux 데스크톱, PowerShell 7, cmd.exe | 검증하지 않음 |
+| Linux AMD64, ARM64(Ubuntu 24.04, X11; `install.sh`) | Docker에서 검증([docker/README.md](docker/README.md)) |
+| Intel macOS, 실제 Linux 데스크톱, PowerShell 7, cmd.exe | 검증하지 않음 |
 
 검증 목록에 없는 플랫폼도 동작할 수 있지만 보장하지 않습니다. [검증 이력](docs/VERIFICATION.ko.md)을 참고하세요.
 
@@ -33,7 +33,7 @@
 
 ## 3. Herdr Grid Toolkit 설치
 
-`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.4.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
+`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.5.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
 
 ### 이미 설치되어 있다면
 
@@ -43,7 +43,7 @@
 cd herdr-grid-toolkit                 # 클론한 폴더
 git status                            # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.4.0                   # 최신 Release의 Tag
+git checkout v0.5.0                   # 최신 Release의 Tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
 
@@ -56,7 +56,7 @@ git checkout v0.4.0                   # 최신 Release의 Tag
 macOS:
 
 ```sh
-git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -64,7 +64,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.4.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -185,7 +185,7 @@ Claude 값을 표시하려면 macOS Keychain 접근이 필요하며, 그 Mod의 
 ```text
 Herdr Grid Toolkit 설치가 완료되었습니다.
 
-- Herdr Grid Toolkit: 설치됨 (v0.4.0)
+- Herdr Grid Toolkit: 설치됨 (v0.5.0)
 - Git Integration: 설치됨 / 건너뜀 / 이미 설치됨
 - Usage Bar: 설치됨 / 건너뜀 / 이미 설치됨 / 지원하지 않음
 
