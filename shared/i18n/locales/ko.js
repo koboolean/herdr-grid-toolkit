@@ -115,6 +115,7 @@ export default {
   "installer.error.migrateFailed": "레이아웃 {layout}을 새 디자인으로 옮긴 뒤 Herdr가 오류를 보고해 모든 파일을 되돌렸습니다: {errors}",
   "installer.git.widgetAdded": "herdr-git: layouts/{layout}.json의 Git 컨트롤을 Changes, 브랜치 위젯, Git 순서로 정리했습니다",
   "installer.git.added": "herdr-git: Git 패널과 Git 버튼을 layouts/{layout}.json에 추가했습니다 (열기 전까지 닫혀 있음)",
+  "installer.git.notLoaded": "herdr-git Mod가 이번에 herdr-app check를 통과하지 못해 layouts/{layout}.json은 그대로 두었습니다 (Mod가 로드되면 update를 다시 실행하세요): {output}",
   "installer.git.removed": "herdr-git을 더 이상 사용할 수 없어 layouts/{layout}.json에서 패널과 Git 버튼을 뺐습니다",
   "installer.status.gitIn": "{layout} 레이아웃에 패널 있음",
   "installer.status.gitUpdate": "설치됨, {layout} 레이아웃에는 아직 없음 (update 실행; Mod가 로드되면 추가)",

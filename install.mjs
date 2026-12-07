@@ -1054,9 +1054,9 @@ export class Toolkit {
     });
   }
 
-  /** herdr-git, when it is usable here (D17): its installed Mod, which loads (`herdr-app check`), and
-   *  its own git-tools layout holding its panels, taken from there as they are. Null otherwise: a clone
-   *  of its repository alone, a Mod without its layout or one that doesn't load is no herdr-git. */
+  /** herdr-git, when it is here (D17): its installed Mod and its own git-tools layout holding its
+   *  panels, taken from there as they are. Null otherwise: a clone of its repository alone or a Mod
+   *  without its layout is no herdr-git. Whether its Mod loads is `gitLoads()`'s question. */
   gitSource() {
     const mod = path.join(this.home, "mods", "git-tools");
     const layoutFile = path.join(this.home, "layouts", `${GIT_LAYOUT}.json`);
@@ -1068,10 +1068,21 @@ export class Toolkit {
     const view = (id) => panel.find((child) => child.id === id && child.content?.mod === "git-tools")?.content ?? null;
     const changes = view("changes"), files = view("files");
     if (log?.type !== "stack" || !log.children?.some((child) => child.content?.mod === "git-tools") || !changes || !files) return null;
-    if (this.app && this.herdr(["check", mod]).code !== 0) return null;
     // Its branch widget (D21), as its git-tools layout has it on macOS; built the same where it hasn't.
     const widget = findNode(tree, "git-vcs-widget");
     return { log, changes, files, ...(widget?.content?.mod === "git-tools" && { widget }) };
+  }
+
+  /** herdr-git's Mod loads (`herdr-app check`). D66: asked only before the layout would change for it,
+   *  and a check that doesn't pass is said and leaves the layout as it is: it is no sign herdr-git is
+   *  gone (one such answer, while its Mod and layout were there, once took the panels out of a layout
+   *  in use, and the next run put them back closed). */
+  gitLoads() {
+    if (!this.app) return true;
+    const r = this.herdr(["check", path.join(this.home, "mods", "git-tools")]);
+    if (r.code === 0) return true;
+    this.log(`  ${t("installer.git.notLoaded", { layout: TOOLKIT_LAYOUT, output: `${r.out}${r.err}`.trim() })}`);
+    return false;
   }
 
   /** Puts herdr-git's panels and the Git buttons into the Toolkit layout when herdr-git is usable, and
@@ -1084,7 +1095,7 @@ export class Toolkit {
     const source = this.gitSource();
     if (source && !hasGitPanels(tree)) {
       const added = addGitPanels(tree, source);
-      if (!added) return;
+      if (!added || !this.gitLoads()) return;
       this.backup();
       writeJson(file, added.tree);
       entry.git = added.original;
@@ -1093,7 +1104,7 @@ export class Toolkit {
       // D21/D26: herdr-git's controls in order (Changes, branch widget, Git): the widget added to a layout
       // that got the panels before it existed, the Git button given its own block. Nothing else moves.
       const next = arrangeGitControls(tree, source);
-      if (!next) return;
+      if (!next || !this.gitLoads()) return;
       this.backup();
       writeJson(file, next);
       this.log(`  ${t("installer.git.widgetAdded", { layout: TOOLKIT_LAYOUT })}`);

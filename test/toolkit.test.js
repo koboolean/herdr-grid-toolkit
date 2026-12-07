@@ -2173,6 +2173,54 @@ test("D17: the installer adds herdr-git's panels only when herdr-git is usable, 
   }
 });
 
+test("D66: a herdr-git check that doesn't pass leaves the Toolkit layout as it is; only a herdr-git that is gone takes its panels out", (t) => {
+  const s = standalone(t);
+  fs.writeFileSync(path.join(s.home, "layouts", "git-tools.json"), JSON.stringify(WINDOWS("git-tools.pre-dock.json")));
+  fs.mkdirSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "mod.json"), "{}");
+  fs.writeFileSync(path.join(s.home, "mods", "git-tools", "main.js"), "// herdr-git\n");
+  // The installer in this process, with Herdr's answers given here: only herdr-git's check varies.
+  let gitCheck = { code: 0, out: "check passed\n", err: "" }, asked = 0;
+  const update = () => {
+    const lines = [];
+    const kit = new Toolkit({ home: s.home, app: true, platform: "darwin", log: (line) => lines.push(line), env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.home, "claude") } });
+    kit.herdr = (args) => {
+      if (args[0] === "--version") return { code: 0, out: "herdr-app 0.1.20\n", err: "" };
+      if (args[0] === "status") return { code: 0, out: JSON.stringify({ layout: "main", errors: [] }), err: "" };
+      if (args[0] === "check" && path.basename(args[1]) === "git-tools") { asked++; return gitCheck; }
+      return { code: 0, out: "", err: "" };
+    };
+    kit.install(["terminal-grid", "toolkit-layout", "machine-login"]);
+    return lines.join("\n");
+  };
+  const toolkit = () => s.read("layouts/grid-toolkit.json");
+  const backups = () => fs.readdirSync(path.join(s.home, "herdr-grid-toolkit", "backups")).length;
+  // Not loading yet: nothing is added, and it is said.
+  gitCheck = { code: 1, out: "", err: "error: main.js: load failed" };
+  assert.match(update(), /did not pass herdr-app check[^]*load failed/);
+  assert.equal(findNode(toolkit(), "tg-git-buttons"), null);
+  gitCheck = { code: 0, out: "check passed\n", err: "" };
+  assert.match(update(), /herdr-git: its Git panels/);
+  assert.ok(findNode(toolkit(), "tg-git-buttons") && findNode(toolkit(), "git-log"));
+  // The panels are in. One check that doesn't pass (an error, or no answer in time): nothing changes.
+  update(); // (the manifest lists the backup the adding run made)
+  const withGit = s.snapshot(), manifest = JSON.stringify(s.manifest()), kept = backups();
+  asked = 0;
+  for (const answer of [{ code: 1, out: "", err: "spawnSync herdr-app ETIMEDOUT" }, { code: 1, out: "", err: "error: main.js: load failed" }]) {
+    gitCheck = answer;
+    assert.doesNotMatch(update(), /no longer usable/);
+    assert.deepEqual(s.snapshot(), withGit, "the layout keeps herdr-git's panels");
+    assert.equal(JSON.stringify(s.manifest()), manifest);
+    assert.equal(backups(), kept, "no change, no new backup");
+  }
+  assert.equal(asked, 0, "with nothing to change for herdr-git, its check isn't even asked");
+  // Gone for real (its Mod removed): the panels come out, whatever a check would say.
+  fs.rmSync(path.join(s.home, "mods", "git-tools"), { recursive: true });
+  assert.match(update(), /no longer usable/);
+  assert.equal(findNode(toolkit(), "tg-git-buttons"), null);
+  assert.equal(s.manifest().features["toolkit-layout"].git, undefined);
+});
+
 test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-git's own steps, and leave Changes to Herdr's tab bar when it shows one", async () => {
   let sharedRoom;
   const split = gridIntegration.addGitPanels(installGrid(WINDOWS("main.json"), "x"), gitSourceOf(WINDOWS("git-tools.pre-dock.json"))).tree;

@@ -116,6 +116,7 @@ export default {
   "installer.error.migrateFailed": "Herdr reported errors after layout {layout} moved to the new design, so every file was put back: {errors}",
   "installer.git.widgetAdded": "herdr-git: its controls in layouts/{layout}.json are in order: Changes, the branch widget, Git",
   "installer.git.added": "herdr-git: its Git panels and the Git buttons are in layouts/{layout}.json (closed until you open them)",
+  "installer.git.notLoaded": "herdr-git's Mod did not pass herdr-app check this time, so layouts/{layout}.json was left as it is (run update again once it loads): {output}",
   "installer.git.removed": "herdr-git is no longer usable here: its panels and the Git buttons were taken out of layouts/{layout}.json",
   "installer.status.gitIn": "panels in the {layout} layout",
   "installer.status.gitUpdate": "installed, not in the {layout} layout yet (run update; added once its Mod loads)",
