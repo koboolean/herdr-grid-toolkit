@@ -39,13 +39,22 @@ RUN case "${TARGETARCH:-amd64}" in \
 RUN if getent passwd ubuntu >/dev/null; then userdel -r ubuntu 2>/dev/null || true; fi \
     && groupadd -g "${USER_GID}" dev && useradd -m -u "${USER_UID}" -g dev -s /bin/bash dev
 
+# `docker compose exec` shells can start with umask 0000 (seen with OrbStack on macOS): the installer's
+# Mod files, layouts and git clones would be world-writable. bash reads BASH_ENV for `bash -c` and
+# bash.bashrc for interactive shells; the entrypoint's own processes keep the image's 0022.
+RUN echo 'umask 022' > /etc/herdr-dev.sh && echo '. /etc/herdr-dev.sh' >> /etc/bash.bashrc
+ENV BASH_ENV=/etc/herdr-dev.sh
+
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=0755 herdr-gui.sh /usr/local/bin/herdr-gui
 
 USER dev
 WORKDIR /home/dev
+# XDG_RUNTIME_DIR as the entrypoint sets it: herdr-core listens there, so `hc` in `docker compose exec`
+# shells (which don't run the entrypoint) finds the core.
 ENV PATH=/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin \
-    DISPLAY=:1
+    DISPLAY=:1 \
+    XDG_RUNTIME_DIR=/tmp/runtime-${USER_UID}
 
 EXPOSE 6080
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

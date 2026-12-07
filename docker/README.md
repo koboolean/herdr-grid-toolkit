@@ -7,7 +7,7 @@ This is not a way to install the Toolkit. People install it with `install.sh` / 
 | | Status |
 |---|---|
 | Linux AMD64 (Docker Desktop on Windows 11, WSL 2 backend) | Verified: Herdr window, terminals, Toolkit install, Grid with real mouse and keys |
-| Linux ARM64 | Not verified (the image picks the arm64 Node.js and Herdr builds by itself; never run) |
+| Linux ARM64 (OrbStack on macOS, Apple Silicon: native arm64, no emulation) | Verified: the same image and compose file; Herdr's `linux-aarch64` build, window, terminals, Toolkit install, Grid with real mouse and keys |
 | Native Linux desktops (Wayland, GPU drivers) | Not verified |
 
 ## Start
@@ -51,7 +51,7 @@ npm test
 curl -fsSL https://releases.herdr.dev/app/install.sh | sh   # update Herdr (official script)
 ```
 
-From the host, run any of these with `docker compose -f docker/compose.yaml exec herdr bash -lc '...'`; that is how a coding agent on the host drives the container.
+From the host, run any of these with `docker compose -f docker/compose.yaml exec herdr bash -lc '...'`; that is how a coding agent on the host drives the container. Use `bash` (any form): the image sets umask 022 for it, because some runtimes (OrbStack) start `exec` shells with umask 0000 and the installer's files would be world-writable; plain `sh -c` doesn't read that. `hc` reaches herdr-core from any `exec` shell (the image sets the `XDG_RUNTIME_DIR` the core listens in).
 
 ## GUI input and screenshots
 
