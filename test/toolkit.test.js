@@ -490,7 +490,7 @@ function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
   };
   const View = loadMod(file, bindings);
   const view = new View();
-  view.role = role; view.gone = {}; view.search = { value: () => "" };
+  view.role = role; view.gone = {}; view.search = { value: () => "", focus() {} };
   const cx = { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => { timers.push(fn); }, every() {} }, spawn() {}, focus_handle: () => ({}) };
   view.init?.({}, cx);
   view.role = role;
@@ -2417,7 +2417,7 @@ test("Grid picker (UX-01): machine, then space, then terminal; folds per machine
   });
   const shown = () => texts.filter((text) => ["This computer", "home", "app", "m3", "zeta", "agent1", "agent2", "agent3"].includes(text))
     .filter((text, i, all) => text !== all[i - 1]);   // a machine header's label, then its name
-  const again = (query = "") => { texts.length = 0; view.search = { value: () => query }; view.render(cx); return shown(); };
+  const again = (query = "") => { texts.length = 0; view.search = { value: () => query, focus() {} }; view.render(cx); return shown(); };
   assert.deepEqual(shown(), ["This computer", "home", "agent2", "m3", "app", "agent3", "zeta", "app", "agent1"], "this computer first, same-named spaces apart");
   clicks["tg-pick-machine-m3"]({}, cx);
   assert.deepEqual(again(), ["This computer", "home", "agent2", "m3", "zeta", "app", "agent1"], "m3 folded");
@@ -4428,7 +4428,7 @@ test("UX-02/UX-03: the picker filters by placement with search, counts without i
   assert.ok(texts.includes("Cell 6 (hidden)"), "a hidden slot says so");
   assert.ok(texts.includes("3 terminals · 1 unassigned"));
   assert.ok(texts.includes("Esc to close"));
-  const again = (query = "") => { texts.length = 0; view.search = { value: () => query }; view.render(cx); };
+  const again = (query = "") => { texts.length = 0; view.search = { value: () => query, focus() {} }; view.render(cx); };
   buttons["tg-pick-filter-unassigned"](null, cx);
   again();
   assert.deepEqual(names(), ["agent2"]);

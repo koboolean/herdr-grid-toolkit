@@ -1506,7 +1506,7 @@ export default class TerminalGrid extends View {
       .bg(this.filter === key ? t.selected : "#00000000").text_color(this.filter === key ? t.foreground : t.muted)
       .hover((s) => s.bg(this.filter === key ? t.selected : t.hover)).text_size(11.5)
       .accessibility_label(tx(`grid.picker.filter.${key}`))
-      .on_click((_e, cx) => { this.filter = key; cx.notify(); })
+      .on_click((_e, cx) => { this.filter = key; this.search.focus(); cx.notify(); })   // typing goes on into the search
       .child(tx(`grid.picker.filter.${key}`)).child(div().text_size(10.5).text_color(t.dim).child(String(counts[key])));
     const shownCount = list.length, shownFree = list.filter((shell) => !assigned(shell)).length;
     return v_flex().id("tg-picker").size_full().bg(t.popover ?? t.chrome).text_size(12).text_color(t.foreground)
