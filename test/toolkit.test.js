@@ -4848,8 +4848,11 @@ test("UX-11: in a layout added from the Gallery the Grid bar sets its keys once,
   delete first.keys["layout:grid-toolkit"]["cmd-alt-g"];
   files["/home/keys.json"] = JSON.stringify(first.keys);
   assert.deepEqual((await start(files, first.shares)).writes, []);
-  // The installer sets keys itself: with its manifest there the bar writes nothing.
-  assert.deepEqual((await start({ ...files, "/home/herdr-grid-toolkit/manifest.json": "{}" })).writes, []);
+  // The installer sets keys itself: with this layout in its manifest the bar writes nothing; a manifest
+  // left by `uninstall all` (no features) manages nothing.
+  const managed = JSON.stringify({ features: { "toolkit-layout": { keys: [] } } });
+  assert.deepEqual((await start({ ...files, "/home/herdr-grid-toolkit/manifest.json": managed })).writes, []);
+  assert.deepEqual((await start({ ...files, "/home/herdr-grid-toolkit/manifest.json": '{"features":{}}' })).writes, ["/home/keys.json"]);
   // keys.json that isn't JSON is the person's to fix.
   assert.deepEqual((await start({ "/home/keys.json": "{ nope" })).writes, []);
 });

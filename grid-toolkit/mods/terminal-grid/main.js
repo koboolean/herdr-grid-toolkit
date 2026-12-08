@@ -29,7 +29,7 @@ import {
   CHAT_MOD, CHAT_VIEW, setView,
 } from "./core.js";
 
-import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont, gridKeys, toggleKey } from "./integration.js";
+import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont, gridKeys, toggleKey, TOOLKIT_LAYOUT } from "./integration.js";
 import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
@@ -310,7 +310,14 @@ async function setGalleryKeys() {
   const name = shared("layout"), done = shared(KEYS_SET_KEY) ?? [];
   if (typeof name !== "string" || !Array.isArray(done) || done.includes(name)) return;
   const home = appHome();
-  if (await readTextFile(`${home}/herdr-grid-toolkit/manifest.json`).catch(() => null) !== null) return;
+  // The installer manages this layout when its manifest has the layout's feature (a manifest stays after
+  // `uninstall all`, with no features): `toolkit-layout` for the Toolkit's own, else the layout's name.
+  const manifest = await readTextFile(`${home}/herdr-grid-toolkit/manifest.json`).catch(() => null);
+  if (manifest !== null) {
+    let features;
+    try { features = JSON.parse(manifest)?.features; } catch { return; }   // the installer's to sort out
+    if (features?.[name === TOOLKIT_LAYOUT ? "toolkit-layout" : name]) return;
+  }
   const file = `${home}/keys.json`;
   const original = await readTextFile(file).catch(() => null);
   let keys;
