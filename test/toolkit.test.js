@@ -4898,27 +4898,31 @@ test("D75: Git blocks that come after the row was measured get their room at onc
   assert.ok(findNode(after, "tg-git-log-button"), "the Git button has its own block");
   // As a first measure without them left the blocks: 0 px.
   for (const id of ["tg-git-buttons", "tg-git-log-button"]) findNode(after, id).size = { px: 0 };
-  let tree = before, role = { role: "measure", axis: "row" };
+  let tree = before;
   const runs = [], store = { "workspace.panels": ["files", "changes"] };
   const element = new Proxy({}, { get: () => () => element });
-  const View = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
+  // Every Mod re-renders on a shared-state write: the meter's copy then sees the ask.
+  let meter = null, meterCx = null;
+  // Each copy in a module of its own: on Windows copies started later did not share the meter's module.
+  const copy = (role) => new (loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
     ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
     View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
     props: () => role, theme: () => ({}), checking: () => false, layout: () => tree,
-    shared: (key) => store[key] ?? null, setShared: (key, value) => { store[key] = value; },
+    shared: (key) => store[key] ?? null, setShared: (key, value) => { store[key] = value; meter?.render(meterCx); },
     settings: () => ({ zoom: 1 }), appWindow: () => ({ platform: "macos", buttons: false }), appHome: () => "/h",
     readTextFile: (file) => Promise.resolve(file === "/h/mods/git-tools/mod.json" ? "{}" : null),
     run: (name, args) => runs.push([name, args]),
-  });
-  const cx = () => { const tasks = []; return { tasks, notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => tasks.push(fn({ notify() {} })) }; };
-  const meter = new View();
-  meter.init({}, cx());
-  meter.measureRow(1400);
+  }))();
+  const cx = () => { const tasks = []; return { tasks, notify() {}, timer: { every() {}, after: (_ms, fn) => fn() }, spawn: (fn) => tasks.push(fn({ notify() {} })) }; };
+  const metering = copy({ role: "measure", axis: "row" });
+  meterCx = cx();
+  metering.init({}, meterCx);
+  metering.measureRow(1400);
+  meter = metering;
   assert.equal(store["terminal-grid.top-room"], "hidden", "no Git blocks when the row was first measured");
   // `update all` puts herdr-git's blocks in; the meter's size doesn't change, the Git button's copy starts.
   tree = after;
-  role = { role: "git", part: "log" };
-  const git = new View(), started = cx();
+  const git = copy({ role: "git", part: "log" }), started = cx();
   git.init({}, started);
   await Promise.all(started.tasks);
   assert.equal(store["terminal-grid.top-room"], "labels", "measured again with the Git blocks in");
@@ -4927,14 +4931,17 @@ test("D75: Git blocks that come after the row was measured get their room at onc
   tree = before;
   await git.close();
   assert.equal(store["terminal-grid.top-room"], "hidden");
-  // The meter's own copy going releases what it holds: nothing measures through it afterwards.
-  await meter.close();
-  runs.length = 0;
+  // A meter that has not measured yet measures nothing for an ask: its own first size does.
+  meter = copy({ role: "measure", axis: "row" });
+  meterCx = cx();
+  meter.init({}, meterCx);
   tree = after;
-  const later = new View(), next = cx();
+  const later = copy({ role: "git", part: "log" }), next = cx();
   later.init({}, next);
   await Promise.all(next.tasks);
-  assert.equal(store["terminal-grid.top-room"], "hidden", "no meter: nothing measured until the next one does");
+  assert.equal(store["terminal-grid.top-room"], "hidden", "nothing measured before the meter knows its width");
+  meter.measureRow(1400);
+  assert.equal(store["terminal-grid.top-room"], "labels");
 });
 
 test("D77: entering the Grid with a chat cell's agent selected gives the keyboard to that cell's header, not another cell", async () => {

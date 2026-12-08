@@ -72,12 +72,14 @@ const EMPTY_FOCUS_KEY = "terminal-grid.focus-empty";
 const MENU_KEY = "terminal-grid.cell-menu";
 /** D19: how the Git buttons show in the top row ("labels" | "icons" | "hidden"), set by the row meter. */
 const ROOM_KEY = "terminal-grid.top-room";
-/** D75: the row meter's copy and the width it last measured (owner: that copy, released in its close()).
- *  The meter measures only when its size changes, but Git blocks that come (`update all` after herdr-git)
+/** D75: the meter measures only when its size changes, but Git blocks that come (`update all` after herdr-git)
  *  or go don't change it: their copies ask it to measure again (`remeasureRow`), or the room stays as it
- *  was without them ("hidden") and the Git button stays at 0 px until the window is resized. */
-let rowMeter = null;
-const remeasureRow = () => rowMeter?.copy.measureRow(rowMeter.width);
+ *  was without them ("hidden") and the Git button stays at 0 px until the window is resized. The ask goes
+ *  through shared state (a count, so two asks in one millisecond still differ), which re-renders the meter's
+ *  copy: on Windows copies started later ran in a module of their own, so a module-level handle to the
+ *  meter was never there for them. */
+const REMEASURE_KEY = "terminal-grid.row-remeasure";
+const remeasureRow = () => setShared(REMEASURE_KEY, (Number(shared(REMEASURE_KEY)) || 0) + 1);
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
 
@@ -578,9 +580,8 @@ export default class TerminalGrid extends View {
   async close() {
     if (layoutWrite?.owner === this) layoutWrite = null;
     if (drag?.owner === this) drag = null;
-    if (rowMeter?.copy === this) rowMeter = null;
     // D75: a Git block going (herdr-git's integration taken out) gives its room back.
-    else if (this.role === "git" && !checking()) remeasureRow();
+    if (this.role === "git" && !checking()) remeasureRow();
     // D61: a menu closed any way (Esc, a click beside it, Save) takes its id out of the shared key.
     if (this.role === "cell-actions" && props()?.overlay && shared(MENU_KEY) === props().overlay) setShared(MENU_KEY, null);
   }
@@ -1002,7 +1003,7 @@ export default class TerminalGrid extends View {
    *  the mode buttons' block resized (0 px or its width), the Git buttons told through shared state. */
   measureRow(width) {
     if (checking() || width <= 0) return;
-    rowMeter = { copy: this, width };
+    this.rowWidth = width;
     const tree = layout();
     const zoom = Number(settings()?.zoom) || 1;
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
@@ -1763,7 +1764,15 @@ export default class TerminalGrid extends View {
   render(cx) {
     if (this.role === "git") return this.gitButtons();
     if (this.role === "bar" || this.role === "controls") return this.bar(cx);
-    if (this.role === "measure" && props()?.axis === "row") return div().id(ROW_METER).size_full().on_size_change((size) => this.measureRow(size.width));
+    if (this.role === "measure" && props()?.axis === "row") {
+      // D75: a Git copy asked for a new measure (blocks came or went); the width is this copy's last one.
+      const ask = shared(REMEASURE_KEY);
+      if (ask && ask !== this.remeasured) {
+        this.remeasured = ask;
+        if (this.rowWidth) cx.timer.after(1, () => this.measureRow(this.rowWidth));
+      }
+      return div().id(ROW_METER).size_full().on_size_change((size) => this.measureRow(size.width));
+    }
     if (this.role === "measure") return div().id("tg-grid-meter").size_full().on_size_change((size) => this.measure(size))
       // The width meter sits right under the grid content: its top is the grid's lower edge.
       .when(props().axis === "width", el => el.on_window_mouse_move(e => { if (drag && e.bounds) gridBottom = e.bounds.y; }));
