@@ -132,7 +132,7 @@ function gridHarness(initial) {
       if (key === "terminal-grid.show-chat") harness.showChat = value;
     },
     notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
-    spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
+    spaces: () => harness.spaces ?? [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
     panes: () => harness.panes ?? [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }, { terminal: ref(2).address, pane: ref(2).pane, tab: ref(2).tab }],
     terminals: () => harness.terminals ?? [],
     machines: () => [],
@@ -4721,4 +4721,35 @@ test("D74: picking the agent a chat cell shows keeps the Grid like a terminal ce
   grid.focus = { space: "s9", tab: "tab9", pane: "p9", terminal: "t9" };   // an agent the Grid doesn't show
   bar.followSelection(cx);
   assert.ok(bar.leaving > 0, "leaves, as before");
+});
+
+test("D74: the picked agent's own chat cell wins over a terminal cell of its space (seen on Windows)", async () => {
+  // The chat cell's agent (t1, tab1) shares its space with a terminal cell in another tab (t3, tab3). Picking the
+  // agent once gave the keyboard to that terminal cell (matched by space before any chat cell was looked at).
+  const grid = chatGrid({ panes: [
+    ...chatGrid().panes,
+    { terminal: "t3", pane: "p3", tab: "tab3", cwd: "/work/a", program: { key: "shell", name: "zsh", shell: true, agent: false } },
+  ], terminals: [{ address: "t1", state: "live" }, { address: "t2", state: "live" }, { address: "t3", state: "live" }] });
+  grid.spaces = [{ id: "s1", tabs: [{ id: "tab1" }, { id: "tab3" }] }, { id: "s2", tabs: [{ id: "tab2" }] }];
+  const canary = { address: "t3", pane: "p3", space: "s1", tab: "tab3" };
+  grid.state = assign(assign(gridCore.setView(assign(normalize(), 0, ref(1)), 0, gridCore.CHAT_VIEW), 1, canary), 2, ref(2));
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  await bar.command("enter", cx);
+  assert.equal(termContent(grid).mod, "chat");
+  grid.focus = { space: "s2", tab: "tab2", pane: null, terminal: "t2" };   // typing in a cell of another space
+  bar.followSelection(cx);
+  grid.shares.length = 0; grid.runs.length = 0;
+  grid.focus = { space: "s1", tab: "tab1", pane: "p1", terminal: "t1" };   // the sidebar: the chat cell's agent
+  bar.followSelection(cx);
+  assert.ok(!bar.leaving, "the Grid stays");
+  assert.ok(grid.shares.includes("terminal-grid.focus-chat"), "its chat cell's header holds the keyboard");
+  assert.equal(grid.runs.some(([name, args]) => name === "pane.focus" && args?.terminal === "t3"), false, "not the other terminal cell");
+  // Its tab or space alone still goes to a terminal cell first, as for D34.
+  grid.focus = { space: "s2", tab: "tab2", pane: null, terminal: "t2" };
+  bar.followSelection(cx);
+  grid.runs.length = 0;
+  grid.focus = { space: "s1", tab: "tab3", pane: "p9", terminal: "t9" };   // another terminal of the canary's tab
+  bar.followSelection(cx);
+  assert.ok(grid.runs.some(([name, args]) => name === "pane.focus" && args?.terminal === "t3"), "the tab's terminal cell");
 });

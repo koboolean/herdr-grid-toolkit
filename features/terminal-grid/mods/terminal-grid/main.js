@@ -1136,16 +1136,21 @@ export default class TerminalGrid extends View {
     }
     const inGrid = gridShells();
     const changed = before !== selection;
-    const target = inGrid.find((item) => item.address === now.terminal)
-      ?? (changed ? inGrid.find((item) => item.tab === now.tab) ?? inGrid.find((item) => item.space === now.space) : undefined);
-    if (target) { this.showCell(target, now); return; }
-    // D74: a pick of what a chat cell shows keeps the Grid as for a terminal cell (same order: its terminal, else
-    // its tab, else its space). Herdr's selection already shows it; the keyboard, which Herdr put on the agent's
-    // pane behind the Grid, goes to that cell's header (no public way into the chat's box): click the box to type.
+    // D74: a pick of what a chat cell shows keeps the Grid as for a terminal cell, in the same order for both kinds:
+    // the picked terminal's cell, else (the space or tab changed) a cell of its tab, else of its space; at each step
+    // a terminal cell before a chat cell. Each step looks at chat cells too: a chat cell's own agent picked went
+    // to a terminal cell of its space first (seen on Windows). Herdr's selection already shows a chat cell's agent;
+    // the keyboard, which Herdr put on its pane behind the Grid, goes to that cell's header (no public way into
+    // the chat's box): click the box to type.
     const chats = gridChats();
-    const chat = chats.find((item) => item.address === now.terminal)
-      ?? (changed ? chats.find((item) => item.tab === now.tab) ?? chats.find((item) => item.space === now.space) : undefined);
-    if (chat) { this.holdChat(now, chat.address); return; }
+    const steps = [(item) => item.address === now.terminal];
+    if (changed) steps.push((item) => item.tab === now.tab, (item) => item.space === now.space);
+    for (const step of steps) {
+      const target = inGrid.find(step);
+      if (target) { this.showCell(target, now); return; }
+      const chat = chats.find(step);
+      if (chat) { this.holdChat(now, chat.address); return; }
+    }
     this.leaving = Date.now() + WRITE_STALE;
     cx.timer.after(1, cx => cx.spawn(async cx => { try { await toggleMode(cx, this, false); } finally { this.leaving = 0; } }));
   }
