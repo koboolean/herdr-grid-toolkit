@@ -1,8 +1,8 @@
-# Grid Toolkit
+# herdr-grid-toolkit
 
 One grid. Multiple spaces. Multiple machines. A whole window, Herdr Grid Toolkit's, whose centre can turn from the usual tabs into a grid of the terminals you already run: shells and agents from different spaces, on this computer or on connected machines, side by side, each one typed into directly. Nothing is started, moved or closed: a cell only shows a terminal Herdr already runs.
 
-![Grid Toolkit](preview.png)
+![herdr-grid-toolkit](preview.png)
 
 ## What you see
 
