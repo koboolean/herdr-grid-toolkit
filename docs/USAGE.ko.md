@@ -77,7 +77,7 @@ Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이�
 
 ## 호환 Mod
 
-Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, Grid Toolkit 레이아웃만 설치합니다. 아래 Mod는 설치·업데이트·라이선스가 따로인 별도 프로젝트입니다. Toolkit은 이들을 요구하거나 내려받거나 설치·업데이트·제거하지 않고 그 소스나 설정을 바꾸지 않으며, 사용자가 설치한 Mod를 감지해 함께 동작할 뿐입니다. 각 프로젝트의 README에 따라 설치하세요. 하나도 없어도 Toolkit의 모든 기능이 동작합니다.
+Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, Grid Toolkit 레이아웃만 설치합니다. 아래 Mod는 설치·업데이트·라이선스가 따로인 별도 프로젝트입니다. Toolkit은 이들을 요구하거나 내려받거나 설치·업데이트·제거하지 않고 그 소스나 설정을 바꾸지 않으며, 사용자가 설치한 Mod를 감지해 함께 동작할 뿐입니다. 각 프로젝트의 README에 따라 설치하세요. 하나도 없어도 Toolkit의 모든 기능이 동작합니다. 채팅 화면(herdr-chat)은 [실험적 기능](#실험적-기능-채팅-화면-herdr-chat)이며 이 목록에 포함되지 않습니다.
 
 ### herdr-git
 
@@ -93,17 +93,22 @@ Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, 
 - **지원 플랫폼과 제약:** 지원하는 제공자와 플랫폼은 그 프로젝트가 정하며 Windows는 지원하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다.
 - **적용 방법:** 그 프로젝트의 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하는데, 복제본에는 Toolkit 단축키(`layout:grid-toolkit` 키 섹션)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치하고, `layouts/grid-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`.
 
-### herdr-chat
+## 실험적 기능: 채팅 화면 (herdr-chat)
+
+채팅 화면은 **실험적 기능**입니다. herdr-chat은 지원하는 호환 Mod가 아니며(README 목록에 없음), Toolkit은 그 동작을 보장하지 않습니다. herdr-chat이나 Herdr 자체의 결함은 Toolkit이 고치거나 우회하지 않습니다. 아래 통합 기능은 그대로 유지되며, 셀은 언제든 터미널을 보여 줄 수 있습니다.
 
 - **저장소:** [naruse/herdr-chat](https://github.com/naruse/herdr-chat)
-- **Toolkit의 호환 기능:** Agent가 있는 Grid 셀을 터미널 대신 그 프로젝트의 채팅 화면으로 볼 수 있습니다. 헤더의 채팅 버튼(좁은 셀에서는 ⋯ 메뉴)으로 전환하고, 터미널 버튼으로 되돌립니다. 같은 Agent를 다르게 보여 줄 뿐이라 프로세스와 세션이 유지되고, 아무것도 시작·복사·종료하지 않습니다. 선택은 셀에 저장됩니다. 터미널과 함께 이동하고, Grid 프로필에 저장되며, 셀 할당을 해제하면 사라집니다. 채팅 기능 자체(대화, 전송, 응답, 도구 실행, 질문, 읽는 세션 기록, 지원 Agent와 운영체제)는 herdr-chat의 것입니다.
+- **Toolkit이 하는 일:** Agent가 있는 Grid 셀을 터미널 대신 그 프로젝트의 채팅 화면으로 볼 수 있습니다. 헤더의 채팅 버튼(좁은 셀에서는 ⋯ 메뉴)으로 전환하고, 터미널 버튼으로 되돌립니다. 같은 Agent를 다르게 보여 줄 뿐이라 프로세스와 세션이 유지되고, 아무것도 시작·복사·종료하지 않습니다. 선택은 셀에 저장됩니다. 터미널과 함께 이동하고, Grid 프로필에 저장되며, 셀 할당을 해제하면 사라집니다. 채팅 기능 자체(대화, 전송, 응답, 도구 실행, 질문, 읽는 세션 기록, 지원 Agent와 운영체제)는 herdr-chat의 것입니다.
 - **셀이 대신 터미널을 보여 주는 경우:** herdr-chat이 설치되어 있지 않을 때(공개 manifest로 확인: New chat 대화상자를 가진 focusable `chat` 뷰와 `chat-file`), 터미널이 Agent가 아니거나 종료되었을 때, herdr-chat Pane이 어디든 열려 있을 때(셀 안의 화면에는 자기 Pane이 없어 Close chat이 다른 탭의 포커스된 herdr-chat Pane을 닫음), 같은 Machine의 같은 폴더에서 같은 종류의 Agent가 하나 더 실행 중일 때입니다. 마지막 조건은 Codex에서 본 경우를 피할 뿐, herdr-chat의 세션 연결을 바로잡지는 않습니다. 저장된 선택은 유지됩니다. 이유가 사라지면 채팅 버튼으로 다시 채팅을 볼 수 있습니다. herdr-chat의 화면은 열릴 때 키보드를 가져가므로 저절로 돌아오지는 않습니다.
-- **검증:** macOS(Apple Silicon), Herdr 0.1.20, herdr-chat `05ef3ed`의 Claude Code 2.1.332. 프로세스와 세션을 유지한 양방향 전환, 전송과 응답, 입력이 분리된 채팅 셀 두 개, 채팅·터미널 셀 혼합, 셀 교환, 확대와 복원, Grid 축소, 프로필을 확인했습니다. 검증하지 않음: 다른 Agent, 원격 Machine, Windows와 Linux. 최신 지원 Agent와 운영체제는 그 프로젝트를 참고하세요.
-- **알려진 제약(herdr-chat):**
+- **검증:** macOS(Apple Silicon), Herdr 0.1.20, herdr-chat `05ef3ed`, 이 컴퓨터의 Claude Code 2.1.332: 프로세스와 세션을 유지한 양방향 전환, 전송과 응답, 입력이 분리된 채팅 셀 두 개, 채팅·터미널 셀 혼합, 셀 교환, 확대와 복원, Grid 축소, 프로필. Windows 11: 연결된 macOS Machine에 있는 Agent의 채팅(입력, 응답, 세션 유지). Docker의 Linux ARM64: Toolkit의 herdr-chat 감지와 터미널 전환만. 검증하지 않음: Linux의 채팅 화면, 다른 Agent. 지원 Agent와 운영체제는 그 프로젝트를 참고하세요.
+- **알려진 제약:**
+  - 복사 버튼은 한글처럼 ASCII가 아닌 문자가 들어간 텍스트를 복사하지 못합니다(클립보드가 비게 됨). 채팅 셀과 그 프로젝트 자체 화면 모두 같습니다(macOS, `05ef3ed`에서 확인). `pbcopy`로 복사하는데, Herdr가 Mod의 명령을 UTF-8 로케일 없이 실행하기 때문입니다. 영어만 있는 텍스트는 길이와 관계없이 복사됩니다. 그 프로젝트나 Herdr가 바뀌기 전까지는 텍스트를 선택한 뒤 Cmd+C(Ctrl+C)를 누르면 전체가 복사됩니다.
   - Codex: herdr-chat은 Codex 프로세스가 열어 둔 기록 파일로 세션을 찾습니다. macOS의 Codex 0.174에서는 이 방법이 실패해 그 폴더의 최신 세션, 즉 다른 Codex의 대화를 보여 주었고 메시지는 올바른 터미널로 갔습니다. 그래서 한 폴더에 같은 종류의 Agent가 둘이면 터미널을 보여 줍니다. 같은 폴더에서 Herdr 밖에서 시작한 Codex는 Toolkit이 알 수 없습니다.
+  - Windows: Windows 컴퓨터 자체의 Agent에서는 채팅이 동작하지 않습니다. herdr-chat은 Agent가 있는 Machine에서 `sh`, `tail`, `python3`을 실행하는데 Windows에는 없습니다(`cannot run sh`). 연결된 macOS Machine의 Agent는 동작합니다.
+  - Linux: 채팅 화면 자체는 확인하지 않았습니다.
+  - herdr-chat 자체 창과 Grid 채팅 셀은 함께 쓸 수 없습니다. herdr-chat 창이 어디든 열려 있으면 채팅 셀은 터미널을 보여 줍니다(위 참고).
   - 각 Agent의 세션 파일을 읽으므로 Agent 업데이트에 따라 표시 내용이 달라질 수 있고, 동작 여부는 herdr-chat 버전에 따라 다릅니다.
   - 입력창에는 약 400px이 필요합니다. 더 좁으면 전송 버튼이 잘립니다(Enter로는 전송됨). 셀을 확대하세요.
-  - 복사 버튼은 한글처럼 ASCII가 아닌 문자가 들어간 텍스트를 복사하지 못합니다(클립보드가 비게 됨). 채팅 셀과 그 프로젝트 자체 화면 모두 같습니다(macOS, `05ef3ed`에서 확인). `pbcopy`로 복사하는데, Herdr가 Mod의 명령을 UTF-8 로케일 없이 실행하기 때문입니다. 영어만 있는 텍스트는 길이와 관계없이 복사됩니다. 그 프로젝트나 Herdr가 바뀌기 전까지는 텍스트를 선택한 뒤 Cmd+C(Ctrl+C)를 누르면 전체가 복사됩니다.
   - 채팅 화면이 열릴 때마다 그 화면을 위한 짧은 보조 프로세스가 한 번 실행됩니다(세션을 저장하지 않는 `claude -p` 또는 `codex app-server`). 예를 들어 셀을 전환하거나 옮길 때입니다. Side chat은 모델에 질문하므로 사용량에 포함됩니다.
   - 채팅 화면은 열릴 때 키보드를 입력창으로 가져갑니다. 키보드를 가진 셀을 채팅으로 바꾸면, 숨겨진 터미널로 입력이 가지 않도록 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅으로 보이는 Agent를 선택하면(사이드바, Terminal 버튼의 Peek에서 Go to) 터미널 셀처럼 Grid가 유지되고 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅 셀의 할당을 해제한 뒤에는 셀을 클릭해야 다시 입력할 수 있습니다.
 - **적용 방법:** Grid에 필요한 것은 그 `chat`과 `chat-file` Mod뿐입니다. 그 저장소 `mods/`의 두 폴더를 Herdr의 `mods/`에 복사하세요(README의 전체 설치는 자체 Chat 레이아웃, 다른 Mod, `keys.json` 키 설정도 추가하지만 채팅 셀에는 필요하지 않으며, herdr-chat 창이 열려 있으면 셀은 터미널로 표시됩니다. 위 참고). Toolkit은 1분 안에 알아차리며 `update all`은 필요하지 않습니다.

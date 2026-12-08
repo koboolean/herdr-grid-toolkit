@@ -18,7 +18,7 @@ One grid. Multiple spaces. Multiple machines. A whole window, Herdr Grid Toolkit
 - Click an empty cell or a header's replace button: a picker lists every terminal, grouped by machine, with search and filters (all, unassigned, assigned). Drag a header to swap or move cells; drag borders to resize. Right-click a header (or ⋯) to rename the cell, give it a colour, maximize it or unassign it (the terminal keeps running).
 - Agents' status comes from Herdr: a cell that needs input is framed in the theme's blocked colour. Picking a space or agent in the sidebar that a cell shows keeps the Grid and gives that cell the keyboard; other picks go back to the tabs.
 - Profiles save and switch whole grids. Machine Login runs `hc machine login <name>` in a new tab of a local space.
-- With [herdr-git](https://github.com/ukkiee/herdr-git) or [herdr-chat](https://github.com/naruse/herdr-chat) installed (separate projects, never added by this), Git buttons appear in the top row, and an agent's cell can switch to a chat view.
+- With [herdr-git](https://github.com/ukkiee/herdr-git) or [herdr-chat](https://github.com/naruse/herdr-chat) installed (separate projects, never added by this), Git buttons appear in the top row, and an agent's cell can switch to a chat view (experimental).
 
 ## Built from
 
