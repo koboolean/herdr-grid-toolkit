@@ -8,6 +8,10 @@ Cross-machine, cross-space terminal grids for Herdr. Arrange and interact with e
 
 [GitHub repository](https://github.com/koboolean/herdr-grid-toolkit) · MIT License
 
+![Herdr Grid Toolkit: a 2×3 Grid of six spaces, with a chat view, agents' status, cell names and colors](docs/images/grid-toolkit.png)
+
+*A 2×3 Grid of six spaces: an agent shown as chat (herdr-chat), two agents' terminals with their status, and three shells, each cell with its own name and color. Sample projects.*
+
 ## Introduction
 
 Herdr Grid Toolkit is a set of Mods and an installer for the [Herdr](https://github.com/herdrdev/herdr-app) desktop app. Its center is the **Terminal Grid**: terminals that already run in different spaces, on this computer or on connected machines, shown side by side in one grid where you type into them directly. Around it come the **Grid Toolkit layout** (one workspace for macOS and Windows), **Machine Login** (a sidebar button for machines that need a login) and an **installer** that keeps your own settings safe. It is an independent project, not part of Herdr, and it doesn't replace anything Herdr does.
