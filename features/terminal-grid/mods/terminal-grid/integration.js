@@ -63,6 +63,25 @@ const METER = "tg-grid-height";
 /** UX-09: the row the Toolkit puts a layout's own heading in (Herdr's Chat example: `thread-title` above
  *  the tab's terminals), with the mode buttons beside it. Such a layout has no tab bar. */
 export const HEAD_ROW = "toolkit-head";
+/** UX-09-A: that row's height in Grid mode, the Grid Toolkit top row's (`toolkit-top`). */
+export const HEAD_GRID_PX = 42;
+
+/** UX-09-A: in Grid mode the heading's row is as tall as the Grid toolbar is elsewhere; the height the
+ *  layout gave it (Chat: 65 px) is kept in the toolbar's props (`normalHead`) and put back with normal
+ *  mode, like the font (`normalFont`), also when the stack was switched without the Grid's own leave
+ *  (`leftGridFont`) and when the Grid is taken out. Only that row of that layout's file changes. */
+function configureHead(tree, active) {
+  const row = findNode(tree, HEAD_ROW);
+  const props = findNode(row, TOOLBAR)?.content?.props;
+  if (!row || !props) return;
+  if (active) {
+    if (!Object.hasOwn(props, "normalHead")) props.normalHead = row.size ?? null;
+    row.size = { px: HEAD_GRID_PX };
+  } else if (Object.hasOwn(props, "normalHead")) {
+    if (props.normalHead) row.size = props.normalHead; else delete row.size;
+    delete props.normalHead;
+  }
+}
 
 /** The heading of a layout with no tab bar: the Mod block of a fixed height right above the one
  *  active-tab block, in the same column (Chat's `thread-title` over `terminals`), also once the Grid is
@@ -169,6 +188,7 @@ function configureToolbar(tree, active) {
   // title-bar double-click maximize twice (once per node), so the window snapped back.
   delete stack.window_drag;
   stack.active = active ? TOOLBAR : stack.children.find(child => child.id !== TOOLBAR)?.id;
+  configureHead(tree, active);
 }
 
 /** Migrate layouts written before the fix above: no window_drag on the tab stack. */
@@ -411,6 +431,7 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
     throw integrationError("gitToolsChanged", `${layout}: the integrated area was changed. Compare the backup with the current layout.`, { layout });
   }
   restoreFont(next, findNode(next, TOOLBAR)?.content.props.normalFont);
+  configureHead(next, false);
   stack.parent.children[stack.parent.children.indexOf(stack.node)] = original;
   // The tab bar out of its stack again, in either layout shape.
   const tabStack = only(next, (node) => node.id === TAB_STACK);

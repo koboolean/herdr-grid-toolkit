@@ -4600,11 +4600,28 @@ test("UX-09: a layout with a heading and no tab bar: the Grid takes the thread, 
   const state = assign(setPreset(normalize(), "2x2"), 0, ref(1));
   const on = setIntegratedMode(tree, state, true, 9);
   assert.ok(gridActive(on));
+  // UX-09-A: the Grid toolbar's own height in Grid mode, the heading's 65 px back with it.
+  assert.deepEqual(findNode(on, "toolkit-head").size, { px: 42 });
+  assert.deepEqual(findNode(on, "tg-grid-toolbar").content.props.normalHead, { px: 65 });
+  assert.deepEqual(findNode(on, "thread-title").size, { px: 65 }, "Chat's own block is not resized");
+  assert.deepEqual(applyIntegratedGrid(on, state, 9), on, "a sync in Grid mode changes nothing more");
+  assert.deepEqual(findNode(setIntegratedMode(on, state, true, 9), "tg-grid-toolbar").content.props.normalHead, { px: 65 }, "entered twice: still the layout's height");
+  // The stack switched back without the Grid's leave (a saved click, an older tree): height and font return once.
+  const stray = JSON.parse(JSON.stringify(on));
+  findNode(stray, "tg-git-terminal-mode").active = "terminals";
+  const healed = gridIntegration.leftGridFont(stray);
+  assert.deepEqual(findNode(healed, "toolkit-head").size, { px: 65 });
+  assert.equal(findNode(healed, "tg-tab-mode").active, "thread-title");
+  assert.equal("normalHead" in findNode(healed, "tg-grid-toolbar").content.props, false);
+  assert.equal(healed.font_size, 11);
   assert.equal(findNode(on, "tg-tab-mode").active, "tg-grid-toolbar");
   assert.equal(on.font_size, 9);
   assert.ok(JSON.stringify(on).includes('"terminal":"t1"'));
   assert.deepEqual(findNode(on, "feed"), findNode(chat, "feed"));
   const off = setIntegratedMode(on, state, false);
+  assert.deepEqual(findNode(off, "toolkit-head").size, { px: 65 });
+  assert.deepEqual(findNode(off, "tg-grid-toolbar").content.props, { role: "controls", head: true }, "no mark left");
+  assert.equal("normalHead" in findNode(setIntegratedMode(installGrid(original), state, true, 9), "tg-grid-toolbar").content.props, false, "a tab-bar layout has no heading to size");
   assert.equal(findNode(off, "tg-git-terminal-mode").active, "terminals");
   assert.equal(findNode(off, "tg-tab-mode").active, "thread-title");
   assert.equal(off.font_size, 11, "Chat's own font back");
