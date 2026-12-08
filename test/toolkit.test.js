@@ -4069,7 +4069,13 @@ fs.appendFileSync(out, JSON.stringify(row) + String.fromCharCode(10));
       assert.match(row.error, /may hold .*install\.lock/, "a run that didn't get in is told why");
       assert.equal(row.said.some((line) => /taken over/.test(line)), false, "and never says it took the lock over");
     }
-    assert.equal(rows.filter((row) => row.said.some((line) => /taken over/.test(line))).length, 1, "one run took it over");
+    // One run takes the ended lock over, or none does: a run that starts in the moment between the
+    // takeover removing the ended lock and making its own makes the lock first, as on a free lock, and
+    // the run taking over stops (`locked`). Seen here with the whole suite running (late starts).
+    const took = rows.filter((row) => row.said.some((line) => /taken over/.test(line)));
+    assert.ok(took.length <= 1, "never two takeovers");
+    if (!took.length) assert.ok(rows.some((row) => /may hold .*install\.lock/.test(row.error ?? "")), "then the run that was taking over was stopped");
+    for (const row of took) assert.ok(row.a, "the run that says it took the lock over ran");
     assert.equal(fs.existsSync(lock), false, "no lock left");
     assert.deepEqual(fs.readdirSync(path.dirname(lock)).filter((name) => name.startsWith("install.lock")), []);
   }
@@ -4787,4 +4793,35 @@ test("UX-09 installer: another layout named chat, or one with a Grid the Toolkit
   assert.match(r.stdout, /the Grid was not put in/);
   assert.equal(fs.readFileSync(path.join(s.home, "layouts", "chat.json"), "utf8"), foreign);
   assert.equal("chat" in s.manifest().features, false);
+});
+
+test("D43/D48: a run that makes the lock between another run's takeover removing the ended lock and making its own gets in alone", (t) => {
+  // Why the five-runs test above once counted no takeover: this order. The lock is never held twice,
+  // the ended lock is gone, the run that was taking over stops with `locked` and says nothing else.
+  const { kit, home } = fixture(t);
+  const said = [];
+  const make = (name) => new Toolkit({ home, source: kit.source, app: false, platform: "darwin", log: (line) => said.push(`${name}: ${line}`) });
+  const a = make("a"), b = make("b");
+  const dir = path.join(home, "herdr-grid-toolkit");
+  fs.mkdirSync(dir, { recursive: true });
+  const lock = path.join(dir, "install.lock");
+  fs.writeFileSync(lock, JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid, host: os.hostname() }));
+  const rm = fs.rmSync;
+  let held = null;
+  fs.rmSync = (file, ...rest) => {
+    const result = rm(file, ...rest);
+    if (file === lock && held === null) held = b.lock(lock);   // b starts right after a removed the ended lock
+    return result;
+  };
+  try {
+    assert.throws(() => a.lock(lock), /may hold .*install\.lock/, "the run taking over finds the new lock and stops");
+  } finally {
+    fs.rmSync = rm;
+  }
+  assert.equal(typeof held, "number", "the other run holds the lock, made as on a free one");
+  assert.deepEqual(said, [], "nobody says it took the lock over");
+  assert.equal(fs.readFileSync(lock, "utf8"), b.lockOwner(), "the lock is that run's own");
+  assert.equal(fs.existsSync(`${lock}.takeover`), false, "no takeover file left");
+  b.unlock(held, lock);
+  assert.equal(fs.existsSync(lock), false);
 });
