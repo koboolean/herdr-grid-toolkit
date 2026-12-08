@@ -132,6 +132,20 @@ cd herdr-grid-toolkit
 
 지정할 수 있는 기능 이름: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`. 설치기는 변경 전 만든 백업 경로를 출력합니다.
 
+### Herdr Gallery에서 추가하기
+
+저장소의 `grid-toolkit/` 폴더는 [Herdr Gallery](https://herdr.dev/gallery/)의 **Layouts** 형식입니다. Grid Toolkit 레이아웃, 번역이 포함된 Terminal Grid와 Machine Login Mod, `RECIPE.md`, 미리보기 이미지가 들어 있습니다. Gallery에 표시되면 그 추가 문구로 에이전트가 이 레이아웃과 두 Mod 폴더를 Herdr 설정 폴더에 복사합니다. Herdr가 Gallery의 레이아웃을 추가하는 방식 그대로입니다. 설치 방식에 따른 차이는 다음과 같습니다.
+
+| | Gallery에서 추가 | 설치기로 설치 |
+|---|---|---|
+| Grid Toolkit 레이아웃, Terminal Grid, Machine Login | 예 | 예 |
+| Grid 키(전환, 셀 간 이동, 안전한 닫기) | 레이아웃에서 Grid가 처음 시작할 때 사용자 키 설정에 맞춰 추가 | 설치기가 사용자 키 설정에 맞춰 추가 |
+| 탭 바 옆 Toolkit 버튼 | 모든 시스템에서 왼쪽 | macOS는 오른쪽, Windows·Linux는 왼쪽 |
+| herdr-git git-tools 레이아웃의 Grid, herdr-git 패널 | 아니요 | 예(`install git-tools`, herdr-git이 설치되어 있으면 패널) |
+| 백업, 업데이트, 상태, 제거, 복원 | 아니요. 제거하려면 파일을 지웁니다 | 예 |
+
+이미 설치기로 설치했다면 Gallery에서 다시 추가하지 마세요. 이름이 이미 있고, 이름을 바꾼 사본은 동작하지 않습니다. Gallery로 추가한 것을 업데이트하거나 설치기가 관리하게 하려면 클론에서 `install all`을 실행하세요. 레이아웃과 Mod가 Gallery에서 추가된 그대로이면 설치기가 넘겨받습니다(직접 바꾼 레이아웃은 사용자의 것으로 두고 설치기는 멈춥니다. [업데이트](#업데이트) 참고).
+
 ## 시작하기
 
 1. 설치한 뒤 **Grid Toolkit**을 바로 표시합니다. macOS와 Git Bash에서는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, Windows PowerShell 5.1에서는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`를 실행합니다(PowerShell 5.1은 이스케이프하지 않은 안쪽 따옴표를 제거함). 또는 macOS Cmd+Shift+L / Windows·Linux Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
@@ -307,7 +321,7 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 
 - Grid 버튼이 보이지 않으면 `./install.sh status`로 설치 상태와 현재 레이아웃을, `herdr-app status`의 `errors`를 확인하세요.
 - 설치가 실패하면 아무것도 바뀌지 않습니다. 쓴 파일은 되돌리거나 제거하며, 실패 전에 만든 백업은 남습니다.
-- `herdr-app check`는 저장소 폴더가 아니라 설치된 Mod 폴더(`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`)에서 실행하세요. 번역 파일(`i18n/`)은 설치할 때 복사됩니다.
+- `herdr-app check`는 번역이 포함된 저장소의 Mod 폴더(`grid-toolkit/mods/terminal-grid`, `.../machine-login`)에서도 동작합니다. 변경 후에는 설치된 사본(`<HERDR_HOME>/mods/...`)을 확인하세요.
 - Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
 - Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 설치기가 사용자 언어로 알려 주며, 괄호 안에 시스템 원래 코드와 문구를 함께 표시합니다: 읽을 수 없는 매니페스트(`EBUSY`), 또는 파일 사용 중이거나 권한이 부족해 옮길 수 없는 폴더(Windows에서 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료하거나 폴더 권한을 확인한 뒤 `update all`을 다시 실행하세요.
 - 언어: Grid 툴바의 설정 버튼(지우개 오른쪽, 빈 Grid에서도 열리지만 Grid 모드에서만 표시되며 일반 모드에서는 Toolkit 설정을 열 수 없음)에서 `English | 한국어`를 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
@@ -316,15 +330,17 @@ Herdr는 레이아웃별 클릭 상태(패널 크기, 열림·닫힘)를 자체 
 
 | 경로 | 내용 |
 |---|---|
-| `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js`(순수 Grid 상태와 레이아웃 트리), `integration.js`(레이아웃 통합), `main.js`(UI) |
-| `features/machine-login/mods/machine-login/` | Machine Login Mod: `login.js`(Machine 행, 로그인 argv, 사이드바 블록), `main.js`(UI) |
-| `shared/i18n/` | Mod와 설치기가 함께 쓰는 번역. 설치 시 각 Mod의 `i18n/`으로 복사 |
+| `grid-toolkit/` | Herdr 홈 구조의 Gallery 폴더: `layouts/grid-toolkit.json`, `mods/`, `RECIPE.md`, `preview.png`. 설치기도 여기서 Mod를 복사 |
+| `grid-toolkit/mods/terminal-grid/` | Terminal Grid Mod: `core.js`(순수 Grid 상태와 레이아웃 트리), `integration.js`(레이아웃 통합), `main.js`(UI) |
+| `grid-toolkit/mods/machine-login/` | Machine Login Mod: `login.js`(Machine 행, 로그인 argv, 사이드바 블록), `main.js`(UI) |
+| `shared/i18n/` | Mod와 설치기가 함께 쓰는 번역. 각 Mod `i18n/`의 원본 |
+| `scripts/gallery.mjs` | `npm run gallery`: Gallery 폴더의 레이아웃과 각 Mod의 `i18n/`을 원본에서 생성(다르면 테스트 실패) |
 | `install.mjs` | `install.sh`와 `install.ps1`이 실행하는 설치기 |
 | `test/toolkit.test.js` | 테스트(`npm test`, 하나만: `node --test --test-name-pattern="<name>"`) |
 
 외부 의존성과 빌드 단계는 없습니다. 변경 후 `npm test`를 실행하고 `./install.sh update terminal-grid machine-login`으로 다시 설치하면(Herdr가 재시작 없이 다시 불러옴) 설치된 사본을 `herdr-app check`로 확인합니다. 코딩 에이전트용 지침은 [CLAUDE.md](CLAUDE.md)에 있고, [AGENTS.md](AGENTS.md)가 다른 에이전트를 안내합니다.
 
-**번역 추가:** 번역은 `shared/i18n/locales/`에 있으며 `en.js`가 기준입니다. 모든 키와 자리표시자(`{name}`. 영어 복수형은 `{ one, other }`)를 갖춘 `<code>.js`를 추가하고, `shared/i18n/index.js`의 `CATALOGS`와 `LANGUAGES`에 등록한 뒤 `npm test`를 실행하고, 실제 Herdr 창에서 툴바와 팝업이 잘리지 않는지 확인합니다.
+**번역 추가:** 번역은 `shared/i18n/locales/`에 있으며 `en.js`가 기준입니다. 모든 키와 자리표시자(`{name}`. 영어 복수형은 `{ one, other }`)를 갖춘 `<code>.js`를 추가하고, `shared/i18n/index.js`의 `CATALOGS`와 `LANGUAGES`에 등록한 뒤 `npm run gallery`와 `npm test`를 실행하고, 실제 Herdr 창에서 툴바와 팝업이 잘리지 않는지 확인합니다.
 
 ## 라이선스
 

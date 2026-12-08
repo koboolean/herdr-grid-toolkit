@@ -5,15 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../features/terminal-grid/mods/terminal-grid/integration.js";
-import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../features/terminal-grid/mods/terminal-grid/core.js";
-import { Toolkit, installerCommand, linkedCollector, modReferences, parseArgs, undockUsage, removeUsageSlot, shapeKey } from "../install.mjs";
+import { installGrid, removeGrid, applyIntegratedGrid, setIntegratedMode, gridActive } from "../grid-toolkit/mods/terminal-grid/integration.js";
+import { assign, cellAt, closeCell, findNode, gridChildren, normalize, gridFont, reconcile, setPreset } from "../grid-toolkit/mods/terminal-grid/core.js";
+import { Toolkit, installerCommand, linkedCollector, modReferences, parseArgs, undockUsage, removeUsageSlot, shapeKey, galleryFiles, galleryLayout } from "../install.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import * as gridCore from "../features/terminal-grid/mods/terminal-grid/core.js";
-import * as gridIntegration from "../features/terminal-grid/mods/terminal-grid/integration.js";
+import * as gridCore from "../grid-toolkit/mods/terminal-grid/core.js";
+import * as gridIntegration from "../grid-toolkit/mods/terminal-grid/integration.js";
 import * as i18nModule from "../shared/i18n/index.js";
-import * as loginModule from "../features/machine-login/mods/machine-login/login.js";
+import * as loginModule from "../grid-toolkit/mods/machine-login/login.js";
 
 const original = {
   id: "root", type: "row", children: [
@@ -64,7 +64,7 @@ test("Grid assignment applies from a deferred Mod task after rendering", async (
       return { code: 0, stdout: '{"ok":true}' };
     },
   };
-  const main = fs.readFileSync(new URL("../features/terminal-grid/mods/terminal-grid/main.js", import.meta.url), "utf8");
+  const main = fs.readFileSync(new URL("../grid-toolkit/mods/terminal-grid/main.js", import.meta.url), "utf8");
   const Grid = vm.runInNewContext(main.replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";\s*/gm, "")
     .replace("export default class TerminalGrid", "(class TerminalGrid") + ")", { ...i18nModule, ...bindings });
   const view = new Grid();
@@ -148,7 +148,7 @@ function gridHarness(initial) {
       return Promise.resolve({ code: 0, stdout: '{"ok":true}' });
     },
   };
-  const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", bindings);
+  const Grid = loadMod("../grid-toolkit/mods/terminal-grid/main.js", bindings);
   harness.bar = () => Object.assign(new Grid(), { role: "bar", gone: {} });
   harness.active = () => gridActive(harness.tree);
   return harness;
@@ -337,7 +337,7 @@ function dragHarness() {
     machines: () => [], focused: () => null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos", active: true }),
     exec: () => { counters.exec++; return Promise.resolve({ code: 0, stdout: '{"ok":true}' }); },
   };
-  const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", bindings);
+  const Grid = loadMod("../grid-toolkit/mods/terminal-grid/main.js", bindings);
   const copy = (props) => {
     const view = Object.assign(new Grid(), { role: props.role, gone: {}, dragFocus: { focus() {} } });
     const record = { props };
@@ -392,8 +392,8 @@ const { CATALOGS, translate, resolveLanguage, createI18n, LANGUAGE_KEY } = i18nM
 const placeholders = (value) => new Set([...(typeof value === "string" ? [value] : Object.values(value))
   .flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))]);
 const sourceOf = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-const MOD_SOURCES = ["../features/terminal-grid/mods/terminal-grid/main.js", "../features/terminal-grid/mods/terminal-grid/integration.js",
-  "../features/machine-login/mods/machine-login/main.js", "../features/machine-login/mods/machine-login/login.js", "../install.mjs"];
+const MOD_SOURCES = ["../grid-toolkit/mods/terminal-grid/main.js", "../grid-toolkit/mods/terminal-grid/integration.js",
+  "../grid-toolkit/mods/machine-login/main.js", "../grid-toolkit/mods/machine-login/login.js", "../install.mjs"];
 
 test("D69: every installer message that names the layout shortcut names it for Linux too", () => {
   for (const [lang, catalog] of Object.entries(CATALOGS)) {
@@ -510,7 +510,7 @@ function renderTexts(file, role, sharedState, extra = {}, overrides = {}) {
 }
 
 test("i18n: the Grid follows the one Toolkit language and never shows a key or undefined", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   for (const [language, gridWord] of [[undefined, "Terminal"], ["en", "Terminal"], ["ko", "일반 터미널"]]) {
     const store = new Map(language ? [[LANGUAGE_KEY, language]] : []);
     const grid = [...renderTexts(GRID, "bar", store).texts, ...renderTexts(GRID, "picker", store).texts, ...renderTexts(GRID, "empty", store).texts, ...renderTexts(GRID, "settings", store).texts];
@@ -523,7 +523,7 @@ test("i18n: the Grid follows the one Toolkit language and never shows a key or u
 });
 
 test("i18n: choosing a language writes only the language key", () => {
-  for (const [file, role, button] of [["../features/terminal-grid/mods/terminal-grid/main.js", "settings", "tg-lang-ko"]]) {
+  for (const [file, role, button] of [["../grid-toolkit/mods/terminal-grid/main.js", "settings", "tg-lang-ko"]]) {
     const store = new Map([["terminal-grid.state", "kept"], ["other-mod.view", { collapsed: true, hidden: ["gemini"] }]]);
     const { clicks, writes, cx } = renderTexts(file, role, store);
     writes.length = 0;
@@ -575,7 +575,7 @@ function fixture(t) {
   const read = (name) => JSON.parse(fs.readFileSync(path.join(home, name), "utf8"));
   const exists = (name) => fs.existsSync(path.join(home, name));
   const source = path.join(home, "fixture-source");
-  fs.cpSync(new URL("../features/terminal-grid/", import.meta.url), path.join(source, "features", "terminal-grid"), { recursive: true });
+  fs.cpSync(new URL("../grid-toolkit/mods/terminal-grid/", import.meta.url), path.join(source, "grid-toolkit", "mods", "terminal-grid"), { recursive: true });
   // Claude Code's settings of this fixture only: a test never reads or writes the real ones.
   const kit = new Toolkit({ home, source, app: false, platform: "darwin", log: () => {}, env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, "claude") } });
   write(gitFile, original);
@@ -845,7 +845,7 @@ test("a backup preserves the installed Mod files and legacy manifest separately"
 });
 
 test("remove and restore holes without renumbering cells or dropping unrelated ratios", async () => {
-  const { removeEmpty, restoreCell, visibleRows, swap } = await import("../features/terminal-grid/mods/terminal-grid/core.js");
+  const { removeEmpty, restoreCell, visibleRows, swap } = await import("../grid-toolkit/mods/terminal-grid/core.js");
   let state = setPreset(normalize(), "2x3");
   state = assign(assign(state, 0, ref(0)), 4, ref(4));
   state.ratios["2x3"] = { "row-0": { weight: 2 }, "row-1": { weight: 1 }, "cell-4": { weight: 3 } };
@@ -1098,7 +1098,7 @@ function loginHarness({ machines = [{ name: "m3-max", state: "needs_login" }], t
     // Plain copies: the Mod's objects come from another realm.
     layout: () => h.tree, run: (name, args) => { h.runs.push([name, args && JSON.parse(JSON.stringify(args))]); h.onRun(name, args); },
     spaces: () => h.spaces, terminals: () => h.terms, appWindow: () => ({ platform: h.platform, visible: true }) };
-  const View = loadMod("../features/machine-login/mods/machine-login/main.js", bindings);
+  const View = loadMod("../grid-toolkit/mods/machine-login/main.js", bindings);
   const cx = { notify() {}, stop_propagation() {},
     sleep: async (ms) => { clock.now += ms; await h.onSleep?.(); },
     timer: { after: (_ms, fn) => fn(cx), every: (_ms, fn) => { h.tick = () => fn(cx); } },
@@ -1185,7 +1185,7 @@ test("machine login Mod: Korean texts follow the Toolkit language", async () => 
   ko.view = undefined;
   // Reload with the language set.
   const element = new Proxy({}, { get: (_t, name) => (...args) => { if (name === "child" && typeof args[0] === "string") ko.texts.push(args[0]); return element; } });
-  const View = loadMod("../features/machine-login/mods/machine-login/main.js", { ...ML, Date, JSON, Map, Set, Object, Array, String, Number, Boolean, Promise, Error, Math,
+  const View = loadMod("../grid-toolkit/mods/machine-login/main.js", { ...ML, Date, JSON, Map, Set, Object, Array, String, Number, Boolean, Promise, Error, Math,
     View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
     checking: () => true, theme: () => ({}), shared: (key) => shared.get(key), setShared() {}, hc: () => Promise.resolve({ code: 1 }),
     layout: () => null, run() {}, spaces: () => [], terminals: () => [], appWindow: () => ({ platform: "macos" }) });
@@ -1331,7 +1331,7 @@ test("machine login Mod: checks every 15 s, every 3 s while logging in, one hc a
 
 test("machine-login installs with all, adds its block once, survives update, and uninstalls cleanly", (t) => {
   const { kit, write, read, exists } = fixture(t);
-  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  fs.cpSync(new URL("../grid-toolkit/mods/machine-login/", import.meta.url), path.join(kit.source, "grid-toolkit", "mods", "machine-login"), { recursive: true });
   const layout = read(gitFile);
   layout.children[0] = { id: "sidebar", type: "column", children: [{ id: "sidebar-lists", type: "column", children: [
     { id: "spaces", type: "block", content: { mod: "spaces" } }, { id: "agents", type: "block", content: { mod: "agents" } }] }] };
@@ -1360,7 +1360,7 @@ test("machine-login installs with all, adds its block once, survives update, and
   assert.ok(exists("mods/terminal-grid/main.js"));
   // herdr-git's git-tools without the Toolkit's integration is not touched (S4).
   const plain = fixture(t);
-  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(plain.kit.source, "features", "machine-login"), { recursive: true });
+  fs.cpSync(new URL("../grid-toolkit/mods/machine-login/", import.meta.url), path.join(plain.kit.source, "grid-toolkit", "mods", "machine-login"), { recursive: true });
   plain.kit.install(["machine-login"]);
   assert.deepEqual(plain.read(gitFile), original);
 });
@@ -1961,7 +1961,7 @@ test("D19: the row meter resizes the mode buttons and tells the Git buttons, onl
   const meter = (tree, store = {}) => {
     const runs = [];
     const element = new Proxy({}, { get: () => () => element });
-    const View = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+    const View = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
       ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
       View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
       props: () => ({ role: "measure", axis: "row" }), theme: () => ({}), checking: () => false, layout: () => tree,
@@ -2262,7 +2262,7 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
       if (name === "on_click") clicks[last] = args.at(-1);
       return element;
     } });
-    const View = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+    const View = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
       ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
       View: class {}, Button: { new: (id) => { last = id; return element; } }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
       props: () => ({ role: "git", ...(part && { part }) }), theme: () => ({}), checking: () => false, layout: () => tree,
@@ -2346,7 +2346,7 @@ test("D17: the Git buttons show only while herdr-git's Mod is there, run herdr-g
 
 test("toolkit-layout: the layout on screen is neither rebuilt nor removed", (t) => {
   const { kit, write, read } = fixture(t);
-  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  fs.cpSync(new URL("../grid-toolkit/mods/machine-login/", import.meta.url), path.join(kit.source, "grid-toolkit", "mods", "machine-login"), { recursive: true });
   write("layouts/main.json", WINDOWS("main.json"));
   kit.install(["terminal-grid", "toolkit-layout"]);
   kit.appState = () => ({ version: "0.1.20", running: true, layout: "grid-toolkit" });
@@ -2419,7 +2419,7 @@ test("Grid (D37): a smaller size or another cell zoomed takes the keyboard's cel
 });
 
 test("Grid picker (UX-01): machine, then space, then terminal; folds per machine; search keeps the tree and the folds", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const space = (id, name, machine) => ({ id, name, machine, tabs: [{ id: `tab-${id}`, name: "1" }] });
   const pane = (n, id) => ({ terminal: `t${n}`, pane: `p${n}`, tab: `tab-${id}`, program: { name: `agent${n}` } });
   const { texts, buttons: clicks, calls, view, cx } = renderTexts(GRID, "picker", new Map(), {}, {
@@ -2568,7 +2568,7 @@ test("D61: a cell menu left open goes when the Grid is left, closing itself by i
 });
 
 test("D61: the cell menu, drawn off the Grid, closes itself once; closed any way, it takes its id out of the key", async () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const store = new Map([["terminal-grid.cell-menu", "o5"]]);
   const closed = [];
   const off = { checking: () => false, closeOverlay: (id) => closed.push(id),
@@ -2673,7 +2673,7 @@ test("Grid (D23): the Grid button and its toggle bring a saved Grid straight bac
   bar.command("sizes", cx);
   assert.equal(grid.overlays.at(-1).props.role, "presets");
   // The mode block's Grid button is that same toggle (no popup of its own); the toolbar's size button opens the picker.
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const normal = renderTexts(GRID, "bar", new Map());
   normal.clicks["tg-grid-mode"](null, normal.cx);
   assert.deepEqual(normal.runs, [["terminal-grid.toggle"]]);
@@ -2788,7 +2788,7 @@ test("Grid (D35): the keyboard never stays on a terminal hidden behind the Grid"
   assert.equal(asked(), 0);
 
   // The empty cell: only the first one on screen takes the keyboard, once per request.
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   // (The screen's cell 0 is a terminal block; the saved Grid has no terminal left.)
   const store = new Map([[gridCore.STATE_KEY, setPreset(normalize(), "2x2")], ["terminal-grid.focus-empty", { at: 5 }]]);
   assert.equal(renderTexts(GRID, "empty", store, { cell: 2 }).timers.length, 0, "not the others");
@@ -2800,7 +2800,7 @@ test("Grid (D35): an empty-cell keyboard request is taken once, and never once a
   // Seen on Windows: × on the keyboard's cell, with an earlier request still in the shared state. The
   // new empty block in that cell (a new view, nothing taken yet) took the old request and the keyboard,
   // while Herdr's focus said the cell left: the keys typed there reached no terminal.
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const KEY = "terminal-grid.focus-empty";
   const emptyGrid = setPreset(normalize(), "2x2");
   // Taken: the request is spent, so a later empty cell (a new block, a new view) finds none.
@@ -2862,7 +2862,7 @@ test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the G
 
   // The Grid toolbar's eraser, next to the cell tools: it asks first (its own popup), Cancel changes
   // nothing, Clear empties the cells. The rows-and-columns popup only sizes.
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const store = new Map([[gridCore.STATE_KEY, state]]);
   const tools = renderTexts(GRID, "controls", store, { integrated: false });
   assert.ok(tools.texts.includes("Clear All Cells"), "its tooltip");
@@ -2926,7 +2926,7 @@ test("Grid (D24): Clear All Cells unassigns every cell after asking, keeps the G
 
 test("--force only lets a hand-edited Toolkit layout go: every other protection stays", (t) => {
   const { kit, write, read, exists } = fixture(t);
-  fs.cpSync(new URL("../features/machine-login/", import.meta.url), path.join(kit.source, "features", "machine-login"), { recursive: true });
+  fs.cpSync(new URL("../grid-toolkit/mods/machine-login/", import.meta.url), path.join(kit.source, "grid-toolkit", "mods", "machine-login"), { recursive: true });
   write("layouts/main.json", WINDOWS("main.json"));
   kit.force = true;
   // A grid-toolkit.json the Toolkit didn't make is never taken over.
@@ -2943,7 +2943,7 @@ test("--force only lets a hand-edited Toolkit layout go: every other protection 
   // A Mod file the person edited is never overwritten.
   kit.appState = () => ({ version: "0.1.20", running: true, layout: "git-tools" });
   fs.appendFileSync(path.join(kit.home, "mods", "terminal-grid", "core.js"), "\n// my change\n");
-  fs.appendFileSync(path.join(kit.source, "features", "terminal-grid", "mods", "terminal-grid", "core.js"), "\n// a new version\n");
+  fs.appendFileSync(path.join(kit.source, "grid-toolkit", "mods", "terminal-grid", "core.js"), "\n// a new version\n");
   assert.throws(() => kit.install(["terminal-grid"]), /core\.js/);
   // What --force is for: a hand-edited Toolkit layout, removed after a backup.
   const file = path.join(kit.home, "layouts", "grid-toolkit.json");
@@ -2999,7 +2999,7 @@ test("D21: the row meter sizes the shown branch widget, only when that changes; 
   const meter = (tree) => {
     const runs = [], store = {};
     const element = new Proxy({}, { get: () => () => element });
-    const View = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+    const View = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
       ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
       View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
       props: () => ({ role: "measure", axis: "row" }), theme: () => ({}), checking: () => false, layout: () => tree,
@@ -3716,7 +3716,7 @@ test("Rebrand: the language moves to grid-toolkit.language once; a language set 
   assert.equal(make().language(), "en");
   assert.equal(make().adopt(), false);
   // A Mod copy shows the earlier key's language before anything has moved.
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   assert.ok(renderTexts(GRID, "bar", new Map([["koboolean-toolkit.language", "ko"]])).texts.includes("일반 터미널"), "Korean from the earlier key");
 });
 
@@ -4229,7 +4229,7 @@ test("D58: a cell's name is cut at 60 characters as people see them, never insid
 });
 
 test("D52/D53/D54: a cell header shows the project (or its own name) first, Herdr's agent status, and frames a cell that needs the person", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const a = ref(1);
   const withStatus = (status, extra = {}) => ({ panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status, program: { name: "Claude Code", agent: true } }], ...extra });
   // A plain shell: the space's name, no status.
@@ -4275,7 +4275,7 @@ test("D52/D53/D54: a cell header shows the project (or its own name) first, Herd
 });
 
 test("D62: a focused cell that needs the person keeps the focus line inside its attention frame", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const a = ref(1);
   const theme = () => ({ accent: "#acc", blocked: "#b10", selected: "#5e1", chrome: "#c4c", border: "#b0b" });
   const look = (status, focus) => renderTexts(GRID, "header", new Map(), {}, {
@@ -4294,7 +4294,7 @@ test("D62: a focused cell that needs the person keeps the focus line inside its 
 });
 
 test("D54: the cell menu renames, colors and resets the cell it was opened for", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const store = new Map();
   const live = { checking: () => false };
   let r = renderTexts(GRID, "cell-actions", store, { terminal: "t1" }, live);
@@ -4387,7 +4387,7 @@ test("UX-06: showing a profile writes its arrangement, sizes and font at once, s
 });
 
 test("UX-06: the profile popup asks before replacing unsaved changes, saves only when told, and deleting keeps the Grid", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const a = ref(1);
   const state = assign(setPreset(normalize(), "2x2"), 0, a);
   const store = new Map([[gridCore.STATE_KEY, state], [gridCore.PROFILES_KEY, gridCore.addProfile(gridCore.addProfile(null, "Dev", setPreset(normalize(), "1x1")), "Ops", state)]]);
@@ -4429,7 +4429,7 @@ test("UX-06: the profile popup asks before replacing unsaved changes, saves only
 });
 
 test("UX-02/UX-03: the picker filters by placement with search, counts without its own filter, and sums up in its footer", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const space = (id, name, machine) => ({ id, name, machine, tabs: [{ id: `tab-${id}`, name: "1" }] });
   const pane = (n, id, extra = {}) => ({ terminal: `t${n}`, pane: `p${n}`, tab: `tab-${id}`, program: { name: `agent${n}` }, ...extra });
   // t1 in cell 1, t3 in a hidden slot (outside 1x1): both Assigned.
@@ -4469,7 +4469,7 @@ test("UX-02/UX-03: the picker filters by placement with search, counts without i
 });
 
 test("UX-04: a middle-width header keeps Maximize and Unassign and puts the rest under ⋯; a narrow one keeps ⋯", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const a = ref(1);
   const r = renderTexts(GRID, "header", new Map(), {}, { panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status: "working", program: { name: "Claude Code", agent: true } }] });
   const ids = () => Object.keys(r.buttons);
@@ -4487,7 +4487,7 @@ test("UX-04: a middle-width header keeps Maximize and Unassign and puts the rest
 });
 
 test("D68: a middle-width header too narrow for the words keeps a cell that needs the person to its dot, its name and ⋯", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const a = ref(1);
   const r = renderTexts(GRID, "header", new Map(), {}, { panes: () => [{ terminal: a.address, pane: a.pane, tab: a.tab, status: "blocked", program: { name: "Claude Code", agent: true } }] });
   const words = () => r.calls.some(([name, text]) => name === "child" && text === "Needs input");
@@ -4499,7 +4499,7 @@ test("D68: a middle-width header too narrow for the words keeps a cell that need
 });
 
 test("UX-05: the Grid toolbar sums up its agents by Herdr's status, plain shells left out; a pick moves the keyboard only then", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const [a, b, c, d] = [ref(1), ref(2), ref(3), ref(4)];
   let state = [a, b, c].reduce((s, r, i) => assign(s, i, r), setPreset(normalize(), "2x2"));
   state = normalize({ ...state, cells: state.cells.map((cell, i) => i === 7 ? d : cell) });   // d: hidden slot
@@ -4538,7 +4538,7 @@ test("UX-05: the Grid toolbar sums up its agents by Herdr's status, plain shells
 });
 
 test("UX-08: the language is a Toolkit setting in the Grid toolbar, reachable with an empty Grid; not in the cell menu", () => {
-  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const GRID = "../grid-toolkit/mods/terminal-grid/main.js";
   const empty = new Map([[gridCore.STATE_KEY, normalize()]]);
   const tools = renderTexts(GRID, "controls", empty, { integrated: false });
   tools.buttons["tg-settings"](null, tools.cx);
@@ -4679,7 +4679,7 @@ test("UX-10: a terminal shown as itself turns into its chat view only when asked
 test("UX-10: the Chat Mod is recognised by its published manifests, not by a Mod named chat", async () => {
   const look = async (files) => {
     const shares = {};
-    const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+    const Grid = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
       ...gridCore, ...gridIntegration,
       View: class {}, props: () => ({ role: "bar" }), checking: () => false, appHome: () => "/home",
       readTextFile: async (file) => files[file.replace("/home/mods/", "")] ?? null,
@@ -4752,4 +4752,104 @@ test("D74: the picked agent's own chat cell wins over a terminal cell of its spa
   grid.focus = { space: "s1", tab: "tab3", pane: "p9", terminal: "t9" };   // another terminal of the canary's tab
   bar.followSelection(cx);
   assert.ok(grid.runs.some(([name, args]) => name === "pane.focus" && args?.terminal === "t3"), "the tab's terminal cell");
+});
+
+// ---- UX-11: Herdr's Gallery ------------------------------------------------------------------------------
+
+const GALLERY = new URL("../grid-toolkit/", import.meta.url);
+
+test("UX-11: the Gallery folder is a Herdr home whose generated files match their sources", () => {
+  for (const [rel, text] of Object.entries(galleryFiles())) {
+    assert.equal(fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8"), text, `${rel} is stale: run npm run gallery`);
+  }
+  for (const rel of ["RECIPE.md", "preview.png", "layouts/grid-toolkit.json", "mods/terminal-grid/main.js", "mods/terminal-grid/i18n/index.js",
+    "mods/machine-login/main.js", "mods/machine-login/i18n/index.js"]) assert.ok(fs.existsSync(new URL(rel, GALLERY)), rel);
+  // The layout needs only its own two Mods and Herdr's shipped ones; Machine Login sits above Spaces.
+  const tree = galleryLayout();
+  assert.ok(modReferences({ x: tree }, "terminal-grid").length > 0);
+  assert.equal(modReferences({ x: tree }, "machine-login").length, 1);
+  assert.equal(findNode(tree, "toolkit-spaces")?.children?.[0]?.content?.mod, "machine-login");
+  assert.ok(gridIntegration.isIntegrated(tree));
+});
+
+/** A home where the Gallery's steps ran: the layout and both Mod folders copied as they are. */
+function galleryHome(t) {
+  const s = standalone(t);
+  fs.cpSync(new URL("mods/", GALLERY), path.join(s.home, "mods"), { recursive: true });
+  fs.copyFileSync(new URL("layouts/grid-toolkit.json", GALLERY), path.join(s.home, "layouts", "grid-toolkit.json"));
+  return s;
+}
+
+test("UX-11: the installer takes over a Toolkit added from the Gallery, and uninstalls it whole", (t) => {
+  const s = galleryHome(t);
+  // The keys the Grid bar set on its first start there (as the installer would).
+  const keys = s.read("keys.json");
+  const mine = gridIntegration.gridKeys(keys, "layout:grid-toolkit", gridIntegration.toggleKey(process.platform === "darwin"));
+  fs.writeFileSync(path.join(s.home, "keys.json"), JSON.stringify({ ...keys, "layout:grid-toolkit": mine }));
+  const r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /added from Herdr's Gallery/);
+  const m = s.manifest();
+  assert.equal(m.features["toolkit-layout"].adopted, "gallery");
+  assert.deepEqual(m.features["terminal-grid"].originals, {}, "files as this release ships them are the Toolkit's, nothing to put back");
+  assert.deepEqual(m.features["machine-login"].originals, {});
+  assert.deepEqual(m.features["machine-login"].slots, ["grid-toolkit"]);
+  assert.equal(m.features["toolkit-layout"].keys.length, Object.keys(mine).length, "the bar's keys are the Toolkit's");
+  // Idempotent from here on, like any install.
+  const backups = m.backups.length, layout = s.snapshot();
+  assert.equal(s.run("install", "all").status, 0);
+  assert.equal(s.manifest().backups.length, backups);
+  assert.deepEqual(s.snapshot(), layout);
+  assert.equal(s.run("uninstall", "all").status, 0);
+  assert.ok(!s.has("layouts/grid-toolkit.json") && !s.has("mods/terminal-grid/main.js") && !s.has("mods/machine-login/main.js"));
+  assert.equal(s.read("keys.json")["layout:grid-toolkit"], undefined);
+});
+
+test("UX-11: a Gallery layout the person changed stays theirs; Mod files that differ are kept to put back", (t) => {
+  const s = galleryHome(t);
+  const file = path.join(s.home, "layouts", "grid-toolkit.json");
+  const edited = JSON.parse(fs.readFileSync(file, "utf8"));
+  edited.children.push({ id: "mine", type: "block", content: { mod: "files" } });
+  fs.writeFileSync(file, JSON.stringify(edited));
+  const r = s.run("install", "all");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /wasn't made by the Toolkit/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), edited);
+  // Without the layout, an older or edited copy of a Mod file is backed up and recorded, as before.
+  fs.rmSync(file);
+  fs.appendFileSync(path.join(s.home, "mods", "terminal-grid", "core.js"), "\n// an earlier copy\n");
+  assert.equal(s.run("install", "all").status, 0);
+  assert.deepEqual(Object.keys(s.manifest().features["terminal-grid"].originals), ["core.js"]);
+});
+
+test("UX-11: in a layout added from the Gallery the Grid bar sets its keys once, as the installer would", async () => {
+  const start = async (files, shares = {}) => {
+    const writes = [];
+    const Grid = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
+      ...gridCore, ...gridIntegration, JSON, Object, Array,
+      View: class {}, props: () => ({ role: "bar" }), checking: () => false, appHome: () => "/home", appWindow: () => ({ platform: "macos" }),
+      readTextFile: async (file) => files[file] ?? null,
+      writeTextFile: async (file, text, expected) => { assert.equal(expected, files[file] ?? null); files[file] = text; writes.push(file); },
+      shared: (key) => key === "layout" ? "grid-toolkit" : shares[key] ?? null, setShared: (key, value) => { shares[key] = value; },
+      nextCommand: () => new Promise(() => {}),
+    });
+    const tasks = [];
+    const cx = { timer: { after: () => {}, every: () => {} }, spawn: (callback) => tasks.push(callback(cx)) };
+    new Grid().init(null, cx);
+    await Promise.all(tasks.slice(0, 2));
+    return { writes, shares, keys: writes.length ? JSON.parse(files["/home/keys.json"]) : null };
+  };
+  const files = { "/home/keys.json": JSON.stringify({ global: { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close", "cmd-k": "app.help" }, "layout:grid-toolkit": { "cmd-w": "tab.close" } }) };
+  const first = await start(files);
+  assert.deepEqual(first.keys["layout:grid-toolkit"], { "cmd-w": "tab.close", "cmd-alt-g": "terminal-grid.toggle", "cmd-alt-left": "terminal-grid.direction-left-pane" },
+    "a key already set in the section stays the person's");
+  assert.deepEqual(first.keys.global, { "cmd-alt-left": "pane.go:left", "cmd-w": "tab.close", "cmd-k": "app.help" });
+  // Once per layout: taken out again, they stay out.
+  delete first.keys["layout:grid-toolkit"]["cmd-alt-g"];
+  files["/home/keys.json"] = JSON.stringify(first.keys);
+  assert.deepEqual((await start(files, first.shares)).writes, []);
+  // The installer sets keys itself: with its manifest there the bar writes nothing.
+  assert.deepEqual((await start({ ...files, "/home/herdr-grid-toolkit/manifest.json": "{}" })).writes, []);
+  // keys.json that isn't JSON is the person's to fix.
+  assert.deepEqual((await start({ "/home/keys.json": "{ nope" })).writes, []);
 });

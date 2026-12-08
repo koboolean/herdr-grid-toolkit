@@ -134,6 +134,7 @@ export default {
   "installer.error.layoutActive": "The {layout} layout is shown now. Show another layout (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux goes to the next one), then run this again.",
   "installer.error.layoutChanged": "{path} was changed by hand since the Toolkit made it, so it is kept. Run again with --force to remove it anyway (a backup is made first).",
   "installer.error.removeLayoutFirst": "Remove the toolkit-layout feature first.",
+  "installer.layout.adopted": "layout {layout}: added from Herdr's Gallery and still as it was added; the installer manages it from now on (updates, uninstall).",
   "installer.layout.created": "layout {layout}: created in the Toolkit's design (not switched to; press Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux until it shows, or run {switch}). Backup: {backup}",
   "installer.layout.rebuilt": "layout {layout}: rebuilt in the Toolkit's design. Changes made to the previous one are in the backup: {backup}",
   "installer.layout.migrated": "layout {layout}: moved to the Toolkit's new design (D18), keeping its Grid, panels and sizes. The previous file is in the backup: {backup}",

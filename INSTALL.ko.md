@@ -47,6 +47,8 @@ git checkout v0.6.0                   # 최신 Release의 Tag
 
 개발 버전(`main`)을 의도적으로 따라가는 경우에는 Tag 대신 `git checkout main`과 `git pull --ff-only`를 사용합니다. 그 외에는 `main`을 기본으로 사용하지 않습니다.
 
+Herdr Gallery에서 추가한 경우(`<HERDR_HOME>/layouts/grid-toolkit.json`과 `mods/terminal-grid/`는 있지만 `herdr-grid-toolkit/manifest.json`이 없음)에는 다시 추가하지 말고 아래 *새로 설치하기*를 따르세요. `install all`은 레이아웃과 Mod가 Gallery에서 추가된 그대로이면 넘겨받고, 레이아웃을 직접 바꿨다면 아무것도 바꾸지 않고 멈춥니다(README의 [Herdr Gallery에서 추가하기](README.ko.md#herdr-gallery에서-추가하기)).
+
 이전 이름(Herdr Koboolean Toolkit, 설정 폴더의 `herdr-koboolean-toolkit/`)으로 설치한 환경도 같은 `update all`이 옮깁니다. README의 [이전 안내](README.ko.md#herdr-koboolean-toolkit에서-이전하기)를 참고하세요.
 
 ### 새로 설치하기
@@ -94,7 +96,7 @@ cd herdr-grid-toolkit
 ### 진행 순서
 
 1. OS와 요구 사항(2절)을 확인합니다. 빠진 것이 있으면 무엇인지 알리고 멈춥니다. 사용자의 동의 없이 Herdr나 Node.js를 설치하지 않습니다.
-2. Toolkit 설치 여부를 확인합니다(`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`).
+2. Toolkit 설치 여부를 확인합니다(`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`. 이 파일 없이 `layouts/grid-toolkit.json`과 `mods/terminal-grid/`가 있으면 Herdr Gallery에서 추가한 것입니다: 3절).
 3. 최신 Release로 Toolkit을 설치하거나 업데이트합니다(3절).
 4. Grid Toolkit 레이아웃: 설치기는 레이아웃을 전환하지 않습니다. 사용자가 Grid Toolkit 사용이나 표시를 요청했거나 요청에 전환이 이미 포함되어 있으면, 사용자의 Shell에 맞는 공식 전환 명령(3절)을 실행하고 다시 묻지 않습니다. 설치만 요청했다면 명령을 안내하거나 표시할지 확인합니다.
 5. 결과를 간결하게 보고합니다(아래).

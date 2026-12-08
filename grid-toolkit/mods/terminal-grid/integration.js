@@ -341,6 +341,31 @@ function restoreFont(tree, saved) {
  *  wherever it sits (herdr-git's `work-body`, Herdr 0.1.20's `sheet`). The mode button goes in
  *  herdr-git's `git-tabs` row when there is one, else in the Toolkit's bottom row. Throws before
  *  changing anything when the layout has neither, or more than one active-tab block. */
+/** The Grid toggle's key: Cmd+Option+G on macOS, Ctrl+Shift+G elsewhere. */
+export const toggleKey = (mac) => mac ? "cmd-alt-g" : "ctrl-shift-g";
+
+/** The Grid's keys for the layout section `section`, from the person's own bindings (`keys`, keys.json):
+ *  the toggle unless taken globally or in terminals; every key bound to pane.go, which can't move between
+ *  Grid cells (they aren't panes), to the Grid's direction command; tab and pane close keys to the Grid's
+ *  safe ones. The bindings decide, not the OS (Herdr's macOS keymap uses cmd-alt-arrows, Windows' and
+ *  Linux's alt-arrows and alt-h/j/k/l). Used by the installer and by the Grid bar in a layout added from
+ *  Herdr's Gallery (UX-11). Returns { key: action }. */
+export function gridKeys(keys, section, toggle) {
+  const action = (value) => typeof value === "string" ? value : JSON.stringify(value);
+  const mine = {};
+  if (keys.global?.[toggle] === undefined && keys.terminal?.[toggle] === undefined) mine[toggle] = "terminal-grid.toggle";
+  for (const [key, bound] of Object.entries(keys.global ?? {})) {
+    const direction = /^pane\.go:(left|right|up|down)$/.exec(action(bound))?.[1];
+    if (direction && keys.terminal?.[key] === undefined) mine[key] = `terminal-grid.direction-${direction}-pane`;
+  }
+  for (const [key, bound] of Object.entries(keys.global ?? {})) {
+    const safe = bound === "tab.close" ? "terminal-grid.safe-tab-close" : bound === "pane.close" ? "terminal-grid.safe-pane-close" : null;
+    // A close key the person set in the section themselves stays theirs.
+    if (safe && keys.terminal?.[key] === undefined && [undefined, safe].includes(keys[section]?.[key])) mine[key] = safe;
+  }
+  return mine;
+}
+
 export function installGrid(tree, layout = GIT_LAYOUT, { side = "left" } = {}) {
   const next = clone(tree);
   const slot = only(next, (node) => node.type === "block" && node.content?.tab === "active");

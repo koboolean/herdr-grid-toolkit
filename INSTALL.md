@@ -47,6 +47,8 @@ git checkout v0.6.0                   # the latest release's tag
 
 If you follow the development version (`main`) on purpose, use `git checkout main` and `git pull --ff-only` instead of the tag; `main` isn't the default for anyone else.
 
+Added from Herdr's Gallery instead (`<HERDR_HOME>/layouts/grid-toolkit.json` and `mods/terminal-grid/` there, but no `herdr-grid-toolkit/manifest.json`)? Don't add it again; follow *New installation* below: `install all` takes over the layout and Mods while they are as the Gallery added them, and stops without changing anything when the layout was changed by hand (the README's [From Herdr's Gallery](README.md#from-herdrs-gallery)).
+
 An install made under the earlier name (Herdr Koboolean Toolkit, `herdr-koboolean-toolkit/` in the settings folder) is moved by the same `update all`; see the README's [migration section](README.md#migrating-from-herdr-koboolean-toolkit).
 
 ### New installation
@@ -94,7 +96,7 @@ You are installing Herdr Grid Toolkit for a person. Speak their language. Do onl
 ### Flow
 
 1. Check the OS and the requirements (section 2). If something is missing, say what and stop; don't install Herdr or Node.js without the person's go-ahead.
-2. Check whether the Toolkit is installed (`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`).
+2. Check whether the Toolkit is installed (`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`; without it, `layouts/grid-toolkit.json` with `mods/terminal-grid/` means it was added from Herdr's Gallery: section 3).
 3. Install or update the Toolkit from the latest release (section 3).
 4. Grid Toolkit layout: the installer never switches layouts. Run the official switch command for the person's shell (section 3) when they asked to use or show Grid Toolkit, or their request already includes switching to it; don't ask again then. If they only asked to install, give them the command, or ask whether to show it.
 5. Report the result briefly (below).

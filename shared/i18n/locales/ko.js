@@ -133,6 +133,7 @@ export default {
   "installer.error.layoutActive": "지금 {layout} 레이아웃이 표시되어 있습니다. 다른 레이아웃을 표시한 뒤(macOS Cmd+Shift+L, Windows·Linux Ctrl+Shift+L로 다음 레이아웃) 다시 실행하세요.",
   "installer.error.layoutChanged": "{path}가 Toolkit이 만든 뒤 직접 수정되어 그대로 둡니다. 그래도 제거하려면 --force로 다시 실행하세요(먼저 백업합니다).",
   "installer.error.removeLayoutFirst": "toolkit-layout 기능을 먼저 제거하세요.",
+  "installer.layout.adopted": "레이아웃 {layout}: Herdr Gallery에서 추가된 그대로라 이제부터 설치기가 관리합니다(업데이트, 제거).",
   "installer.layout.created": "레이아웃 {layout}: Toolkit 디자인으로 만들었습니다(전환하지 않음. macOS Cmd+Shift+L, Windows·Linux Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누르거나 {switch} 실행). 백업: {backup}",
   "installer.layout.rebuilt": "레이아웃 {layout}: Toolkit 디자인으로 다시 만들었습니다. 이전 레이아웃의 변경 사항은 백업에 있습니다: {backup}",
   "installer.layout.migrated": "레이아웃 {layout}: Grid, 패널, 크기를 유지한 채 Toolkit의 새 디자인(D18)으로 옮겼습니다. 이전 파일은 백업에 있습니다: {backup}",

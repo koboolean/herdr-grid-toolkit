@@ -132,6 +132,20 @@ To use the development version instead, clone without `--branch` (the `main` bra
 
 Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`. The installer prints the backup it makes before each change.
 
+### From Herdr's Gallery
+
+The repository's `grid-toolkit/` folder is laid out for [Herdr's Gallery](https://herdr.dev/gallery/) under **Layouts**: the Grid Toolkit layout, the Terminal Grid and Machine Login Mods with their translations, a `RECIPE.md` and a preview. Once the Gallery lists it, its "add" line has your agent copy that layout and the two Mod folders into Herdr's settings folder, the way Herdr adds any Gallery layout. What that gives you, and what it doesn't:
+
+| | From the Gallery | With the installer |
+|---|---|---|
+| The Grid Toolkit layout, Terminal Grid, Machine Login | Yes | Yes |
+| The Grid's keys (toggle, moving between cells, safe close) | Set by the Grid on its first start in the layout, from your own bindings | Set by the installer, from your own bindings |
+| Toolkit buttons beside the tab bar | Left on every system | Right on macOS, left on Windows and Linux |
+| The Grid in herdr-git's git-tools layout, herdr-git's panels | No | Yes (`install git-tools`, panels when herdr-git is installed) |
+| Backups, update, status, uninstall, restore | No: delete the files to remove it | Yes |
+
+Already installed with the installer? Don't add it again from the Gallery: the names are taken, and renamed copies don't work. To update a Gallery copy, or to have the installer manage it, run `install all` from a clone: it takes over the layout and Mods while they are as the Gallery added them (a layout you changed stays yours and the installer stops; see [Updating](#updating)).
+
 ## Getting Started
 
 1. Install, then show **Grid Toolkit** directly with `herdr-app do layout.switch '{"name":"grid-toolkit"}'` on macOS and in Git Bash, or `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'` in Windows PowerShell 5.1 (it drops unescaped inner quotes). Or press Cmd+Shift+L on macOS / Ctrl+Shift+L on Windows and Linux, which goes to the next layout each time (Herdr's `layout.switch`; it doesn't open a list), until it shows. The installer never switches layouts for you.
@@ -307,7 +321,7 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 
 - If the Grid button doesn't appear, check `./install.sh status` for what is installed and the current layout, and the `errors` of `herdr-app status`.
 - An install that fails changes nothing: files it wrote are put back or removed. A backup it made before failing stays.
-- Run `herdr-app check` on the installed Mod folders (`<HERDR_HOME>/mods/terminal-grid`, `.../machine-login`), not on the repository's folders: their translations (`i18n/`) are copied in at install time.
+- `herdr-app check` also works on the repository's Mod folders (`grid-toolkit/mods/terminal-grid`, `.../machine-login`), which carry their translations; after a change, check the installed copies (`<HERDR_HOME>/mods/...`).
 - `herdr-app do layout.switch` says `args are not JSON` in Windows PowerShell 5.1: it drops the inner double quotes, so write them as `\"` (`'{\"name\":\"grid-toolkit\"}'`). Git Bash takes the form without backslashes.
 - Moving from Herdr Koboolean Toolkit stops when another program holds a file in `herdr-koboolean-toolkit/` open (an editor, a terminal or a file window in that folder). Nothing is changed. The installer says so in your language, with the system's own code and text in brackets: a manifest it can't read (`EBUSY`), or a folder it can't move because a file in it is in use or permissions are missing (`EBUSY` or `EPERM` on Windows). Close that program (or fix the folder's permissions) and run `update all` again.
 - The language: choose `English | 한국어` in the Grid toolbar's settings button (right of the eraser; Grid mode only, also with an empty Grid: Toolkit Settings can't be reached in normal mode); Terminal Grid and Machine Login switch together without restarting Herdr.
@@ -316,15 +330,17 @@ Herdr keeps its own per-layout clicks (panel sizes, shown and hidden panels) in 
 
 | Path | What it is |
 |---|---|
-| `features/terminal-grid/mods/terminal-grid/` | Terminal Grid Mod: `core.js` (pure grid state and layout tree), `integration.js` (layout integration), `main.js` (UI) |
-| `features/machine-login/mods/machine-login/` | Machine Login Mod: `login.js` (machine rows, login argv, sidebar block), `main.js` (UI) |
-| `shared/i18n/` | Translations shared by the Mods and the installer, copied into each Mod as `i18n/` on install |
+| `grid-toolkit/` | The Gallery folder, laid out like a Herdr home: `layouts/grid-toolkit.json`, `mods/`, `RECIPE.md`, `preview.png`. The installer copies its Mods from here too |
+| `grid-toolkit/mods/terminal-grid/` | Terminal Grid Mod: `core.js` (pure grid state and layout tree), `integration.js` (layout integration), `main.js` (UI) |
+| `grid-toolkit/mods/machine-login/` | Machine Login Mod: `login.js` (machine rows, login argv, sidebar block), `main.js` (UI) |
+| `shared/i18n/` | Translations shared by the Mods and the installer: the source of each Mod's `i18n/` |
+| `scripts/gallery.mjs` | `npm run gallery`: writes the Gallery folder's layout and each Mod's `i18n/` from their sources (a test fails when they differ) |
 | `install.mjs` | The installer behind `install.sh` and `install.ps1` |
 | `test/toolkit.test.js` | Tests (`npm test`; one test: `node --test --test-name-pattern="<name>"`) |
 
 There are no dependencies and no build step. After a change, run `npm test`, reinstall with `./install.sh update terminal-grid machine-login` (Herdr reloads the Mods without a restart) and check the installed copies with `herdr-app check`. Guidance for coding agents is in [CLAUDE.md](CLAUDE.md); [AGENTS.md](AGENTS.md) points other agents to it.
 
-**Adding a language:** translations live in `shared/i18n/locales/`, with `en.js` as the reference. Add `<code>.js` with every key and placeholder (`{name}`; English plurals use `{ one, other }`), register it in `CATALOGS` and `LANGUAGES` in `shared/i18n/index.js`, run `npm test`, and check toolbars and popups for clipping in a real Herdr window.
+**Adding a language:** translations live in `shared/i18n/locales/`, with `en.js` as the reference. Add `<code>.js` with every key and placeholder (`{name}`; English plurals use `{ one, other }`), register it in `CATALOGS` and `LANGUAGES` in `shared/i18n/index.js`, run `npm run gallery` and `npm test`, and check toolbars and popups for clipping in a real Herdr window.
 
 ## License
 

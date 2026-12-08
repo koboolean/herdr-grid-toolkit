@@ -29,7 +29,7 @@ import {
   CHAT_MOD, CHAT_VIEW, setView,
 } from "./core.js";
 
-import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
+import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont, gridKeys, toggleKey } from "./integration.js";
 import { createI18n, EARLIER_LANGUAGE_KEY, LANGUAGE_KEY, LEGACY_LANGUAGE_KEY } from "./i18n/index.js";
 
 // One Toolkit-wide language (Herdr shared state, so every copy and Machine Login redraw at once).
@@ -82,6 +82,8 @@ const CHAT_KEY = "terminal-grid.chat";
 const CHAT_FOCUS_KEY = "terminal-grid.focus-chat";
 /** UX-10: the person asked a cell to show its chat view (the header's Show as chat): { address, at }. */
 const CHAT_SHOW_KEY = "terminal-grid.show-chat";
+/** UX-11: the layouts whose Grid keys the bar has set (a layout added from Herdr's Gallery), each once. */
+const KEYS_SET_KEY = "terminal-grid.keys-set";
 
 const load = () => normalize(shared(STATE_KEY));
 function save(next) {
@@ -300,6 +302,26 @@ function jumpToCell(item) {
 /** UX-10: the external Chat Mod (naruse/herdr-chat) by its published manifests: a focusable `chat` view
  *  that also opens as a dialog (its New chat form), with its companion `chat-file`. A Mod named `chat`
  *  alone (another project's) doesn't count. Its source is never read. */
+/** UX-11: a layout added from Herdr's Gallery has no installer to set the Grid's keys (the installer sets
+ *  them itself, and its manifest says it is there). The bar adds them once per layout, as the installer
+ *  would (`gridKeys`), to that layout's own section of keys.json, never over a key already set there.
+ *  A layout the person took them out of again stays without them. keys.json that isn't JSON is left. */
+async function setGalleryKeys() {
+  const name = shared("layout"), done = shared(KEYS_SET_KEY) ?? [];
+  if (typeof name !== "string" || !Array.isArray(done) || done.includes(name)) return;
+  const home = appHome();
+  if (await readTextFile(`${home}/herdr-grid-toolkit/manifest.json`).catch(() => null) !== null) return;
+  const file = `${home}/keys.json`;
+  const original = await readTextFile(file).catch(() => null);
+  let keys;
+  try { keys = original === null ? {} : JSON.parse(original); } catch { return; }
+  if (!keys || typeof keys !== "object" || Array.isArray(keys)) return;
+  const section = `layout:${name}`, own = keys[section] ?? {};
+  const add = Object.entries(gridKeys(keys, section, toggleKey(appWindow()?.platform === "macos"))).filter(([key]) => own[key] === undefined);
+  if (add.length) await writeTextFile(file, JSON.stringify({ ...keys, [section]: { ...own, ...Object.fromEntries(add) } }, null, 2) + "\n", original);
+  setShared(KEYS_SET_KEY, [...done, name]);
+}
+
 async function chatModReady() {
   const manifest = async (mod) => {
     try { return JSON.parse(await readTextFile(`${appHome()}/mods/${mod}/mod.json`) ?? "null"); } catch { return null; }
@@ -507,6 +529,7 @@ export default class TerminalGrid extends View {
     });
     lookChat(cx);
     cx.timer.every(60_000, lookChat);
+    cx.spawn(async () => { try { await setGalleryKeys(); } catch { /* changed meanwhile: the next start tries again */ } });
     // The language chosen under the product's earlier name moves to the current key once (the bar is one
     // copy; every other copy reads the earlier key meanwhile, so all show the same language).
     cx.timer.after(1, () => i18n.adopt());

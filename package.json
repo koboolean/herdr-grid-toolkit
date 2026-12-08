@@ -6,5 +6,5 @@
   "repository": { "type": "git", "url": "https://github.com/koboolean/herdr-grid-toolkit.git" },
   "type": "module",
   "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test" }
+  "scripts": { "test": "node --test", "gallery": "node scripts/gallery.mjs" }
 }

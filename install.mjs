@@ -9,10 +9,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
-} from "./features/terminal-grid/mods/terminal-grid/core.js";
+} from "./grid-toolkit/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
-import { addBlock, groupBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, gridKeys, toggleKey, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./grid-toolkit/mods/terminal-grid/integration.js";
+import { addBlock, groupBlock, removeBlock } from "./grid-toolkit/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
 // Installer messages: English unless `--lang` says otherwise. This never changes the Toolkit's UI
@@ -88,12 +88,13 @@ const text = (action) => (typeof action === "string" ? action : JSON.stringify(a
 /** Adds `wanted` to `keys` without taking a key the person already uses for something else.
  *  The grid's own section may shadow global keys (that is its purpose); a key already set
  *  inside that section to something else is left. Returns the added bindings for the manifest. */
-export function mergeKeys(keys, wanted) {
+export function mergeKeys(keys, wanted, { claim = false } = {}) {
   const out = structuredClone(keys ?? {}), added = [], lines = [];
   for (const [section, binds] of Object.entries(wanted)) {
     for (const [key, action] of Object.entries(binds)) {
       const now = out[section]?.[key];
-      if (text(now) === text(action)) continue;
+      // `claim` (UX-11, a layout taken over from the Gallery): the Grid bar set these itself.
+      if (text(now) === text(action)) { if (claim) added.push({ section, key, action }); continue; }
       const taken = now !== undefined ? section
         : section === "global" && out.terminal?.[key] !== undefined ? "terminal" : null;
       if (taken) {
@@ -182,6 +183,32 @@ function bareToolkit(tree, git) {
   bare = isIntegrated(bare) ? removeGrid(bare, TOOLKIT_LAYOUT) : bare;
   bare = removeUsageSlot(bare) ?? bare;
   return removeBlock(bare) ?? bare;
+}
+
+/** UX-11: whether `tree` is the Toolkit's design as built (Grid, Machine Login and other Toolkit blocks
+ *  aside), sizes and clicks apart. */
+function sameDesign(tree) {
+  try { return shapeKey(bareToolkit(tree)) === shapeKey(toolkitBase()); } catch { return false; }
+}
+
+/** UX-11: the Toolkit layout the Gallery folder ships (`grid-toolkit/layouts/grid-toolkit.json`): what
+ *  `install all` builds in a home without herdr-git, with the Toolkit's buttons left of the tab bar, the
+ *  side that works on every system (on macOS the installer puts them right; Windows' tab bar takes
+ *  nothing after its window buttons). */
+export function galleryLayout() {
+  const tree = localized(() => installGrid(toolkitBase(), TOOLKIT_LAYOUT, { side: "left" }));
+  return addBlock(tree) ?? tree;
+}
+
+/** UX-11: the Gallery folder's generated files (path in the repository → text): its layout and each Mod's
+ *  copy of `shared/i18n`. `npm run gallery` writes them; a test fails when they differ. */
+export function galleryFiles(source = HERE) {
+  const out = { [`${GALLERY_DIR}/layouts/${TOOLKIT_LAYOUT}.json`]: `${JSON.stringify(galleryLayout(), null, 2)}\n` };
+  const shared = path.join(source, "shared", "i18n");
+  for (const mod of MODS) for (const rel of listFiles(shared)) {
+    out[`${GALLERY_DIR}/mods/${mod}/i18n/${rel}`] = fs.readFileSync(path.join(shared, rel), "utf8");
+  }
+  return out;
 }
 
 /** True when the Toolkit layout `tree` is still as the installer built it (`own`: its manifest entry),
@@ -276,6 +303,13 @@ function writeWhole(file, data) {
   }
 }
 const writeJson = (file, value) => writeWhole(file, JSON.stringify(value, null, 2) + "\n");
+
+/** UX-11: the Mods' sources live in the Gallery folder `grid-toolkit/`, laid out like a Herdr home
+ *  (`mods/<mod>/`, `layouts/grid-toolkit.json`), so Herdr's Gallery can add them by copying. */
+export const GALLERY_DIR = "grid-toolkit";
+const modSource = (source, mod) => path.join(source, GALLERY_DIR, "mods", mod);
+/** A Mod's own files; its `i18n/` comes from `shared/i18n` (the Gallery folder's copy is the same). */
+const modFiles = (dir) => listFiles(dir).filter((rel) => !rel.startsWith("i18n/"));
 
 function listFiles(dir, base = dir) {
   if (!exists(dir)) return [];
@@ -679,8 +713,7 @@ export class Toolkit {
       const i18n = listFiles(path.join(this.source, "shared", "i18n")).map((rel) => `i18n/${rel}`);
       for (const name of MODS) {
         const mod = FEATURES[name].mod;
-        const source = path.join(this.source, "features", FEATURES[name].source ?? name, "mods", mod);
-        for (const file of [...listFiles(source), ...i18n, ...Object.keys(manifest.features[name]?.files ?? {})]) {
+        for (const file of [...modFiles(modSource(this.source, mod)), ...i18n, ...Object.keys(manifest.features[name]?.files ?? {})]) {
           if (unsafeRel(file)) throw fail("installer.error.invalidManifest");
           targets.add(path.join(this.home, "mods", mod, file));
         }
@@ -732,7 +765,16 @@ export class Toolkit {
   toolkitLayout(manifest, { rebuild = false } = {}) {
     const file = path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`);
     const entry = manifest.features["toolkit-layout"];
-    if (exists(file) && !entry) throw fail("installer.error.notOurLayout", { layout: TOOLKIT_LAYOUT });
+    if (exists(file) && !entry) {
+      // UX-11: the layout as Herdr's Gallery adds it (`galleryLayout()`, this release's or an earlier
+      // one's design), unchanged apart from clicks and the Grid: the Toolkit's own from now on.
+      // Anything else under that name stays the person's.
+      if (!sameDesign(readJson(file))) throw fail("installer.error.notOurLayout", { layout: TOOLKIT_LAYOUT });
+      manifest.features["toolkit-layout"] = { keys: [], herdr: this.appVersion ?? null, base: "toolkit", design: DESIGN, shape: shapeKey(toolkitBase()), adopted: "gallery" };
+      this.adopting = true;
+      this.log(`  ${t("installer.layout.adopted", { layout: TOOLKIT_LAYOUT })}`);
+      return;
+    }
     if (exists(file) && !rebuild) return this.migrateToolkit(manifest, file);
     if (exists(file)) {
       const state = this.appState();
@@ -903,27 +945,10 @@ export class Toolkit {
     const oldToggle = legacy.filter((binding) => binding.section === "global" && binding.action === `layout.switch:${LAYOUT}`);
     const cleaned = removeKeys(keys, oldToggle).keys;
     const section = `layout:${layoutName}`;
-    const toggle = this.platform === "darwin" ? "cmd-alt-g" : "ctrl-shift-g";
-    const mine = {};
-    if (cleaned.global?.[toggle] !== undefined || cleaned.terminal?.[toggle] !== undefined) {
-      this.log(`  ${t("installer.keys.kept", { key: toggle })}`);
-    } else {
-      mine[toggle] = "terminal-grid.toggle";
-    }
-    // Grid cells aren't panes, so plain pane.go can't move between them: every key the person uses for
-    // pane.go goes to the Grid's own direction command. The bindings decide, not the OS: Herdr's macOS
-    // keymap uses cmd-alt-arrows, its Windows keymap alt-arrows and alt-h/j/k/l.
-    for (const [key, action] of Object.entries(cleaned.global ?? {})) {
-      const direction = /^pane\.go:(left|right|up|down)$/.exec(text(action))?.[1];
-      if (direction && cleaned.terminal?.[key] === undefined) mine[key] = `terminal-grid.direction-${direction}-pane`;
-    }
-    for (const [key, action] of Object.entries(cleaned.global ?? {})) {
-      if (cleaned.terminal?.[key] === undefined && cleaned[section]?.[key] === undefined &&
-          (action === "tab.close" || action === "pane.close")) {
-        mine[key] = action === "tab.close" ? "terminal-grid.safe-tab-close" : "terminal-grid.safe-pane-close";
-      }
-    }
-    const merged = mergeKeys(cleaned, { [section]: mine });
+    const toggle = toggleKey(this.platform === "darwin");
+    const mine = gridKeys(cleaned, section, toggle);
+    if (!mine[toggle]) this.log(`  ${t("installer.keys.kept", { key: toggle })}`);
+    const merged = mergeKeys(cleaned, { [section]: mine }, { claim: Boolean(this.adopting && feature === "toolkit-layout") });
     for (const line of merged.lines) this.log(line);
     if (JSON.stringify(merged.keys) !== JSON.stringify(keys)) { this.backup(); writeJson(keysFile, merged.keys); }
     entry.keys.push(...merged.added);
@@ -942,13 +967,14 @@ export class Toolkit {
   /** Copies a feature's mod folder. Files of an earlier install that the source no longer has
    *  are removed; files the toolkit never wrote are left. Returns { changed, files }. */
   copyMod(feature, previous = {}, originals = {}) {
-    const from = path.join(this.source, "features", feature, "mods", FEATURES[feature].mod);
+    const from = modSource(this.source, FEATURES[feature].mod);
     const to = path.join(this.home, "mods", FEATURES[feature].mod);
     const files = {};
     let changed = 0;
-    // The Toolkit's single i18n source goes into every Mod as i18n/ (a Mod can't import outside its folder).
+    // The Toolkit's single i18n source goes into every Mod as i18n/ (a Mod can't import outside its folder;
+    // the copies the Gallery folder holds are the same files, kept so by `npm run gallery` and its test).
     const shared = path.join(this.source, "shared", "i18n");
-    const sources = [...listFiles(from).map((rel) => [rel, path.join(from, rel)]),
+    const sources = [...modFiles(from).map((rel) => [rel, path.join(from, rel)]),
       ...listFiles(shared).map((rel) => [`i18n/${rel}`, path.join(shared, rel)])];
     for (const [rel, file] of sources) {
       const data = fs.readFileSync(file);
@@ -959,7 +985,9 @@ export class Toolkit {
         if (previous[rel] && previous[rel] !== hash(current) && hash(current) !== files[rel]) {
           throw fail("installer.error.editedMod", { path: target });
         }
-        if (!previous[rel] && !originals[rel]) {
+        // UX-11: a file already as this release ships it (a copy added from Herdr's Gallery) is taken
+        // as the Toolkit's own; anything else there first is the person's, kept to put back.
+        if (!previous[rel] && !originals[rel] && hash(current) !== files[rel]) {
           const backup = this.backup();
           const original = path.join(backup, "mods", FEATURES[feature].mod, rel);
           writeWhole(original, current);
@@ -1004,7 +1032,10 @@ export class Toolkit {
     // D50: one under Spaces in that column goes above it, once.
     const next = addBlock(tree) ?? groupBlock(tree);
     if (!next) {
-      if (!modReferences({ x: tree }, FEATURES[feature].mod).length) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
+      const there = modReferences({ x: tree }, FEATURES[feature].mod).length > 0;
+      if (!there) this.log(`  ${t("installer.slot.noPlace", { feature, layout: layoutName })}`);
+      // UX-11: the block a layout taken over from the Gallery brought is the Toolkit's like the rest of it.
+      else if (this.adopting && layoutName === TOOLKIT_LAYOUT) manifest.features[feature].slots = [...new Set([...slotsOf(manifest.features[feature]), layoutName])];
       return;
     }
     this.backup();
@@ -1039,6 +1070,7 @@ export class Toolkit {
       }
       const errorsBefore = this.app && configured.has("toolkit-layout") ? this.appErrors() : null;
       this.migrated = null;
+      this.adopting = false;
       if (configured.has("toolkit-layout")) this.toolkitLayout(manifest, { rebuild });
       for (const feature of [GIT_LAYOUT, "toolkit-layout"]) if (configured.has(feature)) this.integrateGrid(manifest, feature);
       // Machine Login goes into every layout the Toolkit integrates with, also when that layout comes
