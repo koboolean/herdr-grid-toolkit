@@ -217,6 +217,20 @@ Herdr Grid Toolkit installs only its own parts: the Terminal Grid Mod, Machine L
 - **Platforms and limits:** which providers and platforms it supports is up to that project; it doesn't support Windows. Its Claude values need macOS Keychain access, which you grant from its own popup.
 - **Applying it:** its `install.py` clones the layout on screen as `<layout>-usage` and switches to it, where the Toolkit's keys (its `layout:grid-toolkit` key section) don't apply. Use its README's manual steps instead and put its Mod folder in place, then add one block to `layouts/grid-toolkit.json`, in the bottom row `status-row` left of `status`: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`.
 
+### herdr-chat
+
+- **Repository:** [naruse/herdr-chat](https://github.com/naruse/herdr-chat)
+- **What the Toolkit does with it:** a Grid cell holding an agent can show it as that project's chat view instead of its terminal. The header's chat button (in the ⋯ menu on narrower cells) switches to it; its terminal button switches back. It is the same agent: its process and session stay, and nothing is started, copied or ended. The choice is saved with the cell: it moves with the terminal, is kept in Grid Profiles, and goes when the cell is unassigned. The chat itself (the conversation, sending, replies, tool calls, questions, the session logs it reads, the agents and systems it supports) is herdr-chat's.
+- **When a cell shows its terminal instead:** herdr-chat isn't installed (recognised by its published manifests: a focusable `chat` view with its New chat dialog, and `chat-file`), the terminal isn't an agent or has ended, a herdr-chat pane is already in the agent's tab, or another agent of the same kind runs in the same folder on the same machine. The saved choice stays. Once the reason is gone, the chat button shows the chat again; it never comes back by itself, because herdr-chat's view takes the keyboard when it opens.
+- **Verified:** Claude Code 2.1.332 on macOS (Apple Silicon), Herdr 0.1.20, herdr-chat `05ef3ed`. Switching both ways with the agent's process and session kept, sending and replies, two chat cells with separate input, chat and terminal cells together, swapping, maximizing and restoring, a smaller Grid, and profiles. Not verified: other agents, remote machines, Windows and Linux. For the latest supported agents and systems, see that project.
+- **Known limits (herdr-chat):**
+  - Codex: herdr-chat finds a Codex session by the log file its process keeps open. With Codex 0.174 on macOS that failed, and it showed the folder's newest session, another Codex's conversation, while messages still went to the right terminal. That is why two agents of one kind in one folder show their terminals. A Codex started outside Herdr in the same folder can't be seen by the Toolkit.
+  - It reads each agent's own session files, so an agent update can change what it shows, and what works depends on its version.
+  - Its message box needs about 400 px; narrower, its send button is cut off (Enter still sends). Maximize the cell.
+  - Opening a chat view starts short helper processes once for that view (`claude -p` with no saved session, or `codex app-server`), for example when a cell switches or moves. Its side chat asks the model and counts toward usage.
+  - Its view takes the keyboard into its message box when it opens. When the cell that has the keyboard switches to chat, the cell's header holds the keyboard instead, so nothing reaches the hidden terminal: click the message box to type. After its Terminal button's Peek → Go to, or after unassigning a chat cell, click a cell to type again. Picking an agent shown as chat in the sidebar leaves the Grid and shows its terminal.
+- **Applying it:** install it by its own README (its Mods are what the Grid uses). The Toolkit notices it within a minute; no `update all` is needed.
+
 ## Updating
 
 To update to the latest stable release (its tag is on the [releases page](https://github.com/koboolean/herdr-grid-toolkit/releases/latest)):
