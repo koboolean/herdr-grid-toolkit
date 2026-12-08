@@ -8,10 +8,8 @@ This guide is for people installing Herdr Grid Toolkit by hand and for AI coding
 
 1. Install Herdr Grid Toolkit from its latest release.
 2. Show the **Grid Toolkit** layout.
-3. Optionally add Git integration ([herdr-git](https://github.com/ukkiee/herdr-git)).
-4. Optionally add a Usage Bar ([herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)), where it is supported.
 
-Both integrations are separate projects with their own installation, updates and licenses. The Toolkit works without them and never installs, updates or changes them.
+This guide installs only the Toolkit itself: the Grid Toolkit layout, the Terminal Grid Mod and Machine Login. Other Mods the Toolkit works with, such as herdr-git, are separate projects you install yourself by their own instructions if you want them; the Toolkit works without them and never installs, updates or removes them. See the README's [Compatible Mods](README.md#compatible-mods).
 
 ## 2. Requirements
 
@@ -82,96 +80,31 @@ The installer never switches layouts. Show Grid Toolkit with:
 
 Or press Cmd+Shift+L (macOS) / Ctrl+Shift+L (Windows, Linux), which goes to the next layout each time, until Grid Toolkit shows. Then the grid icon at the top (Cmd+Option+G / Ctrl+Shift+G) opens the Grid; see [Getting Started](README.md#getting-started).
 
-## 4. Optional Git Integration
-
-[herdr-git](https://github.com/ukkiee/herdr-git) is an external Mod, maintained separately and not required. With it installed, the Grid Toolkit layout shows its:
-
-- **branch selector** in the top row,
-- **Changes panel** (changed files, commit) in the side panel,
-- **Git Log** panel under the work area,
-
-and they follow the space or Grid cell shown. Git itself is herdr-git's.
-
-**Versions.** Herdr Grid Toolkit is installed from a stable release. herdr-git is maintained independently and has no releases at the moment: its README installs it from its `main` branch, so the commit you get depends on when you install. The two projects version and release independently; don't pin herdr-git to a commit of your own choosing.
-
-To add it:
-
-1. If `<HERDR_HOME>/mods/git-tools/mod.json` exists, herdr-git is already installed: don't reinstall it, go to step 3.
-2. Install herdr-git by **its own README**, from its repository. In **Windows PowerShell 5.1**, `&&` doesn't work, so run a line such as `cd herdr-git && node install.mjs` as separate commands:
-
-   ```powershell
-   cd herdr-git
-   node install.mjs
-   ```
-
-   In macOS Terminal and Git Bash, its README's commands work as written. No other shell or system change is needed.
-3. In the Toolkit's folder, run `./install.sh update all` (Windows PowerShell: `.\install.ps1 update all`). It places herdr-git's views in the Grid Toolkit layout without rebuilding it.
-4. If herdr-git's installation showed another layout, show Grid Toolkit again (section 3).
-
-On Windows, herdr-git can't read repositories in folders on the computer itself (it needs `env`, which isn't on Windows' PATH); folders on a connected machine work. That is herdr-git's limit.
-
-**Git integration is not the `git-tools` layout.** Using herdr-git in Grid Toolkit needs no `git-tools` layout: herdr-git installed, then the Toolkit's `update all`, is all. So `./install.sh status` can show both of these, and that is a working integration:
-
-```text
-git-tools      not installed (…)
-herdr-git      panels in the grid-toolkit layout
-```
-
-The `herdr-git` line is the one that tells whether Grid Toolkit is integrated. `install git-tools` (integrating the Grid into herdr-git's own `git-tools` layout) is a separate choice, made only if the person wants it.
-
-## 5. Optional Usage Bar
-
-[herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar) is an external Mod, maintained separately, that shows AI usage (for example Claude Code and Codex) and the time until it resets at the bottom of Herdr. Which providers and platforms it supports is up to that project: read its README. It doesn't support Windows.
-
-To add it to the Grid Toolkit layout:
-
-1. If `<HERDR_HOME>/mods/usage-bar/` exists, it is already installed: don't reinstall it; if its block is already in `layouts/grid-toolkit.json`, nothing is left to do.
-2. Follow **its README's manual steps** and put its Mod folder in place. Don't use its `install.py`: it clones the layout on screen as `<layout>-usage` and switches to it, where the Toolkit's keys don't apply.
-3. In `<HERDR_HOME>/layouts/grid-toolkit.json`, add one block to the bottom row `status-row`, left of Herdr's `status` block:
-
-   ```json
-   { "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }
-   ```
-
-   The bottom row is then `[ Usage Bar | Herdr Status ]`. Keep `status` as it is.
-
-Its Claude values need macOS Keychain access, which you grant from its own popup. The Toolkit's `update` and `uninstall` leave its files and block alone; `install toolkit-layout --rebuild` doesn't keep the block, and a layout with the block added counts as changed when uninstalling (see the README's [Uninstalling](README.md#uninstalling)).
-
-## 6. Installation Complete
+## 4. Installation Complete
 
 - `./install.sh status` (`.\install.ps1 status`) lists what is installed and the layout on screen.
 - `herdr-app status` shows the layout on screen and any errors.
 - To update later: section 3, "Already installed?". To remove: the README's [Uninstalling](README.md#uninstalling).
+- `status` also has lines for Mods the Toolkit works with (`git-tools`, `herdr-git`). They only say whether such a Mod is integrated; `not installed` there is normal and doesn't affect the Toolkit's installation. A Mod you install later is integrated by running `update all` again (README, [Compatible Mods](README.md#compatible-mods)).
 
-## 7. Instructions for AI Agents
+## 5. Instructions for AI Agents
 
 You are installing Herdr Grid Toolkit for a person. Speak their language. Do only what installing needs.
 
 ### Flow
 
 1. Check the OS and the requirements (section 2). If something is missing, say what and stop; don't install Herdr or Node.js without the person's go-ahead.
-2. Check what is installed: the Toolkit (`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`), herdr-git (`<HERDR_HOME>/mods/git-tools/mod.json`) and a Usage Bar (`<HERDR_HOME>/mods/usage-bar/`).
+2. Check whether the Toolkit is installed (`<HERDR_HOME>/herdr-grid-toolkit/manifest.json`).
 3. Install or update the Toolkit from the latest release (section 3).
 4. Grid Toolkit layout: the installer never switches layouts. Run the official switch command for the person's shell (section 3) when they asked to use or show Grid Toolkit, or their request already includes switching to it; don't ask again then. If they only asked to install, give them the command, or ask whether to show it.
-5. Ask about the optional integrations **in one question**, with only those the platform supports, then wait for the answer:
-   - macOS: Git Integration and Usage Bar.
-   - Windows: Git Integration only (the Usage Bar doesn't support Windows: don't offer it). Mention that herdr-git can't read repositories in local folders on Windows (section 4).
-   - Leave out what is already installed: say so instead (an installed herdr-git is integrated with `update all`, not reinstalled).
-
-   > Herdr Grid Toolkit supports the following optional integrations:
-   >
-   > - Git Integration: branch information, changed files, and Git history.
-   > - Usage Bar: Claude Code and Codex usage information.
-   >
-   > Which integrations would you like to install?
-6. Install and integrate the chosen ones one after another: Git Integration (section 4), then the Usage Bar (section 5). Install nothing that wasn't chosen.
-7. Report the result briefly (below).
+5. Report the result briefly (below).
 
 ### Rules
 
-- Install no external Mod the person didn't choose, and don't ask again about one they already answered (or a layout switch their request already included).
+- Install only the Toolkit. Don't ask whether to install other Mods (herdr-git, a Usage Bar or any other), and don't download, clone, install, update, remove, sign in to or configure them. Mods already installed stay as they are; the Toolkit's `install`/`update` integrates the ones it supports by itself.
+- Don't ask again about a layout switch the person's request already included.
 - Don't reinstall what is installed; use `update all` for the Toolkit. If the clone has changes of the person's own (`git status`), ask what to do; never overwrite or discard them.
-- Use each external Mod's own installation instructions. Don't change any project's source: not the Toolkit's, not herdr-git's, not the Usage Bar's.
+- Don't change any project's source: not the Toolkit's, not another Mod's.
 - Keep the person's terminals, agents, machine connections and settings. Don't close, reset or remove anything, and don't restart Herdr.
 - Keep the installer's protections: no `--force`, no `--rebuild`, no `uninstall` unless the person asks for it. The installer makes its own backups; add no backup steps of your own.
 - Don't sign in to anything, change sign-in settings, or read, collect or print credentials, tokens or API keys. If macOS asks for Keychain access, the person grants it.
@@ -186,8 +119,6 @@ Report only what actually happened, for example:
 Herdr Grid Toolkit installation complete.
 
 - Herdr Grid Toolkit: Installed (v0.5.0)
-- Git Integration: Installed / Skipped / Already installed
-- Usage Bar: Installed / Skipped / Already installed / Unsupported
 
 Active layout: Grid Toolkit
 ```

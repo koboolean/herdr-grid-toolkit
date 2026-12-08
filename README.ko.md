@@ -66,7 +66,7 @@ Agent를 실행하거나 터미널 하나를 분할하는 도구가 아니라, �
 
 - Herdr 0.1.18 이상(0.1.20에서 확인). 설치 전에 Herdr를 한 번 실행해 `layouts/main.json`을 만들어 두세요.
 - 설치기를 실행할 컴퓨터에 Node.js 18 이상. Windows 예: `winget install OpenJS.NodeJS.LTS`. PATH에 아직 없으면 `install.ps1`이 `%ProgramFiles%\nodejs`에서도 찾습니다.
-- 선택: Git 뷰를 위한 [herdr-git](https://github.com/ukkiee/herdr-git)(Windows에서는 Git for Windows 필요).
+- 다른 Mod는 필요하지 않습니다. 직접 설치하면 Toolkit과 함께 동작하는 Mod는 [호환 Mod](#호환-mod)에 있습니다.
 - 설치 전에 `herdr-app --version`, `hc --version`, `herdr-app status`가 응답하는지 확인하세요.
 
 ## 설치
@@ -85,13 +85,11 @@ AI Agent가 다음 순서로 설치를 진행합니다.
 
 1. 현재 환경 및 설치 요구사항 확인
 2. Herdr Grid Toolkit 최신 안정 버전 설치
-3. 지원 플랫폼에 따른 Git Integration 및 Usage Bar 설치 여부 질문
-4. 사용자가 선택한 외부 Mod 설치 및 연동
-5. 설치 결과 및 Grid Toolkit Layout 사용 방법 안내
+3. 설치 결과 및 Grid Toolkit Layout 사용 방법 안내
+
+AI Agent는 Herdr Grid Toolkit만 설치합니다. 다른 Mod의 설치 여부를 묻거나 내려받거나 설치하지 않습니다. Toolkit과 함께 동작하는 Mod는 [호환 Mod](#호환-mod)를 참고하세요.
 
 AI Agent가 문서에 명시된 설치 절차를 수행할 수 있다면 직접 설정할 필요가 없습니다. 일부 과정에서는 사용자 승인이나 직접 조작이 필요할 수 있습니다.
-
-Git Integration 및 Usage Bar는 선택적 기능이며, 설치하지 않아도 Herdr Grid Toolkit을 사용할 수 있습니다.
 
 ### 직접 설치하기
 
@@ -201,13 +199,23 @@ Grid 툴바는 Grid에 배치된 Agent(숨겨진 셀 포함, 일반 Shell 제외
 
 Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이미 쓰는 키는 덮어쓰지 않습니다. 그대로 둔 키는 알려 주며, 그 경우 Grid 버튼으로 같은 동작을 할 수 있습니다.
 
-## 선택적 연동
+## 호환 Mod
 
-아래는 각자의 안내에 따라 설치하는 별도 프로젝트입니다. 둘 다 필수가 아니며, Toolkit은 이들을 설치·업데이트·변경하지 않고 그 기능은 각 프로젝트의 것입니다. 권장 순서: Herdr(한 번 실행) → Herdr Grid Toolkit(`install all`) → herdr-git(선택, 설치 후 `update all` 한 번) → 외부 Usage Bar(선택).
+Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, Grid Toolkit 레이아웃만 설치합니다. 아래 Mod는 설치·업데이트·라이선스가 따로인 별도 프로젝트입니다. Toolkit은 이들을 요구하거나 내려받거나 설치·업데이트·제거하지 않고 그 소스나 설정을 바꾸지 않으며, 사용자가 설치한 Mod를 감지해 함께 동작할 뿐입니다. 각 프로젝트의 README에 따라 설치하세요. 하나도 없어도 Toolkit의 모든 기능이 동작합니다.
 
-**[herdr-git](https://github.com/ukkiee/herdr-git).** 설치되어 있고 그 Mod가 로드되면 `install`과 `update`가 그 뷰를 Grid Toolkit 레이아웃에 배치합니다. 사이드 패널의 Changes(커밋) 패널과 Files, 작업 영역 아래의 Log 패널(처음에는 닫힘), Changes와 Git 버튼 사이의 브랜치 선택기, 패널을 여는 Changes·Git 버튼입니다. 이 뷰는 herdr-git의 판단에 따라 포커스된 터미널이나 Grid 셀을 따릅니다. Git 기능 자체(커밋, 푸시, 풀, 체크아웃, 브랜치, 워크트리, 태그, 팝업 메뉴, 데이터)는 herdr-git의 것입니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
+### herdr-git
 
-**외부 Usage Bar([berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)).** Toolkit은 AI 사용량을 직접 측정하지 않습니다. 그 프로젝트의 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하는데, 복제본에는 Toolkit 단축키(`layout:grid-toolkit` 키 섹션)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치하고, `layouts/grid-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`. Toolkit의 `update`와 `uninstall`은 그 파일과 블록을 건드리지 않으며, `--rebuild`는 블록을 유지하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다. Windows는 지원하지 않습니다.
+- **저장소:** [ukkiee/herdr-git](https://github.com/ukkiee/herdr-git)
+- **Toolkit의 호환 기능:** 설치되어 있고 그 Mod가 로드되면 `install`과 `update`가 그 뷰를 Grid Toolkit 레이아웃에 배치합니다. 사이드 패널의 Changes(커밋) 패널과 Files, 작업 영역 아래의 Log 패널(처음에는 닫힘), Changes와 Git 버튼 사이의 브랜치 선택기, 패널을 여는 Changes·Git 버튼입니다. 이 뷰는 herdr-git의 판단에 따라 포커스된 터미널이나 Grid 셀을 따릅니다. Git 기능 자체(커밋, 푸시, 풀, 체크아웃, 브랜치, 워크트리, 태그, 팝업 메뉴, 데이터)는 herdr-git의 것입니다. 원할 때만 `install git-tools`로 herdr-git 자체 `git-tools` 레이아웃에도 Grid를 통합합니다.
+- **지원 플랫폼과 제약:** 지원 플랫폼은 그 프로젝트가 정합니다. Windows(Git for Windows 필요)에서는 이 컴퓨터 폴더의 저장소를 읽지 못하며, 연결된 Machine의 폴더는 동작합니다. herdr-git의 제약입니다.
+- **적용 방법:** 그 README에 따라 설치한 뒤 Toolkit의 `./install.sh update all`(`.\install.ps1 update all`)을 한 번 실행합니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
+
+### herdr-usage-bar
+
+- **저장소:** [berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)
+- **Toolkit의 호환 기능:** 자동으로 하는 일은 없습니다. Toolkit은 AI 사용량을 직접 측정하지 않으며, 이 Mod의 블록은 사용자가 Grid Toolkit 레이아웃에 직접 배치합니다. Toolkit의 `update`와 `uninstall`은 그 파일과 블록을 건드리지 않으며, `--rebuild`는 블록을 유지하지 않습니다.
+- **지원 플랫폼과 제약:** 지원하는 제공자와 플랫폼은 그 프로젝트가 정하며 Windows는 지원하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다.
+- **적용 방법:** 그 프로젝트의 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하는데, 복제본에는 Toolkit 단축키(`layout:grid-toolkit` 키 섹션)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치하고, `layouts/grid-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`.
 
 ## 업데이트
 

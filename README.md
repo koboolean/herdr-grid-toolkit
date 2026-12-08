@@ -66,7 +66,7 @@ It doesn't start agents or split one terminal into panes; it arranges the termin
 
 - Herdr 0.1.18 or later (checked with 0.1.20). Open Herdr once before installing, so it writes `layouts/main.json`.
 - Node.js 18 or later on the computer that runs the installer. On Windows, for example `winget install OpenJS.NodeJS.LTS`; `install.ps1` also finds it in `%ProgramFiles%\nodejs` when it isn't on the PATH yet.
-- Optional: [herdr-git](https://github.com/ukkiee/herdr-git) for Git views (Git for Windows on Windows).
+- No other Mod is needed. Mods the Toolkit works with when you install them yourself are listed in [Compatible Mods](#compatible-mods).
 - Before installing, `herdr-app --version`, `hc --version` and `herdr-app status` should answer.
 
 ## Installation
@@ -85,13 +85,11 @@ Your agent will guide you through the installation:
 
 1. Check your environment and installation requirements.
 2. Install the latest stable release of Herdr Grid Toolkit.
-3. Ask whether you want to install optional Git Integration and Usage Bar, where supported.
-4. Install and configure only the integrations you choose.
-5. Report the installation result and guide you to the Grid Toolkit layout.
+3. Report the installation result and guide you to the Grid Toolkit layout.
+
+The agent installs only Herdr Grid Toolkit. It doesn't ask about, download or install other Mods; see [Compatible Mods](#compatible-mods) for the ones the Toolkit works with.
 
 No manual configuration is required when the agent can perform the documented installation steps. Some steps may require your approval or interaction.
-
-Optional integrations are never required to use Herdr Grid Toolkit.
 
 ### Manual installation
 
@@ -201,13 +199,23 @@ When a machine you added with `hc machine add` needs a login, Herdr shows `needs
 
 The Toolkit adds these only in its layout's own key section, never over a key you already use; one it left alone is reported, and the Grid button does the same.
 
-## Optional Integrations
+## Compatible Mods
 
-These are separate projects, installed with their own instructions. Neither is required, the Toolkit never installs, updates or changes them, and their features are theirs. Recommended order: Herdr (opened once) → Herdr Grid Toolkit (`install all`) → herdr-git (optional, then `update all` once) → an external Usage Bar (optional).
+Herdr Grid Toolkit installs only its own parts: the Terminal Grid Mod, Machine Login and the Grid Toolkit layout. The Mods below are separate projects with their own installation, updates and licenses. The Toolkit doesn't require, download, install, update or remove them, and it never changes their source or settings: it detects one you installed and works with it. Install them by their own README; with none of them, every Toolkit feature works.
 
-**[herdr-git](https://github.com/ukkiee/herdr-git).** When it is installed and its Mod loads, `install` and `update` place its own views in the Grid Toolkit layout: its Changes (Commit) panel and Files in the side panel, its Log panel under the work area (closed at first), its branch selector between the Changes and Git buttons, and the Changes and Git buttons that open its panels. They follow the focused terminal or Grid cell, as herdr-git decides. Git itself (commit, push, pull, checkout, branches, worktrees, tags, its popup's menus, its data) is herdr-git's. When herdr-git is removed, its views hide themselves and the next `update` takes them out; reinstalled, a later `update` puts them back.
+### herdr-git
 
-**External Usage Bar ([berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)).** The Toolkit doesn't measure AI usage itself. That project's `install.py` clones the layout on screen as `<layout>-usage` and switches to it, where the Toolkit's keys (its `layout:grid-toolkit` key section) don't apply. Use its README's manual steps instead and put its Mod folder in place, then add one block to `layouts/grid-toolkit.json`, in the bottom row `status-row` left of `status`: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`. The Toolkit's `update` and `uninstall` leave its files and block alone; `--rebuild` doesn't keep the block. Its Claude values need macOS Keychain access, which you grant from its own popup. It doesn't support Windows.
+- **Repository:** [ukkiee/herdr-git](https://github.com/ukkiee/herdr-git)
+- **What the Toolkit does with it:** when it is installed and its Mod loads, `install` and `update` place its own views in the Grid Toolkit layout: its Changes (Commit) panel and Files in the side panel, its Log panel under the work area (closed at first), its branch selector between the Changes and Git buttons, and the Changes and Git buttons that open its panels. They follow the focused terminal or Grid cell, as herdr-git decides. Git itself (commit, push, pull, checkout, branches, worktrees, tags, its popup's menus, its data) is herdr-git's. `install git-tools` additionally integrates the Grid into herdr-git's own `git-tools` layout, only if you want that.
+- **Platforms and limits:** which platforms it supports is up to that project. On Windows (with Git for Windows) it can't read repositories in folders on the computer itself; folders on a connected machine work. That is herdr-git's limit.
+- **Applying it:** install it by its own README, then run the Toolkit's `./install.sh update all` (`.\install.ps1 update all`) once. When herdr-git is removed, its views hide themselves and the next `update` takes them out; reinstalled, a later `update` puts them back.
+
+### herdr-usage-bar
+
+- **Repository:** [berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)
+- **What the Toolkit does with it:** nothing automatic: the Toolkit doesn't measure AI usage itself, and you place this Mod's block in the Grid Toolkit layout yourself. The Toolkit's `update` and `uninstall` leave its files and block alone; `--rebuild` doesn't keep the block.
+- **Platforms and limits:** which providers and platforms it supports is up to that project; it doesn't support Windows. Its Claude values need macOS Keychain access, which you grant from its own popup.
+- **Applying it:** its `install.py` clones the layout on screen as `<layout>-usage` and switches to it, where the Toolkit's keys (its `layout:grid-toolkit` key section) don't apply. Use its README's manual steps instead and put its Mod folder in place, then add one block to `layouts/grid-toolkit.json`, in the bottom row `status-row` left of `status`: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`.
 
 ## Updating
 
