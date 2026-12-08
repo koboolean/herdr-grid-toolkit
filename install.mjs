@@ -11,7 +11,7 @@ import {
   GRID_ID, LAYOUT, ROOT_ID, findNode,
 } from "./features/terminal-grid/mods/terminal-grid/core.js";
 
-import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, threadHead, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
+import { GIT_LAYOUT, TOOLKIT_LAYOUT, EARLIER_TOOLKIT_LAYOUT, STACK_ID, addRowMeter, buttonSide, toolkitBase, toolkitDesign, addGitPanels, arrangeGitControls, compactGridBar, hasGitPanels, installGrid, isIntegrated, removeFromStatusRow, removeGitPanels, removeGrid, unnestWindowDrag } from "./features/terminal-grid/mods/terminal-grid/integration.js";
 import { addBlock, groupBlock, removeBlock } from "./features/machine-login/mods/machine-login/login.js";
 import { CATALOGS, DEFAULT_LANGUAGE, LANGUAGES, translate } from "./shared/i18n/index.js";
 
@@ -47,19 +47,13 @@ const APP_WRITTEN = new Set(["gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"]);
 export const FEATURES = {
   "terminal-grid": { mod: "terminal-grid" },
   "git-tools": { mod: "terminal-grid" },
-  "chat": { mod: "terminal-grid" },
   "toolkit-layout": { mod: "terminal-grid" },
   "machine-login": { mod: "machine-login" },
 };
-/** UX-09: Herdr's Chat example layout (herdr.dev/layouts/herdrdev/chat: `layouts/chat.json` and its Mod
- *  `chat`), optional and external like herdr-git: never downloaded, installed, copied or changed in what
- *  is its own. Feature, layout and Mod share the name. `install all` and `update all` put the Grid into
- *  it when it is here (`chatLayout()`), unless `uninstall chat` took it out (`declined` in the manifest). */
-const CHAT = "chat";
 /** What `all` installs: everything but the optional herdr-git integration (kept once installed). */
 const CORE = ["terminal-grid", "toolkit-layout", "machine-login"];
 /** The layouts the Toolkit integrates with, by the feature that owns each. */
-const LAYOUT_OF = { [GIT_LAYOUT]: GIT_LAYOUT, [CHAT]: CHAT, "toolkit-layout": TOOLKIT_LAYOUT };
+const LAYOUT_OF = { [GIT_LAYOUT]: GIT_LAYOUT, "toolkit-layout": TOOLKIT_LAYOUT };
 /** D22: the Toolkit's own Usage Bar (Mod `usage-bar`) is gone; Usage is a separate Mod's job. What an
  *  earlier install put in is taken out again (`retireUsage`): these names are kept for that only. */
 const RETIRED = "usage-bar";
@@ -345,7 +339,6 @@ export function manifestProblem(manifest) {
   if (!plainObject(manifest)) return "not a JSON object";
   if (manifest.features !== undefined && !plainObject(manifest.features)) return "\"features\" is not an object";
   if (manifest.backups !== undefined && !(Array.isArray(manifest.backups) && manifest.backups.every((item) => typeof item === "string"))) return "\"backups\" is not a list of folders";
-  if (manifest.declined !== undefined && !(Array.isArray(manifest.declined) && manifest.declined.every((item) => typeof item === "string"))) return "\"declined\" is not a list of features";
   for (const [name, entry] of Object.entries(manifest.features ?? {})) {
     if (!plainObject(entry)) return `feature "${name}" is not an object`;
     for (const key of ["files", "originals", "git"]) {
@@ -680,8 +673,7 @@ export class Toolkit {
       this.checkOriginals(manifest);
       const targets = new Set([this.manifestFile, path.join(this.home, "keys.json"),
         path.join(this.home, "settings.json"), path.join(this.home, "layouts", `${LAYOUT}.json`),
-        path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`),
-        path.join(this.home, "layouts", `${CHAT}.json`)]);
+        path.join(this.home, "layouts", `${GIT_LAYOUT}.json`), path.join(this.home, "layouts", `${TOOLKIT_LAYOUT}.json`)]);
       for (const name of [EARLIER_TOOLKIT_LAYOUT, ...dockedLayouts(manifest), ...slotsOf(manifest.features[RETIRED]), ...slotsOf(manifest.features["machine-login"])]) targets.add(path.join(this.home, "layouts", `${name}.json`));
       if (restore) for (const name of Object.keys(this.layouts())) targets.add(path.join(this.home, "layouts", `${name}.json`));
       const i18n = listFiles(path.join(this.source, "shared", "i18n")).map((rel) => `i18n/${rel}`);
@@ -898,7 +890,7 @@ export class Toolkit {
     if (!exists(file)) throw fail("installer.error.noGitTools");
     const tree = readJson(file);
     if (isIntegrated(tree) && !manifest.features[feature]?.keys) throw fail("installer.error.otherGrid", { layout: layoutName });
-    if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree, layoutName, { headed: feature === CHAT }))); }
+    if (!isIntegrated(tree)) { this.backup(); writeJson(file, localized(() => installGrid(tree, layoutName))); }
     else if ([compactGridBar(tree), unnestWindowDrag(tree), addRowMeter(tree)].some(Boolean)) { this.backup(); writeJson(file, tree); }
     const entry = (manifest.features[feature] ??= { keys: [] });
     entry.keys ??= [];
@@ -1022,39 +1014,7 @@ export class Toolkit {
     delete entry.gitSlot;
   }
 
-  /** UX-09: what `layouts/chat.json` is. `chat`: Herdr's Chat example (its Mod installed, its Thread
-   *  title heading the one active-tab block; `integrable`: the Grid is in it or can go in). `none`: no
-   *  such file. `plain`: another layout of that name, or Chat without its Mod, nothing of the Grid in
-   *  it. `other`: the Grid is in it but it is no longer that shape (or can't be read): left alone. */
-  chatLayout() {
-    const file = path.join(this.home, "layouts", `${CHAT}.json`);
-    if (!exists(file)) return { file, state: "none" };
-    let tree;
-    try { tree = readJson(file); } catch { return { file, state: "other" }; }
-    const mod = exists(path.join(this.home, "mods", CHAT, "main.js"));
-    if (!mod || threadHead(tree)?.content?.mod !== CHAT) return { file, state: isIntegrated(tree) ? "other" : "plain" };
-    let integrable = isIntegrated(tree);
-    if (!integrable) try { installGrid(tree, CHAT, { headed: true }); integrable = true; } catch { /* an id of the Grid's is taken */ }
-    return { file, tree, state: "chat", integrable };
-  }
-
-  /** UX-09: Chat is gone (its layout removed, or another layout has its name): what the Toolkit keeps
-   *  for it goes, its keys in `layout:chat` and its manifest entry. Nothing of Chat's is touched. */
-  forgetChat(manifest) {
-    const entry = manifest.features[CHAT];
-    if (!entry) return;
-    const keysFile = path.join(this.home, "keys.json");
-    if (entry.keys?.length && exists(keysFile)) {
-      const keys = readJson(keysFile);
-      const cleaned = removeKeys(keys, entry.keys).keys;
-      if (JSON.stringify(cleaned) !== JSON.stringify(keys)) { this.backup(); writeJson(keysFile, cleaned); }
-    }
-    delete manifest.features[CHAT];
-    this.log(`  ${t("installer.chat.gone", { layout: CHAT })}`);
-  }
-
-  /** `bulk`: `install all` / `update all` (the optional Chat layout is taken when it is here). */
-  install(names, { rebuild = false, bulk = false } = {}) {
+  install(names, { rebuild = false } = {}) {
     return this.transaction(() => {
       this.preflight();
       const manifest = this.manifest();
@@ -1067,22 +1027,7 @@ export class Toolkit {
       if (configured.has(GIT_LAYOUT) && !exists(path.join(this.home, "layouts", `${GIT_LAYOUT}.json`))) {
         throw fail("installer.error.noGitTools");
       }
-      // UX-09, also before any write: named, Chat must be here; with `all` it is taken when it is here
-      // and left when it isn't, and what was kept for a Chat that is gone is dropped.
-      const chat = this.chatLayout();
-      const chatOurs = Boolean(manifest.features[CHAT]);
-      if (!bulk && configured.has(CHAT)) {
-        if (chat.state !== "chat") throw fail("installer.error.noChat", { layout: CHAT });
-        manifest.declined = (manifest.declined ?? []).filter((name) => name !== CHAT);
-        if (!manifest.declined.length) delete manifest.declined;
-      } else if (bulk) {
-        const wanted = configured.has("terminal-grid") && (chatOurs || !manifest.declined?.includes(CHAT));
-        if (wanted && chat.state === "chat" && chat.integrable && (chatOurs || !isIntegrated(chat.tree))) configured.add(CHAT);
-        else configured.delete(CHAT);
-        if (chatOurs && (chat.state === "none" || chat.state === "plain")) this.forgetChat(manifest);
-        else if (wanted && chat.state === "chat" && !configured.has(CHAT)) this.log(`  ${t("installer.chat.skipped", { layout: CHAT })}`);
-      }
-      if (configured.has(GIT_LAYOUT) || configured.has(CHAT) || configured.has("toolkit-layout")) configured.add("terminal-grid");
+      if (configured.has(GIT_LAYOUT) || configured.has("toolkit-layout")) configured.add("terminal-grid");
       for (const name of MODS) {
         if (!configured.has(name)) continue;
         const entry = (manifest.features[name] ??= {});
@@ -1095,16 +1040,10 @@ export class Toolkit {
       const errorsBefore = this.app && configured.has("toolkit-layout") ? this.appErrors() : null;
       this.migrated = null;
       if (configured.has("toolkit-layout")) this.toolkitLayout(manifest, { rebuild });
-      for (const feature of [GIT_LAYOUT, CHAT, "toolkit-layout"]) {
-        if (!configured.has(feature)) continue;
-        const fresh = feature === CHAT && !isIntegrated(chat.tree);
-        this.integrateGrid(manifest, feature);
-        if (fresh) this.log(`  ${t("installer.chat.added", { layout: CHAT, switch: layoutSwitchCommand(CHAT, this.platform) })}`);
-      }
+      for (const feature of [GIT_LAYOUT, "toolkit-layout"]) if (configured.has(feature)) this.integrateGrid(manifest, feature);
       // Machine Login goes into every layout the Toolkit integrates with, also when that layout comes
       // later. Other layouts (herdr-git's git-tools unless integrated) are left.
-      // (Chat has no Spaces list, so no place for it: not asked.)
-      const layouts = Object.keys(LAYOUT_OF).filter((feature) => feature !== CHAT && manifest.features[feature]).map((feature) => LAYOUT_OF[feature]);
+      const layouts = Object.keys(LAYOUT_OF).filter((feature) => manifest.features[feature]).map((feature) => LAYOUT_OF[feature]);
       if (configured.has("machine-login") || manifest.features["machine-login"]) {
         for (const layoutName of layouts) this.slot(manifest, "machine-login", layoutName);
       }
@@ -1358,9 +1297,6 @@ export class Toolkit {
       if (selected.has("terminal-grid") && manifest.features[GIT_LAYOUT] && !selected.has(GIT_LAYOUT)) {
         throw fail("installer.error.removeGitToolsFirst");
       }
-      if (selected.has("terminal-grid") && manifest.features[CHAT] && !selected.has(CHAT)) {
-        throw fail("installer.error.removeChatFirst");
-      }
       if (selected.has("terminal-grid") && manifest.features["toolkit-layout"] && !selected.has("toolkit-layout")) {
         throw fail("installer.error.removeLayoutFirst");
       }
@@ -1400,18 +1336,6 @@ export class Toolkit {
           }
         }
         delete manifest.features[GIT_LAYOUT];
-      }
-      // UX-09: out of Chat's layout goes only what the Toolkit put in; a layout that is gone, or no
-      // longer has the Grid, has nothing to take out. `all` stays free to take Chat again later.
-      const chatEntry = manifest.features[CHAT];
-      if (chatEntry && selected.has(CHAT)) {
-        const file = path.join(this.home, "layouts", `${CHAT}.json`);
-        let tree = null;
-        try { tree = readJson(file); } catch { /* gone or unreadable */ }
-        if (tree && isIntegrated(tree)) writeJson(file, localized(() => removeGrid(tree, CHAT)));
-        if (keys) keys = removeKeys(keys, chatEntry.keys ?? []).keys;
-        delete manifest.features[CHAT];
-        if (!selected.has("terminal-grid")) manifest.declined = [...new Set([...(manifest.declined ?? []), CHAT])];
       }
       if (own && selected.has("toolkit-layout")) {
         if (exists(ownFile)) fs.rmSync(ownFile);   // the backup above keeps it
@@ -1515,7 +1439,6 @@ export class Toolkit {
       // Rebrand: installed under the earlier id and not moved yet (the next install or update moves it).
       const unmoved = name === "toolkit-layout" && entry && integrated === null && exists(path.join(this.home, "layouts", `${EARLIER_TOOLKIT_LAYOUT}.json`));
       const state = unmoved ? t("installer.status.moveLayout", { from: EARLIER_TOOLKIT_LAYOUT, command: `${installerCommand(this.source, this.platform)} update all` })
-        : name === CHAT && !integrated ? t(manifest.declined?.includes(CHAT) ? "installer.status.chatDeclined" : this.chatLayout().state === "chat" ? "installer.status.chatUpdate" : "installer.status.chatNone", { command: `${installerCommand(this.source, this.platform)} install chat` })
         : layoutName && integrated === null ? t(name === GIT_LAYOUT ? "installer.status.noGitLayout" : "installer.status.noLayout", { layout: layoutName })
         : layoutName && !integrated ? t("installer.status.notIntegrated", { layout: layoutName })
         : entry ? t("installer.status.installed", { version: entry.version })
@@ -1591,7 +1514,7 @@ export function main(argv, env = process.env) {
       // with only an earlier Usage Bar included: that is taken out, nothing is added).
       const names = bulk && options.command === "update" && known.length
         ? Object.keys(FEATURES).filter((name) => installed.includes(name)) : featureNames(options.names, true, installed);
-      kit.install(names, { rebuild: options.rebuild, bulk });
+      kit.install(names, { rebuild: options.rebuild });
       console.log(t("installer.install.success", { switch: layoutSwitchCommand(TOOLKIT_LAYOUT, kit.platform) }));
       break;
     }

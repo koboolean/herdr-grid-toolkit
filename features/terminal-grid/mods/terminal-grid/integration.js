@@ -60,40 +60,6 @@ export function addRowMeter(tree) {
 }
 const TOOLBAR = "tg-grid-toolbar";
 const METER = "tg-grid-height";
-/** UX-09: the row the Toolkit puts a layout's own heading in (Herdr's Chat example: `thread-title` above
- *  the tab's terminals), with the mode buttons beside it. Such a layout has no tab bar. */
-export const HEAD_ROW = "toolkit-head";
-/** UX-09-A: that row's height in Grid mode, the Grid Toolkit top row's (`toolkit-top`). */
-export const HEAD_GRID_PX = 42;
-
-/** UX-09-A: in Grid mode the heading's row is as tall as the Grid toolbar is elsewhere; the height the
- *  layout gave it (Chat: 65 px) is kept in the toolbar's props (`normalHead`) and put back with normal
- *  mode, like the font (`normalFont`), also when the stack was switched without the Grid's own leave
- *  (`leftGridFont`) and when the Grid is taken out. Only that row of that layout's file changes. */
-function configureHead(tree, active) {
-  const row = findNode(tree, HEAD_ROW);
-  const props = findNode(row, TOOLBAR)?.content?.props;
-  if (!row || !props) return;
-  if (active) {
-    if (!Object.hasOwn(props, "normalHead")) props.normalHead = row.size ?? null;
-    row.size = { px: HEAD_GRID_PX };
-  } else if (Object.hasOwn(props, "normalHead")) {
-    if (props.normalHead) row.size = props.normalHead; else delete row.size;
-    delete props.normalHead;
-  }
-}
-
-/** The heading of a layout with no tab bar: the Mod block of a fixed height right above the one
- *  active-tab block, in the same column (Chat's `thread-title` over `terminals`), also once the Grid is
- *  in (then inside `toolkit-head`). Null when the layout has none. */
-export function threadHead(tree) {
-  const row = findNode(tree, HEAD_ROW);
-  if (row) return row.children?.find((child) => child.id === TAB_STACK)?.children?.find((child) => child.id !== TOOLBAR) ?? null;
-  const slot = only(tree, (node) => node.type === "block" && node.content?.tab === "active");
-  if (slot?.parent?.type !== "column") return null;
-  const head = slot.parent.children[slot.parent.children.indexOf(slot.node) - 1];
-  return head?.type === "block" && head.id && head.size?.px > 0 && head.content?.mod ? head : null;
-}
 
 /** The Grid Toolkit layout before the Grid, Machine Login and herdr-git go in (D18):
  *  one design on every OS, the one macOS git-tools shows, made of Herdr's shipped Mods (workspace-chrome,
@@ -188,7 +154,6 @@ function configureToolbar(tree, active) {
   // title-bar double-click maximize twice (once per node), so the window snapped back.
   delete stack.window_drag;
   stack.active = active ? TOOLBAR : stack.children.find(child => child.id !== TOOLBAR)?.id;
-  configureHead(tree, active);
 }
 
 /** Migrate layouts written before the fix above: no window_drag on the tab stack. */
@@ -376,23 +341,21 @@ function restoreFont(tree, saved) {
  *  wherever it sits (herdr-git's `work-body`, Herdr 0.1.20's `sheet`). The mode button goes in
  *  herdr-git's `git-tabs` row when there is one, else in the Toolkit's bottom row. Throws before
  *  changing anything when the layout has neither, or more than one active-tab block. */
-export function installGrid(tree, layout = GIT_LAYOUT, { side = "left", headed = false } = {}) {
+export function installGrid(tree, layout = GIT_LAYOUT, { side = "left" } = {}) {
   const next = clone(tree);
   const slot = only(next, (node) => node.type === "block" && node.content?.tab === "active");
   const tabs = legacyTabs(next);
-  // UX-09: only where the installer says the layout has a heading in place of a tab bar (Chat).
-  const head = headed && !tabs && !statusHome(next) ? threadHead(next) : null;
-  if (!slot?.parent || !slot.node.id || (!tabs && !statusHome(next) && !head)) {
+  if (!slot?.parent || (!tabs && !statusHome(next))) {
     throw integrationError("gitToolsArea", `${layout}: one active-tab block (main) and a tab bar (git-tabs or sheet-tabs) are required.`, { layout });
   }
-  for (const id of [STACK_ID, BAR_ID, GRID_ID, TOOLBAR, TAB_STACK, HEAD_ROW]) {
+  for (const id of [STACK_ID, BAR_ID, GRID_ID, TOOLBAR, TAB_STACK]) {
     if (findNode(tree, id)) throw integrationError("gitToolsId", `${layout}: layout ID conflict (${id})`, { id, layout });
   }
   const body = slot.parent;
   const main = body.children.indexOf(slot.node);
   const original = slot.node;
   body.children[main] = {
-    id: STACK_ID, type: "stack", active: original.id,
+    id: STACK_ID, type: "stack", active: "main",
     ...(original.size && { size: original.size }),
     ...(original.min !== undefined && { min: original.min }),
     ...(original.max !== undefined && { max: original.max }),
@@ -402,16 +365,6 @@ export function installGrid(tree, layout = GIT_LAYOUT, { side = "left", headed =
   if (tabs?.id === TOP_ROW_ID && side === "left") tabs.children.unshift({ ...bar, window_drag: true });
   else if (tabs?.id === TOP_ROW_ID) tabs.children.push({ ...bar, window_drag: true });
   else if (tabs) tabs.children.push(bar);
-  else if (head) {
-    // The heading keeps its place and height; the Grid toolbar takes its place in Grid mode and the mode
-    // buttons stand at its right end. `head`: drawn on the layout's own surface, nothing of a tab bar.
-    const column = slot.parent;
-    column.children[column.children.indexOf(head)] = { id: HEAD_ROW, type: "row", size: clone(head.size), resizable: false, children: [
-      { id: TAB_STACK, type: "stack", active: head.id, children: [
-        head, { id: TOOLBAR, type: "block", content: { mod: MOD, props: { role: "controls", head: true } } }] },
-      { ...bar, content: { mod: MOD, props: { ...bar.content.props, head: true } } },
-    ] };
-  }
   else addToStatusRow(next, bar);
   addRowMeter(next);
   configureGrid(next);
@@ -424,14 +377,11 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
   const stack = only(next, (node) => node.id === STACK_ID);
   const original = stack?.node.children?.find((child) => child.id !== GRID_ID);
   const tabs = legacyTabs(next);
-  const headRow = only(next, (node) => node.id === HEAD_ROW);
-  const bar = tabs?.children?.some((child) => child.id === BAR_ID) || findNode(findNode(next, STATUS_ROW_ID), BAR_ID)
-    || headRow?.node.children?.some((child) => child.id === BAR_ID);
+  const bar = tabs?.children?.some((child) => child.id === BAR_ID) || findNode(findNode(next, STATUS_ROW_ID), BAR_ID);
   if (!original || !bar) {
     throw integrationError("gitToolsChanged", `${layout}: the integrated area was changed. Compare the backup with the current layout.`, { layout });
   }
   restoreFont(next, findNode(next, TOOLBAR)?.content.props.normalFont);
-  configureHead(next, false);
   stack.parent.children[stack.parent.children.indexOf(stack.node)] = original;
   // The tab bar out of its stack again, in either layout shape.
   const tabStack = only(next, (node) => node.id === TAB_STACK);
@@ -439,12 +389,6 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
     tabStack.parent.children[tabStack.parent.children.indexOf(tabStack.node)] = tabStack.node.children.find(node => node.id !== TOOLBAR);
   }
   if (tabs) tabs.children = tabs.children.filter(child => child.id !== BAR_ID);
-  else if (headRow) {
-    // UX-09: the heading back in the row's place, with the height the row has now.
-    const head = headRow.node.children.find((child) => child.id !== BAR_ID);
-    if (head && headRow.node.size) head.size = headRow.node.size;
-    headRow.parent.children[headRow.parent.children.indexOf(headRow.node)] = head;
-  }
   else removeFromStatusRow(next, BAR_ID);
   const meter = only(next, (node) => node.id === ROW_METER);
   if (meter) meter.parent.children = meter.parent.children.filter((child) => child !== meter.node);
@@ -485,8 +429,7 @@ export function setIntegratedMode(tree, state, active, font) {
   const displayed = active ? state : { ...state, cells: [], zoom: null };
   const next = applyIntegratedGrid(tree, displayed, active ? font : undefined);
   if (!next) return null;
-  const stack = findNode(next, STACK_ID);
-  stack.active = active ? GRID_ID : stack.children.find((child) => child.id !== GRID_ID)?.id;
+  findNode(next, STACK_ID).active = active ? GRID_ID : "main";
   configureToolbar(next, active);
   const props = findNode(next, TOOLBAR)?.content.props;
   if (active && props) props.normalFont = tree.font_size ?? null;

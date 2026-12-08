@@ -1082,8 +1082,7 @@ export default class TerminalGrid extends View {
     if (this.role === "bar") { this.queueSync(cx); this.followSelection(cx); this.restoreFont(cx); }
     if (props()?.integrated) {
       const grid = onGrid();
-      // UX-09: beside a layout's own heading (Chat's Thread title), on that layout's surface.
-      return h_flex().size_full().items_center().justify_center().gap(2).bg(props().head ? t.background : t.chrome)
+      return h_flex().size_full().items_center().justify_center().gap(2).bg(t.chrome)
         .border_b(1).border_color(t.border)
         .child(iconButton(t, "tg-normal-mode", "mods/workspace-chrome/terminal.svg",
           tx("grid.mode.normal"), () => { if (onGrid()) run("terminal-grid.leave"); }, !grid, 26))
@@ -1109,10 +1108,7 @@ export default class TerminalGrid extends View {
       ? Math.max(5, 78 / (Number(settings()?.zoom) || 1) - (standalone || side?.hidden ? 0 : side?.size?.px ?? 0)) : 5;
     // D19: the Grid's own tools give way first (they shrink and are cut off), never Files/Changes or
     // the window buttons after them, which stay whole at the right end in any window width.
-    // UX-09: in a layout's own heading (`head`, Chat's Thread title) the toolbar is no tab bar: the
-    // layout's surface, and no Files/Changes or window buttons, which that layout doesn't have there.
-    const head = Boolean(props()?.head);
-    return h_flex().id("tg-bar-root").size_full().items_center().gap(3).pl(head ? 12 : inset).pr(5).bg(head ? t.background : t.chrome)
+    return h_flex().id("tg-bar-root").size_full().items_center().gap(3).pl(inset).pr(5).bg(t.chrome)
       .border_b(1).border_color(t.border)
       .child(h_flex().id("tg-bar-tools").flex_1().min_w(0).overflow_hidden().items_center().gap(3)
       .child(Button.new("tg-presets").h_flex().items_center().h(24).px(6).gap(5).rounded(5)
@@ -1138,7 +1134,7 @@ export default class TerminalGrid extends View {
       .child(iconButton(t, "tg-settings", "settings", tx("settings.title"), () => this.openSettings()))
       )
       .child(h_flex().id("tg-bar-fixed").flex_none().items_center().gap(3)
-        .when(!standalone && !head, el => el.children(this.panelButtons(t)))
+        .when(!standalone, el => el.children(this.panelButtons(t)))
         .when(standalone, el => el.child(iconButton(t, "tg-back", "back", tx("grid.back"),
           () => run("layout.switch", { name: backTarget() })))));
   }

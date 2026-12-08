@@ -127,10 +127,8 @@ cd herdr-grid-toolkit
 | Toolkit이 설치한 것 모두 제거 | `./install.sh uninstall all` | `.\install.ps1 uninstall all` |
 | herdr-git git-tools에 통합(선택) | `./install.sh install git-tools` | `.\install.ps1 install git-tools` |
 | git-tools의 Grid 통합 제거 | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
-| 제거했던 Herdr Chat 레이아웃 통합을 다시 넣기(선택) | `./install.sh install chat` | `.\install.ps1 install chat` |
-| Chat 레이아웃의 Grid 통합 제거 | `./install.sh uninstall chat` | `.\install.ps1 uninstall chat` |
 
-지정할 수 있는 기능 이름: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`, `chat`. 설치기는 변경 전 만든 백업 경로를 출력합니다.
+지정할 수 있는 기능 이름: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`. 설치기는 변경 전 만든 백업 경로를 출력합니다.
 
 ## 시작하기
 
@@ -205,11 +203,9 @@ Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이�
 
 ## 선택적 연동
 
-아래는 각자의 안내에 따라 설치하는 별도 프로젝트입니다. 모두 필수가 아니며, Toolkit은 이들을 설치·업데이트·변경하지 않고 그 기능은 각 프로젝트의 것입니다. 권장 순서: Herdr(한 번 실행) → Herdr Grid Toolkit(`install all`) → herdr-git(선택, 설치 후 `update all` 한 번) → 외부 Usage Bar(선택).
+아래는 각자의 안내에 따라 설치하는 별도 프로젝트입니다. 둘 다 필수가 아니며, Toolkit은 이들을 설치·업데이트·변경하지 않고 그 기능은 각 프로젝트의 것입니다. 권장 순서: Herdr(한 번 실행) → Herdr Grid Toolkit(`install all`) → herdr-git(선택, 설치 후 `update all` 한 번) → 외부 Usage Bar(선택).
 
 **[herdr-git](https://github.com/ukkiee/herdr-git).** 설치되어 있고 그 Mod가 로드되면 `install`과 `update`가 그 뷰를 Grid Toolkit 레이아웃에 배치합니다. 사이드 패널의 Changes(커밋) 패널과 Files, 작업 영역 아래의 Log 패널(처음에는 닫힘), Changes와 Git 버튼 사이의 브랜치 선택기, 패널을 여는 Changes·Git 버튼입니다. 이 뷰는 herdr-git의 판단에 따라 포커스된 터미널이나 Grid 셀을 따릅니다. Git 기능 자체(커밋, 푸시, 풀, 체크아웃, 브랜치, 워크트리, 태그, 팝업 메뉴, 데이터)는 herdr-git의 것입니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
-
-**Herdr의 Chat 레이아웃([herdr.dev/layouts/herdrdev/chat](https://herdr.dev/layouts/herdrdev/chat)).** Herdr가 제공하는 예제 레이아웃입니다. Space를 채널로, 에이전트를 피드의 팀원으로, 선택한 탭의 터미널을 Thread로 보여 줍니다. 설치는 그 페이지의 안내를 따르며, Toolkit은 이를 내려받지 않습니다. 그 레이아웃(`layouts/chat.json`)과 Mod(`mods/chat`)가 있으면 `install all`과 `update all`이 Terminal Grid를 넣습니다. 터미널·Grid 모드 버튼은 Thread 제목 오른쪽 끝에 있고, Grid 모드에서는 Thread 자리에 Grid가, 제목 자리에 Grid 툴바가 표시됩니다(크기, 프로필, 선택기, 셀 이름과 색, 상태, 설정, 단축키는 Grid Toolkit과 같으며 Grid와 프로필은 모든 레이아웃에서 같은 것을 씁니다). 터미널 모드로 돌아오면 Thread는 Chat이 만든 그대로입니다. 사이드바와 피드는 Chat의 것입니다. 셀에 표시된 채널을 고르면 그 셀로 이동하고, 다른 것을 고르면 Grid에서 나갑니다. Chat 자체(Mod, 블록, 모양)는 바꾸지 않습니다. Chat에는 탭 바가 없어 이곳의 툴바에는 Files/Changes와 창 버튼이 없고, Spaces 목록이 없어 Machine Login 행도 없습니다. `uninstall chat`은 Toolkit이 추가한 것만 꺼내 레이아웃을 되돌리며, 그 뒤로는 `install chat`을 실행할 때까지 `update all`이 다시 넣지 않습니다. Chat을 제거하면 다음 `update`가 Toolkit이 추가한 단축키를 정리합니다. 이름만 `chat`인 다른 레이아웃은 건드리지 않습니다.
 
 **외부 Usage Bar([berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)).** Toolkit은 AI 사용량을 직접 측정하지 않습니다. 그 프로젝트의 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하는데, 복제본에는 Toolkit 단축키(`layout:grid-toolkit` 키 섹션)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치하고, `layouts/grid-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`. Toolkit의 `update`와 `uninstall`은 그 파일과 블록을 건드리지 않으며, `--rebuild`는 블록을 유지하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다. Windows는 지원하지 않습니다.
 
