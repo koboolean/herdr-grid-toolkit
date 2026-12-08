@@ -10,7 +10,7 @@
 
 ![Herdr Grid Toolkit: 여섯 Space의 2×3 Grid, 채팅 화면, Agent 상태, 셀 이름과 색](docs/images/grid-toolkit.png)
 
-*여섯 Space를 담은 2×3 Grid: 채팅으로 표시한 Agent(herdr-chat), 상태가 보이는 Agent 터미널 둘, Shell 셋, 셀마다 이름과 색. 예시 프로젝트입니다.*
+*여섯 Space를 담은 2×3 Grid: 채팅으로 표시한 Agent(herdr-chat), 상태가 보이는 Agent 터미널 둘, Shell 셋, 셀마다 이름과 색, 그리고 Herdr 사이드바. 예시 프로젝트이며 사이드바의 다른 Space와 Agent는 가렸습니다.*
 
 ## 소개
 
