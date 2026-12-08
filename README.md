@@ -10,7 +10,7 @@ Cross-machine, cross-space terminal grids for Herdr. Arrange and interact with e
 
 ![Herdr Grid Toolkit: a 2×3 Grid of six spaces, with a chat view, agents' status, cell names and colors](docs/images/grid-toolkit.png)
 
-*A 2×3 Grid of six spaces: an agent shown as chat (herdr-chat), two agents' terminals with their status, and three shells, each cell with its own name and color, beside Herdr's sidebar. Sample projects; the sidebar's other spaces and agents are blanked out.*
+*A 2×3 Grid of six spaces: an agent shown as chat (herdr-chat), two agents' terminals with their status, and three shells, each cell with its own name and color, beside Herdr's sidebar. Sample projects; the sidebar's other spaces were renamed for the picture.*
 
 ## Introduction
 
