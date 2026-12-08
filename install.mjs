@@ -260,6 +260,10 @@ export function migrateToolkit(old, built) {
 // ---- files -------------------------------------------------------------------------------------
 
 const hash = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 16);
+/** UX-11: the same text apart from line endings. Git for Windows checks this repository out with CRLF by
+ *  default (core.autocrlf), while Herdr's Gallery copies the files from GitHub with LF. */
+const lf = (buffer) => Buffer.from(buffer.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+const sameText = (a, b) => a.equals(b) || lf(a).equals(lf(b));
 /** A path the manifest records in the installer's folder, after the rebrand move. Windows recorded
  *  originals with "\\" before D41: compared and rewritten with "/" (path.join takes both). */
 function movedRel(rel) {
@@ -986,8 +990,9 @@ export class Toolkit {
           throw fail("installer.error.editedMod", { path: target });
         }
         // UX-11: a file already as this release ships it (a copy added from Herdr's Gallery) is taken
-        // as the Toolkit's own; anything else there first is the person's, kept to put back.
-        if (!previous[rel] && !originals[rel] && hash(current) !== files[rel]) {
+        // as the Toolkit's own, also with other line endings (`sameText`: then rewritten from the source);
+        // anything else there first is the person's, kept to put back.
+        if (!previous[rel] && !originals[rel] && !sameText(current, data)) {
           const backup = this.backup();
           const original = path.join(backup, "mods", FEATURES[feature].mod, rel);
           writeWhole(original, current);

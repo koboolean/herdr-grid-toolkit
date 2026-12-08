@@ -4759,8 +4759,10 @@ test("D74: the picked agent's own chat cell wins over a terminal cell of its spa
 const GALLERY = new URL("../grid-toolkit/", import.meta.url);
 
 test("UX-11: the Gallery folder is a Herdr home whose generated files match their sources", () => {
+  // Apart from line endings: a Windows checkout has CRLF (Git's core.autocrlf), the repository LF.
+  const lf = (text) => text.replaceAll("\r\n", "\n");
   for (const [rel, text] of Object.entries(galleryFiles())) {
-    assert.equal(fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8"), text, `${rel} is stale: run npm run gallery`);
+    assert.equal(lf(fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8")), lf(text), `${rel} is stale: run npm run gallery`);
   }
   for (const rel of ["RECIPE.md", "preview.png", "layouts/grid-toolkit.json", "mods/terminal-grid/main.js", "mods/terminal-grid/i18n/index.js",
     "mods/machine-login/main.js", "mods/machine-login/i18n/index.js"]) assert.ok(fs.existsSync(new URL(rel, GALLERY)), rel);
@@ -4803,6 +4805,39 @@ test("UX-11: the installer takes over a Toolkit added from the Gallery, and unin
   assert.equal(s.run("uninstall", "all").status, 0);
   assert.ok(!s.has("layouts/grid-toolkit.json") && !s.has("mods/terminal-grid/main.js") && !s.has("mods/machine-login/main.js"));
   assert.equal(s.read("keys.json")["layout:grid-toolkit"], undefined);
+});
+
+test("UX-11: Gallery Mod files with other line endings than the installer's source are the Toolkit's (seen on Windows)", (t) => {
+  // Herdr's Gallery copies the files from GitHub with LF; Git for Windows checks the installer's source out
+  // with CRLF (core.autocrlf). Turned the other way here, so this runs on every system.
+  const s = galleryHome(t);
+  const flip = (text) => text.includes("\r\n") ? text.replaceAll("\r\n", "\n") : text.replaceAll("\n", "\r\n");
+  const flipped = [];
+  for (const mod of ["terminal-grid", "machine-login"]) {
+    const dir = path.join(s.home, "mods", mod);
+    for (const rel of fs.readdirSync(dir, { recursive: true })) {
+      const file = path.join(dir, rel);
+      if (!fs.statSync(file).isFile()) continue;
+      const text = fs.readFileSync(file, "utf8");
+      if (text.includes("\n")) { fs.writeFileSync(file, flip(text)); flipped.push(rel); }
+    }
+  }
+  assert.ok(flipped.includes("main.js"));
+  let r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  const m = s.manifest();
+  assert.deepEqual(m.features["terminal-grid"].originals, {}, "nothing of the person's to put back");
+  assert.deepEqual(m.features["machine-login"].originals, {});
+  // The first run backed up before rewriting them (the manifest lists a backup from the next run on).
+  const folders = () => fs.readdirSync(path.join(s.home, "herdr-grid-toolkit", "backups")).length;
+  const backups = folders(), layout = s.snapshot();
+  r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(folders(), backups, "no new backup");
+  assert.deepEqual(s.snapshot(), layout);
+  r = s.run("uninstall", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!s.has("mods/terminal-grid/main.js") && !s.has("mods/machine-login/main.js"), "uninstall removes the Mods whole");
 });
 
 test("UX-11: a Gallery layout the person changed stays theirs; Mod files that differ are kept to put back", (t) => {
