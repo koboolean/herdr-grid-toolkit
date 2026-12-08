@@ -85,4 +85,4 @@ cd herdr-grid-toolkit
 
 ## 라이선스
 
-[MIT License](LICENSE) © koboolean. [Herdr](https://github.com/herdrdev/herdr-app)(Apache License 2.0)를 위해 만들었으며, Grid 툴바의 Files·Changes 버튼은 Herdr tabs Mod를 참고했습니다. 설치되어 있으면 [herdr-git](https://github.com/ukkiee/herdr-git)(MIT)의 화면을 배치합니다. 자세한 내용: [THIRD_PARTY.md](THIRD_PARTY.md), [licenses/](licenses/).
+[MIT License](LICENSE) © koboolean. Herdr에서 가져와 고친 코드의 고지: [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -85,4 +85,4 @@ These are separate projects with their own installation, updates and licenses. T
 
 ## License
 
-[MIT License](LICENSE) © koboolean. Built for [Herdr](https://github.com/herdrdev/herdr-app) (Apache License 2.0), whose tabs Mod was the reference for the Grid toolbar's Files and Changes buttons; places [herdr-git](https://github.com/ukkiee/herdr-git)'s views (MIT) when it is installed. Details: [THIRD_PARTY.md](THIRD_PARTY.md), [licenses/](licenses/).
+[MIT License](LICENSE) © koboolean. Code adapted from Herdr: [THIRD_PARTY.md](THIRD_PARTY.md).
