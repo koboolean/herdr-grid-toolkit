@@ -127,8 +127,10 @@ To use the development version instead, clone without `--branch` (the `main` bra
 | Remove everything the Toolkit installed | `./install.sh uninstall all` | `.\install.ps1 uninstall all` |
 | Integrate with herdr-git's git-tools (optional) | `./install.sh install git-tools` | `.\install.ps1 install git-tools` |
 | Remove the Grid integration from git-tools | `./install.sh uninstall git-tools` | `.\install.ps1 uninstall git-tools` |
+| Put the Grid back into Herdr's Chat layout after removing it (optional) | `./install.sh install chat` | `.\install.ps1 install chat` |
+| Remove the Grid integration from the Chat layout | `./install.sh uninstall chat` | `.\install.ps1 uninstall chat` |
 
-Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`. The installer prints the backup it makes before each change.
+Features you can name: `toolkit-layout`, `terminal-grid`, `machine-login`, `git-tools`, `chat`. The installer prints the backup it makes before each change.
 
 ## Getting Started
 
@@ -203,9 +205,11 @@ The Toolkit adds these only in its layout's own key section, never over a key yo
 
 ## Optional Integrations
 
-These are separate projects, installed with their own instructions. Neither is required, the Toolkit never installs, updates or changes them, and their features are theirs. Recommended order: Herdr (opened once) → Herdr Grid Toolkit (`install all`) → herdr-git (optional, then `update all` once) → an external Usage Bar (optional).
+These are separate projects, installed with their own instructions. None is required, the Toolkit never installs, updates or changes them, and their features are theirs. Recommended order: Herdr (opened once) → Herdr Grid Toolkit (`install all`) → herdr-git (optional, then `update all` once) → an external Usage Bar (optional).
 
 **[herdr-git](https://github.com/ukkiee/herdr-git).** When it is installed and its Mod loads, `install` and `update` place its own views in the Grid Toolkit layout: its Changes (Commit) panel and Files in the side panel, its Log panel under the work area (closed at first), its branch selector between the Changes and Git buttons, and the Changes and Git buttons that open its panels. They follow the focused terminal or Grid cell, as herdr-git decides. Git itself (commit, push, pull, checkout, branches, worktrees, tags, its popup's menus, its data) is herdr-git's. When herdr-git is removed, its views hide themselves and the next `update` takes them out; reinstalled, a later `update` puts them back.
+
+**Herdr's Chat layout ([herdr.dev/layouts/herdrdev/chat](https://herdr.dev/layouts/herdrdev/chat)).** An example layout by Herdr: spaces as channels, agents as teammates in a feed, and the selected tab's terminals as a Thread. Install it by its own page; the Toolkit never downloads it. When its layout (`layouts/chat.json`) and its Mod (`mods/chat`) are there, `install all` and `update all` put the Terminal Grid into it: the Terminal and Grid mode buttons at the right end of the Thread title, and in Grid mode the Grid in the Thread's place with its toolbar where the title was (sizes, profiles, picker, cell names and colors, statuses, settings and shortcuts as in Grid Toolkit; the Grid and its profiles are the same ones in every layout). Back in Terminal mode the Thread is as Chat made it. The sidebar and the feed stay Chat's: picking a channel a cell shows moves to that cell, another pick leaves the Grid. Nothing of Chat's own is changed (its Mod, its blocks, its look); Chat has no tab bar, so the toolbar there has no Files/Changes or window buttons, and no Spaces list, so no Machine Login row. `uninstall chat` takes out only what the Toolkit added and gives the layout back, and `update all` then leaves it out until you run `install chat`. If you remove Chat, the next `update` drops the Toolkit's keys for it. A different layout that happens to be named `chat` is left alone.
 
 **External Usage Bar ([berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)).** The Toolkit doesn't measure AI usage itself. That project's `install.py` clones the layout on screen as `<layout>-usage` and switches to it, where the Toolkit's keys (its `layout:grid-toolkit` key section) don't apply. Use its README's manual steps instead and put its Mod folder in place, then add one block to `layouts/grid-toolkit.json`, in the bottom row `status-row` left of `status`: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`. The Toolkit's `update` and `uninstall` leave its files and block alone; `--rebuild` doesn't keep the block. Its Claude values need macOS Keychain access, which you grant from its own popup. It doesn't support Windows.
 
