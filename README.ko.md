@@ -93,10 +93,10 @@ AI Agent가 문서에 명시된 설치 절차를 수행할 수 있다면 직접 
 
 ### 직접 설치하기
 
-직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.5.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
+직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.6.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 
 ```sh
-git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -104,7 +104,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -239,7 +239,7 @@ Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, 
 cd herdr-grid-toolkit        # 또는 Clone한 폴더(이름과 무관)
 git status                   # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.5.0          # 최신 Release의 Tag
+git checkout v0.6.0          # 최신 Release의 Tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 

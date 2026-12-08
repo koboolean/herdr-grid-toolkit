@@ -31,7 +31,7 @@
 
 ## 3. Herdr Grid Toolkit 설치
 
-`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.5.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
+`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.6.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
 
 ### 이미 설치되어 있다면
 
@@ -41,7 +41,7 @@
 cd herdr-grid-toolkit                 # 클론한 폴더
 git status                            # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.5.0                   # 최신 Release의 Tag
+git checkout v0.6.0                   # 최신 Release의 Tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
 
@@ -54,7 +54,7 @@ git checkout v0.5.0                   # 최신 Release의 Tag
 macOS:
 
 ```sh
-git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -62,7 +62,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.5.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -118,7 +118,7 @@ cd herdr-grid-toolkit
 ```text
 Herdr Grid Toolkit 설치가 완료되었습니다.
 
-- Herdr Grid Toolkit: 설치됨 (v0.5.0)
+- Herdr Grid Toolkit: 설치됨 (v0.6.0)
 
 현재 레이아웃: Grid Toolkit
 ```
