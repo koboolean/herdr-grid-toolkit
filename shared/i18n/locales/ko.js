@@ -31,6 +31,8 @@ export default {
   "grid.cell.maximize": "확대",
   "grid.cell.restore": "복원",
   "grid.cell.unassign": "터미널 할당 해제 (터미널은 계속 실행)",
+  "grid.cell.showChat": "채팅으로 보기 (Chat Mod)",
+  "grid.cell.showTerminal": "터미널로 보기",
   "grid.cell.actions": "셀 조작",
   "grid.back": "돌아가기",
   "grid.drag.move": "여기로 이동",

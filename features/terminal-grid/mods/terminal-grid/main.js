@@ -19,13 +19,14 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, Input, InputState, h_flex, v_flex } from "gpui-base";
 import {
-  appHome, exec, notify, props, readTextFile, writeTextFile, run, theme, shared, setShared, layout, panes, spaces, machines, focused,
+  appHome, exec, notify, props, readTextFile, writeTextFile, run, theme, shared, setShared, layout, panes, spaces, machines, focused, terminals,
   openOverlay, closeOverlay, nextCommand, settings, checking, window as appWindow,
 } from "herdr";
 import {
   BAR_ID, LAYOUT, MOD, STATE_KEY, ROOT_ID, MAX_AXIS, FONT_MIN, FONT_MAX, parseSize, gridFont, gridSizes, findNode, dims, normalize, same, setPreset, slotOf, assign,
   closeCell, clearCells, hasAssigned, setAppearance, CELL_COLORS, removeEmpty, restoreCell, visibleRows, visibleSlot, toggleZoom, swap, fill, neighbor, neighborShell, reconcile, missing, applyGrid, signature, cellAt, gridNode,
   PROFILES_KEY, normalizeProfiles, addProfile, updateProfile, renameProfile, deleteProfile, applyProfile, profileChanged,
+  CHAT_MOD, CHAT_VIEW, setView,
 } from "./core.js";
 
 import { GIT_BUTTONS, GIT_LOG_BUTTON, GIT_WIDGET, ROW_METER, TOP_SIZES, topRoom, gridActive, isIntegrated, applyIntegratedGrid, setIntegratedMode, leftGridFont } from "./integration.js";
@@ -74,6 +75,14 @@ const ROOM_KEY = "terminal-grid.top-room";
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
 
+/** UX-10: whether a compatible external Chat Mod is installed (true/false), set by the bar. */
+const CHAT_KEY = "terminal-grid.chat";
+/** UX-10: asks the header of a cell that just turned into its chat view to hold the keyboard (as D35's empty
+ *  cell does), so it stays off the cell's hidden pane. The person clicks the chat's message box to type. */
+const CHAT_FOCUS_KEY = "terminal-grid.focus-chat";
+/** UX-10: the person asked a cell to show its chat view (the header's Show as chat): { address, at }. */
+const CHAT_SHOW_KEY = "terminal-grid.show-chat";
+
 const load = () => normalize(shared(STATE_KEY));
 function save(next) {
   const clean = normalize(next);
@@ -94,7 +103,7 @@ function shells() {
       address: pane.terminal, pane: pane.pane, tab: pane.tab, space: home.space.id,
       machine: home.space.machine ?? null, spaceName: home.space.name, tabName: home.tab.name,
       title: pane.name || pane.title || "", program: pane.program ?? null, status: pane.status ?? null,
-      index: home.space.index,
+      index: home.space.index, cwd: pane.cwd ?? null, app: pane.app ?? null,
     });
   }
   return out;
@@ -173,7 +182,7 @@ async function toggleMode(cx, owner, active = !onGrid(), reveal = null) {
   const state = reconcile(load(), shells());
   const base = Number(settings()?.font_size) || 14;
   if (active) setShared(BASE_KEY, base);
-  const tree = setIntegratedMode(layout(), state, active, active ? gridFont(state, base, viewport) : undefined);
+  const tree = setIntegratedMode(layout(), state, active, active ? gridFont(state, base, viewport) : undefined, chatCells(state, shells()));
   if (!tree) return;
   setShared(FOCUS_KEY, null);
   // D60: no cell is picked here. The bar's first frame in Grid mode gives the keyboard to the cell of
@@ -286,6 +295,58 @@ function jumpToCell(item) {
   if (state.zoom !== null && state.zoom !== item.slot) save({ ...state, zoom: null });
   requestFocus(item.ref.address);
   return true;
+}
+
+/** UX-10: the external Chat Mod (naruse/herdr-chat) by its published manifests: a focusable `chat` view
+ *  that also opens as a dialog (its New chat form), with its companion `chat-file`. A Mod named `chat`
+ *  alone (another project's) doesn't count. Its source is never read. */
+async function chatModReady() {
+  const manifest = async (mod) => {
+    try { return JSON.parse(await readTextFile(`${appHome()}/mods/${mod}/mod.json`) ?? "null"); } catch { return null; }
+  };
+  const chat = await manifest(CHAT_MOD);
+  return Boolean(chat?.focusable === true && chat.overlay?.kind === "dialog" && await manifest("chat-file"));
+}
+
+/** UX-10: whether a cell may show its terminal through the Chat Mod's view now. What the view supports
+ *  (agents, machines, systems) is the Chat Mod's; the Grid only keeps to what it sees through Herdr:
+ *  - an agent (Herdr's program table), its terminal live (`terminals()`), its folder known;
+ *  - no Chat Mod pane in the agent's tab (that pane's own Hide terminal and Close act on the tab);
+ *  - no other agent of the same kind (Herdr's `app` report, else its program) in the same folder on
+ *    the same machine: the Chat Mod falls back to a folder's newest session log when it can't find the
+ *    log a process writes, so it could show another agent's conversation (seen with Codex 0.174).
+ *  Otherwise the cell shows its terminal; its saved view stays. */
+function chatSafe(shell, list) {
+  if (shared(CHAT_KEY) !== true || !shell?.program?.agent || !shell.cwd) return false;
+  if (terminals().find((item) => item.address === shell.address)?.state !== "live") return false;
+  if (panes().some((pane) => pane.mod === CHAT_MOD && pane.tab === shell.tab)) return false;
+  const kind = shell.app ?? shell.program.key;
+  return !list.some((other) => other.address !== shell.address && other.program?.agent
+    && (other.app ?? other.program.key) === kind && (other.machine ?? null) === (shell.machine ?? null) && other.cwd === shell.cwd);
+}
+
+/** UX-10: the slots shown through the Chat Mod's view: view "chat" and safe (`chatSafe`), unless `held`. */
+function chatCells(state, list, held = () => false) {
+  const out = new Set();
+  state.cells.forEach((ref, slot) => {
+    if (ref?.view !== CHAT_VIEW || held(slot, ref)) return;
+    if (chatSafe(list.find((item) => item.address === ref.address && item.pane === ref.pane), list)) out.add(slot);
+  });
+  return out;
+}
+
+/** UX-10: whether a slot shows the Chat Mod's view in this tree. */
+const chatShown = (tree, slot) => findNode(tree, `tg-term-${slot}`)?.content?.mod === CHAT_MOD;
+
+/** UX-10: whether a terminal's chat view is on screen (not hidden, not behind a zoomed cell). */
+function chatBlockShown(tree, address) {
+  const walk = (node) => {
+    if (!node || node.hidden) return false;
+    if (node.content?.mod === CHAT_MOD && node.content.props?.terminal === address) return true;
+    if (node.type === "stack") return walk(node.children?.find((child) => child.id === node.active));
+    return (node.children ?? []).some(walk);
+  };
+  return walk(tree);
 }
 
 function cellName(ref, shell) {
@@ -427,6 +488,14 @@ export default class TerminalGrid extends View {
       return;
     }
     if (this.role !== "bar" || checking()) return;
+    // UX-10: the external Chat Mod, still there and still the one the Grid knows? Checked when the bar starts and
+    // once a minute (like herdr-git, D17), never on a render; every copy reads the answer from shared state.
+    const lookChat = (cx) => cx.spawn(async () => {
+      const ready = await chatModReady();
+      if (shared(CHAT_KEY) !== ready) setShared(CHAT_KEY, ready);
+    });
+    lookChat(cx);
+    cx.timer.every(60_000, lookChat);
     // The language chosen under the product's earlier name moves to the current key once (the bar is one
     // copy; every other copy reads the earlier key meanwhile, so all show the same language).
     cx.timer.after(1, () => i18n.adopt());
@@ -579,7 +648,14 @@ export default class TerminalGrid extends View {
     const isIntegratedGrid = integrated();
     const displayed = reconcile(state, list);
     const font = gridFont(state, Number(shared(BASE_KEY)) || Number(settings()?.font_size) || 14, viewport);
-    const want = isIntegratedGrid ? applyIntegratedGrid(tree, displayed, font) : applyGrid(tree, displayed);
+    // UX-10: a terminal shown as itself in its cell turns into its chat view only when the person asks for it
+    // (the header's Show as chat), never because the view became possible again: the Chat Mod's view takes the
+    // keyboard as it opens, which would pull the person's typing out of the cell they are in.
+    const asked = shared(CHAT_SHOW_KEY);
+    const fresh = asked && Date.now() - asked.at < 5000 ? asked.address : null;
+    const chat = chatCells(displayed, list, (slot, ref) => ref.address !== fresh && findNode(tree, `tg-term-${slot}`)?.content?.terminal === ref.address);
+    if (asked && (!fresh || chat.has(slotOf(displayed, fresh)))) setShared(CHAT_SHOW_KEY, null);
+    const want = isIntegratedGrid ? applyIntegratedGrid(tree, displayed, font, chat) : applyGrid(tree, displayed, chat);
     if (!want) return;
     const sig = signature(want);
     if (sig === signature(tree)) {
@@ -665,7 +741,8 @@ export default class TerminalGrid extends View {
     // A preset with no sizes saved: even cells, not the ones on screen.
     const sized = { ...shown, ratios: { ...shown.ratios, [shown.preset]: shown.ratios[shown.preset] ?? {} } };
     const font = gridFont(state, Number(shared(BASE_KEY)) || Number(settings()?.font_size) || 14, viewport);
-    const tree = integrated() ? applyIntegratedGrid(layout(), sized, font) : applyGrid(layout(), sized);
+    const chat = chatCells(shown, list);
+    const tree = integrated() ? applyIntegratedGrid(layout(), sized, font, chat) : applyGrid(layout(), sized, chat);
     if (tree) await writeLayout(tree, this);
     const first = visibleRows(shown).flat().map((slot) => shown.cells[slot]).find(Boolean);
     if (first) requestFocus(first.address);
@@ -995,9 +1072,13 @@ export default class TerminalGrid extends View {
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
-    if (!onGrid()) { this.follow = null; this.emptyAsked = null; dropEmptyAsk(); closeCellMenu(); return; }
+    if (!onGrid()) {
+      this.follow = null; this.emptyAsked = null; this.chatHold = null; dropEmptyAsk(); closeCellMenu();
+      if (shared(CHAT_FOCUS_KEY)) setShared(CHAT_FOCUS_KEY, null);
+      return;
+    }
     if (!now.pane) this.emptyAsked = null;
-    if (this.cellFocus) { this.lastCell = this.cellFocus; dropEmptyAsk(); }
+    if (this.cellFocus) { this.lastCell = this.cellFocus; this.chatHold = null; dropEmptyAsk(); if (shared(CHAT_FOCUS_KEY)) setShared(CHAT_FOCUS_KEY, null); }
     const follow = this.follow;
     if (follow) {
       const settled = !now.pane && now.terminal === follow.terminal && now.space === follow.space && now.tab === follow.tab;
@@ -1022,7 +1103,20 @@ export default class TerminalGrid extends View {
     // pane: that is no pick. D9-1 counts only while the cell still shows that terminal on screen (D37: a
     // smaller size or another cell zoomed hides it, and that is no pick either).
     const shown = cell && gridShells().some((shell) => shell.address === cell);
-    if (before === selection && !shown) { this.secureKeyboard(now); return; }
+    if (before === selection && !shown) {
+      // UX-10: the keyboard's cell turned into its chat view. Herdr puts the keyboard on the cell's hidden pane,
+      // and the view takes it into its own message box as it opens (the Chat Mod's): moving it to another cell
+      // could take it out of that box. Held while Herdr names that pane and the chat view stays on screen.
+      if (cell && chatBlockShown(layout(), cell)) {
+        this.chatHold = { pane: now.pane, address: cell };
+        setShared(CHAT_FOCUS_KEY, { address: cell, at: Date.now() });
+      }
+      const hold = this.chatHold;
+      if (hold?.pane === now.pane && chatBlockShown(layout(), hold.address)) return;
+      this.chatHold = null;
+      this.secureKeyboard(now);
+      return;
+    }
     const inGrid = gridShells();
     const changed = before !== selection;
     const target = inGrid.find((item) => item.address === now.terminal)
@@ -1215,9 +1309,21 @@ export default class TerminalGrid extends View {
   // ---- header ---------------------------------------------------------------------------
 
   cellActions(cell, ref, zoomed) {
+    // UX-10: Chat or Terminal by what the cell shows: back to the terminal from its chat view, or the chat view
+    // while the cell can show it (also for a cell whose saved view is chat but shows its terminal: a fallback).
+    const chat = chatShown(layout(), cell) && findNode(layout(), `tg-term-${cell}`)?.content?.props?.terminal === ref.address;
+    const list = shells();
+    const offer = chat || chatSafe(list.find((item) => item.address === ref.address && item.pane === ref.pane), list);
     return [
       ["go", "go", tx("grid.cell.go"), () => run(`terminal-grid.source-${ref.address}`)],
       ["swap", "swap", tx("grid.cell.replace"), () => openPicker(cell)],
+      ...(offer ? [["view", chat ? "terminal" : "chat", tx(chat ? "grid.cell.showTerminal" : "grid.cell.showChat"), () => {
+        const now = load();
+        if (now.cells[cell]?.address !== ref.address) return;
+        save(setView(now, cell, chat ? null : CHAT_VIEW));
+        if (chat) requestFocus(ref.address);   // back to the terminal: the keyboard follows once its block shows
+        else setShared(CHAT_SHOW_KEY, { address: ref.address, at: Date.now() });
+      }]] : []),
       ["zoom", zoomed ? "unzoom" : "zoom", zoomed ? tx("grid.cell.restore") : tx("grid.cell.maximize"), () => {
         save(toggleZoom(load(), cell));
         requestFocus(ref.address);
@@ -1317,15 +1423,23 @@ export default class TerminalGrid extends View {
 
   /** D54: the cell's menu (its actions, its name and color) at the pointer. */
   openCellMenu(cell, ref) {
-    setShared(MENU_KEY, openOverlay({ mod: MOD, kind: "popup", width: 236, height: 268, props: { role: "cell-actions", cell, terminal: ref.address } }));
+    const rows = this.cellActions(cell, ref, false).length;
+    setShared(MENU_KEY, openOverlay({ mod: MOD, kind: "popup", width: 236, height: 160 + rows * 27, props: { role: "cell-actions", cell, terminal: ref.address } }));
   }
 
-  header() {
+  header(cx) {
     const t = theme();
     const cell = props()?.cell;
     const state = load();
     const ref = state.cells[cell];
     if (!ref) return div().size_full().bg(t.background);
+    // UX-10: the bar's request for this cell's header to hold the keyboard (its terminal became a chat view), once.
+    const ask = shared(CHAT_FOCUS_KEY);
+    if (ask?.address === ref.address && ask.at !== this.chatAsked) {
+      this.chatAsked = ask.at;
+      setShared(CHAT_FOCUS_KEY, null);
+      if (onGrid()) cx.timer.after(1, () => { if (!this.dragFocus.is_focused()) this.dragFocus.focus(); });
+    }
     const shell = shells().find((item) => item.address === ref.address && item.pane === ref.pane);
     const active = focused()?.terminal === ref.address && !focused()?.pane;
     const zoomed = state.zoom === cell;
@@ -1579,7 +1693,7 @@ export default class TerminalGrid extends View {
       }
       return this.cellMenu();
     }
-    if (this.role === "header") return this.header();
+    if (this.role === "header") return this.header(cx);
     if (this.role === "empty") return this.empty(cx);
     return this.picker();
   }

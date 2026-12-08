@@ -32,6 +32,8 @@ export default {
   "grid.cell.maximize": "Maximize",
   "grid.cell.restore": "Restore",
   "grid.cell.unassign": "Unassign terminal (it keeps running)",
+  "grid.cell.showChat": "Show as chat (Chat Mod)",
+  "grid.cell.showTerminal": "Show the terminal",
   "grid.cell.actions": "Cell actions",
   "grid.back": "Back",
   "grid.drag.move": "Move here",

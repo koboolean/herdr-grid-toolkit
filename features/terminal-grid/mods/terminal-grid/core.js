@@ -3,7 +3,8 @@
 //
 // State (kept in Herdr's shared state, key STATE_KEY, saved by the app in shared.json):
 //   { preset: "rowsxcols", cells, removed, fonts, ratios, zoom, back }
-// A slot is null or a shell reference { address, pane, tab, space, machine }. The first
+// A slot is null or a shell reference { address, pane, tab, space, machine } (optional: label,
+// color, view). The first
 // rows*cols slots are on screen; the rest are remembered and come back with a bigger preset.
 // A reference is never trusted by its address alone: `reconcile` keeps it only while a live
 // pane with the same pane id still shows that terminal.
@@ -21,6 +22,10 @@ export const FONT_MAX = 32;
 export const GRID_CONTENT_ID = "tg-grid-content";
 export const DEFAULT_PRESET = "2x2";
 export const HEADER_PX = 30;
+/** UX-10: the external Chat Mod's public view ({ mod, props: { terminal } }), shown in a cell in place
+ *  of its terminal block when the cell's `view` is "chat" and the bar finds it safe (`chat` below). */
+export const CHAT_MOD = "chat";
+export const CHAT_VIEW = "chat";
 
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -87,12 +92,14 @@ export function cleanLabel(text) {
 }
 
 /** D54: a cell's own name and color, kept on its assignment (they move with it, go when it goes).
- *  Optional: states from before have neither. */
+ *  UX-10: its view the same way (`view: "chat"`; none = the terminal). Optional: states from before
+ *  have none of them. */
 function appearance(ref) {
   const out = {};
   const label = cleanLabel(ref?.label);
   if (label) out.label = label;
   if (CELL_COLORS.includes(ref?.color)) out.color = ref.color;
+  if (ref?.view === CHAT_VIEW) out.view = CHAT_VIEW;
   return out;
 }
 
@@ -118,6 +125,19 @@ export function setAppearance(state, slot, { label, color } = {}) {
   const kept = { ...ref };
   if (label !== undefined) { delete kept.label; if (label) kept.label = label; }
   if (color !== undefined) { delete kept.color; if (color) kept.color = color; }
+  next.cells[slot] = cleanRef(kept);
+  return next;
+}
+
+/** UX-10: how a slot's terminal is shown: "chat" (the external Chat Mod's view, when the bar can show
+ *  it) or anything else for the terminal itself. Only an assigned slot has a view. */
+export function setView(state, slot, view) {
+  const next = normalize(state);
+  const ref = next.cells[slot];
+  if (!ref) return next;
+  const kept = { ...ref };
+  delete kept.view;
+  if (view === CHAT_VIEW) kept.view = CHAT_VIEW;
   next.cells[slot] = cleanRef(kept);
   return next;
 }
@@ -198,9 +218,9 @@ export function assign(state, slot, ref) {
   if (!clean || !Number.isInteger(slot) || slot < 0 || slot >= SLOTS || state.removed?.includes(slot)) return state;
   const next = normalize(state);
   const from = slotOf(next, clean.address);
-  // D54: a terminal the Grid already shows keeps its name and color when it moves (a shell from the
-  // picker carries none).
-  if (from >= 0 && !clean.label && !clean.color) Object.assign(clean, appearance(next.cells[from]));
+  // D54: a terminal the Grid already shows keeps its name and color (UX-10: and its view) when it moves
+  // (a shell from the picker carries none).
+  if (from >= 0 && !clean.label && !clean.color && !clean.view) Object.assign(clean, appearance(next.cells[from]));
   if (from === slot) { next.cells[slot] = clean; return next; }
   const displaced = next.cells[slot];
   next.cells[slot] = clean;
@@ -305,7 +325,7 @@ export function missing(state, shells, waiting = () => false) {
 
 const FRAME = { border: { width: 1, color: "border" } };
 
-function cellNode(state, slot) {
+function cellNode(state, slot, chat) {
   const ref = state.cells[slot];
   const id = `tg-${state.preset}-cell-${slot}`;
   if (!ref) {
@@ -316,19 +336,21 @@ function cellNode(state, slot) {
   return { id, type: "column", min: 30, ...FRAME, background: "background", children: [
     { id: `tg-head-${slot}`, type: "block", size: { px: HEADER_PX },
       content: { mod: MOD, props: { role: "header", cell: slot, terminal: ref.address } } },
-    { id: `tg-term-${slot}`, type: "block", content: { terminal: ref.address } },
+    { id: `tg-term-${slot}`, type: "block",
+      content: chat.has(slot) ? { mod: CHAT_MOD, props: { terminal: ref.address } } : { terminal: ref.address } },
   ] };
 }
 
 /** The children of the grid node for a state: rows of cells. While a cell is zoomed, the
- *  other rows and cells are hidden, not removed, so their sizes survive. */
-export function gridChildren(state) {
+ *  other rows and cells are hidden, not removed, so their sizes survive. `chat`: the slots shown
+ *  through the Chat Mod's view (UX-10; the bar decides, the rest show their terminal). */
+export function gridChildren(state, chat = new Set()) {
   const st = normalize(state);
   const { cols } = dims(st.preset);
   return visibleRows(st).map(group => {
     const row = Math.floor(group[0] / cols);
     const children = group.map(slot => {
-      const node = cellNode(st, slot);
+      const node = cellNode(st, slot, chat);
       if (st.zoom !== null && st.zoom !== slot) node.hidden = true;
       return node;
     });
@@ -381,13 +403,13 @@ export function signature(tree) {
  *  outside the grid node is kept as it is; row and cell sizes the person dragged are kept by
  *  node id. Returns null when `tree` is not the grid layout: it must never be applied to
  *  another layout. */
-export function applyGrid(tree, state) {
+export function applyGrid(tree, state, chat = new Set()) {
   if (!tree || typeof tree !== "object" || tree.id !== ROOT_ID) return null;
   const next = clone(tree);
   const grid = gridNode(next);
   if (!grid) return null;
   const kept = state?.ratios?.[state.preset] ?? gridSizes(tree, state?.preset);
-  const children = gridChildren(state);
+  const children = gridChildren(state, chat);
   const sizeFor = node => kept[node.id.slice(`tg-${state?.preset}-`.length)];
   const applySizes = (nodes, expanded) => {
     const sizes = nodes.map(sizeFor);
@@ -511,7 +533,7 @@ export function profileChanged(state, profile, shells, waiting = () => false) {
     // Herdr writes sizes back as f32 (0.15 → 0.15000000596046448): compared rounded, or a profile just
     // applied would read as changed.
     const ratios = JSON.parse(JSON.stringify(live.ratios), (key, value) => typeof value === "number" ? Number(value.toPrecision(5)) : value);
-    return JSON.stringify({ ...profileGrid(live), ratios, cells: live.cells.map((ref) => ref && { address: ref.address, label: ref.label, color: ref.color }) });
+    return JSON.stringify({ ...profileGrid(live), ratios, cells: live.cells.map((ref) => ref && { address: ref.address, label: ref.label, color: ref.color, view: ref.view }) });
   };
   return view(state) !== view(profile.grid);
 }

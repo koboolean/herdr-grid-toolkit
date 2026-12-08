@@ -398,12 +398,12 @@ export function removeGrid(tree, layout = GIT_LAYOUT) {
 export const isIntegrated = (tree) => findNode(tree, STACK_ID)?.type === "stack";
 export const gridActive = (tree) => findNode(tree, STACK_ID)?.active === GRID_ID;
 
-export function applyIntegratedGrid(tree, state, font) {
+export function applyIntegratedGrid(tree, state, font, chat = new Set()) {
   if (!isIntegrated(tree)) return null;
   const draft = clone(tree);
   configureGrid(draft);
   configureToolbar(draft, gridActive(tree));
-  const next = applyGrid({ ...draft, id: ROOT_ID }, state);
+  const next = applyGrid({ ...draft, id: ROOT_ID }, state, chat);
   if (!next) return null;   // the stack is there but its grid node was removed by hand
   next.id = tree.id;
   if (font !== undefined) {
@@ -425,9 +425,9 @@ export function compactGridBar(tree) {
 
 /** Build the branch against live panes before exposing it. While normal mode is
  * active, keep the row/cell IDs and sizes but detach every terminal address. */
-export function setIntegratedMode(tree, state, active, font) {
+export function setIntegratedMode(tree, state, active, font, chat = new Set()) {
   const displayed = active ? state : { ...state, cells: [], zoom: null };
-  const next = applyIntegratedGrid(tree, displayed, active ? font : undefined);
+  const next = applyIntegratedGrid(tree, displayed, active ? font : undefined, active ? chat : new Set());
   if (!next) return null;
   findNode(next, STACK_ID).active = active ? GRID_ID : "main";
   configureToolbar(next, active);

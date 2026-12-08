@@ -119,7 +119,8 @@ function gridHarness(initial) {
     View: class {}, Button: { new: () => element }, h_flex: () => element, svg: () => element,
     props: () => ({ role: "bar", integrated: true }), theme: () => ({}), checking: () => false,
     layout: () => harness.tree,
-    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : key === "terminal-grid.cell-menu" ? harness.menu ?? null : key === gridCore.PROFILES_KEY ? harness.profiles ?? null : null,
+    shared: key => key === "layout" ? gridIntegration.GIT_LAYOUT : key === gridCore.STATE_KEY ? (harness.saved ? harness.state ?? state : null) : key === "terminal-grid.focus-empty" ? harness.emptyAsk ?? null : key === "terminal-grid.cell-menu" ? harness.menu ?? null : key === gridCore.PROFILES_KEY ? harness.profiles ?? null
+      : key === "terminal-grid.chat" ? harness.chat ?? null : key === "terminal-grid.show-chat" ? harness.showChat ?? null : null,
     openOverlay: (overlay) => harness.overlays.push(overlay),
     closeOverlay: (id) => harness.closed.push(id),
     setShared: (key, value) => {
@@ -128,10 +129,12 @@ function gridHarness(initial) {
       if (key === "terminal-grid.focus-empty") harness.emptyAsk = value;
       if (key === "terminal-grid.cell-menu") harness.menu = value;
       if (key === gridCore.PROFILES_KEY) harness.profiles = value;
+      if (key === "terminal-grid.show-chat") harness.showChat = value;
     },
     notify: notice => harness.notices.push(notice), run: (name, args) => { harness.runs.push([name, args]); },
     spaces: () => [{ id: shell.space, tabs: [{ id: shell.tab }] }, { id: ref(2).space, tabs: [{ id: ref(2).tab }] }],
-    panes: () => [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }, { terminal: ref(2).address, pane: ref(2).pane, tab: ref(2).tab }],
+    panes: () => harness.panes ?? [{ terminal: shell.address, pane: shell.pane, tab: shell.tab }, { terminal: ref(2).address, pane: ref(2).pane, tab: ref(2).tab }],
+    terminals: () => harness.terminals ?? [],
     machines: () => [],
     focused: () => harness.focus ?? null, settings: () => ({ font_size: 14 }), appWindow: () => ({ platform: "macos" }),
     exec: (_command, args) => {
@@ -4575,4 +4578,123 @@ test("D43/D48: a run that makes the lock between another run's takeover removing
   assert.equal(fs.existsSync(`${lock}.takeover`), false, "no takeover file left");
   b.unlock(held, lock);
   assert.equal(fs.existsSync(lock), false);
+});
+
+// ---- UX-10: the external Chat Mod's view in a cell -------------------------------------------------
+
+test("UX-10: a cell's view is saved on its assignment and moves, never carries over to another terminal", () => {
+  const { setView, CHAT_VIEW, profileChanged } = gridCore;
+  let state = assign(assign(normalize(), 0, ref(1)), 1, ref(2));
+  state = setView(state, 0, CHAT_VIEW);
+  assert.equal(state.cells[0].view, "chat");
+  assert.equal(normalize({ ...state, cells: [{ ...ref(1), view: "other" }] }).cells[0].view, undefined, "only chat is kept");
+  assert.equal(setView(state, 2, CHAT_VIEW).cells[2], null, "an empty cell has none");
+  // Moved (drag, swap, the picker moving it) it keeps its view; another terminal put in its place has none.
+  assert.equal(gridCore.swap(state, 0, 1).cells[1].view, "chat");
+  assert.equal(assign(state, 3, ref(1)).cells[3].view, "chat");
+  assert.equal(assign(state, 0, ref(5)).cells[0].view, undefined);
+  assert.equal(closeCell(state, 0).cells[0], null);
+  assert.equal(gridCore.clearCells(state).cells.some(Boolean), false);
+  assert.equal(setView(state, 0, null).cells[0].view, undefined);
+  // A profile tells a changed view from its own (its terminals live).
+  const live = [ref(1), ref(2)].map((r) => ({ ...r, machine: null }));
+  const profile = { grid: gridCore.profileGrid(state) };
+  assert.equal(profileChanged(state, profile, live), false);
+  assert.equal(profileChanged(setView(state, 0, null), profile, live), true);
+});
+
+test("UX-10: the layout shows the Chat Mod's view only for the cells the bar names; the rest stay terminal blocks", () => {
+  const state = gridCore.setView(assign(assign(normalize(), 0, ref(1)), 1, ref(2)), 1, gridCore.CHAT_VIEW);
+  const plain = { children: gridChildren(state) };
+  assert.deepEqual(findNode(plain, "tg-term-1").content, { terminal: "t2" }, "a saved chat view alone shows nothing new");
+  const shown = { children: gridChildren(state, new Set([1])) };
+  assert.deepEqual(findNode(shown, "tg-term-1").content, { mod: "chat", props: { terminal: "t2" } });
+  assert.deepEqual(findNode(shown, "tg-term-0").content, { terminal: "t1" });
+  assert.equal(findNode(shown, "tg-head-1").content.props.terminal, "t2", "the header stays the Grid's");
+});
+
+function chatGrid({ chat = true, panes, terminals } = {}) {
+  const grid = gridHarness(gridCore.setView(assign(normalize(), 0, ref(1)), 0, gridCore.CHAT_VIEW));
+  const agent = { key: "claude", name: "Claude Code", agent: true };
+  grid.chat = chat;
+  grid.panes = panes ?? [
+    { terminal: "t1", pane: "p1", tab: "tab1", cwd: "/work/a", app: "claude-code", program: agent },
+    { terminal: "t2", pane: "p2", tab: "tab2", cwd: "/work/b", app: "claude-code", program: agent },
+  ];
+  grid.terminals = terminals ?? [{ address: "t1", state: "live" }, { address: "t2", state: "live" }];
+  return grid;
+}
+const termContent = (grid) => findNode(grid.tree, "tg-term-0")?.content;
+const agentPane = (over) => ({ terminal: "t2", pane: "p2", tab: "tab2", cwd: "/work/a", app: "claude-code", program: { key: "claude", name: "Claude Code", agent: true }, ...over });
+
+test("UX-10: a cell saved as chat shows the Chat Mod's view when the Grid opens, its terminal otherwise", async () => {
+  const shown = chatGrid();
+  await shown.bar().command("enter", asyncCx(shown.clock));
+  assert.deepEqual(termContent(shown), { mod: "chat", props: { terminal: "t1" } });
+  // Terminal instead: no compatible Chat Mod, a plain shell, an ended terminal, a Chat Mod pane in the agent's tab
+  // (its own Hide terminal and Close act there), another agent of the same kind in the same folder (the Chat Mod
+  // could show that one's conversation), an unknown folder.
+  const cases = {
+    "no Chat Mod": chatGrid({ chat: false }),
+    "plain shell": chatGrid({ panes: [{ terminal: "t1", pane: "p1", tab: "tab1", cwd: "/work/a", program: { key: "shell", name: "zsh", shell: true, agent: false } }] }),
+    "ended": chatGrid({ terminals: [{ address: "t1", state: "exited" }] }),
+    "chat pane in its tab": chatGrid({ panes: [chatGrid().panes[0], { pane: "pc", mod: "chat", tab: "tab1" }] }),
+    "same kind, same folder": chatGrid({ panes: [chatGrid().panes[0], agentPane()] }),
+    "no folder": chatGrid({ panes: [{ ...chatGrid().panes[0], cwd: null }] }),
+  };
+  for (const [name, grid] of Object.entries(cases)) {
+    await grid.bar().command("enter", asyncCx(grid.clock));
+    assert.deepEqual(termContent(grid), { terminal: "t1" }, name);
+    assert.equal(normalize(grid.state ?? gridCore.setView(assign(normalize(), 0, ref(1)), 0, "chat")).cells[0].view, "chat", `${name}: the saved view stays`);
+  }
+  // Another kind of agent, or the same kind in another folder or on another machine, is no reason.
+  for (const other of [agentPane({ app: "codex", program: { key: "codex", agent: true } }), agentPane({ cwd: "/work/b" })]) {
+    const grid = chatGrid({ panes: [chatGrid().panes[0], other] });
+    await grid.bar().command("enter", asyncCx(grid.clock));
+    assert.equal(termContent(grid).mod, "chat");
+  }
+});
+
+test("UX-10: a terminal shown as itself turns into its chat view only when asked, not when the view becomes possible", async () => {
+  const grid = chatGrid({ chat: false });
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  await bar.command("enter", cx);
+  assert.deepEqual(termContent(grid), { terminal: "t1" });
+  grid.chat = true;                                   // the Chat Mod is back (or the other agent left)
+  await bar.sync(cx);
+  assert.deepEqual(termContent(grid), { terminal: "t1" }, "its view would take the person's typing");
+  grid.showChat = { address: "t1", at: grid.clock.now };   // the header's Show as chat
+  await bar.sync(cx);
+  assert.deepEqual(termContent(grid), { mod: "chat", props: { terminal: "t1" } });
+  await bar.sync(cx);
+  assert.equal(grid.showChat, null, "the request is spent once shown");
+  grid.chat = false;                                  // gone again: back to the terminal at once
+  await bar.sync(cx);
+  assert.deepEqual(termContent(grid), { terminal: "t1" });
+});
+
+test("UX-10: the Chat Mod is recognised by its published manifests, not by a Mod named chat", async () => {
+  const look = async (files) => {
+    const shares = {};
+    const Grid = loadMod("../features/terminal-grid/mods/terminal-grid/main.js", {
+      ...gridCore, ...gridIntegration,
+      View: class {}, props: () => ({ role: "bar" }), checking: () => false, appHome: () => "/home",
+      readTextFile: async (file) => files[file.replace("/home/mods/", "")] ?? null,
+      shared: (key) => shares[key] ?? null, setShared: (key, value) => { shares[key] = value; },
+      nextCommand: () => new Promise(() => {}),
+    });
+    const tasks = [];
+    const cx = { timer: { after: () => {}, every: () => {} }, spawn: (callback) => tasks.push(callback(cx)) };
+    new Grid().init(null, cx);
+    await tasks[0];   // the first look; the command loop never ends
+    return shares["terminal-grid.chat"];
+  };
+  const chat = '{ "place": "none", "title": "Chat", "focusable": true, "overlay": { "kind": "dialog", "width": 760, "height": 0.85 } }';
+  const file = '{ "place": "none" }';
+  assert.equal(await look({ "chat/mod.json": chat, "chat-file/mod.json": file }), true);
+  assert.equal(await look({ "chat/mod.json": chat }), false, "without its companion");
+  assert.equal(await look({ "chat/mod.json": '{ "place": "bottom", "title": "Chat" }', "chat-file/mod.json": file }), false, "another Mod named chat");
+  assert.equal(await look({ "chat/mod.json": "not json", "chat-file/mod.json": file }), false);
+  assert.equal(await look({}), false);
 });
