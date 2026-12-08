@@ -84,7 +84,7 @@ Herdr Grid Toolkit installs only its own parts: the Terminal Grid Mod, Machine L
 - **Repository:** [ukkiee/herdr-git](https://github.com/ukkiee/herdr-git)
 - **What the Toolkit does with it:** when it is installed and its Mod loads, `install` and `update` place its own views in the Grid Toolkit layout: its Changes (Commit) panel and Files in the side panel, its Log panel under the work area (closed at first), its branch selector between the Changes and Git buttons, and the Changes and Git buttons that open its panels. They follow the focused terminal or Grid cell, as herdr-git decides. Git itself (commit, push, pull, checkout, branches, worktrees, tags, its popup's menus, its data) is herdr-git's. `install git-tools` additionally integrates the Grid into herdr-git's own `git-tools` layout, only if you want that.
 - **Platforms and limits:** which platforms it supports is up to that project. On Windows (with Git for Windows) it can't read repositories in folders on the computer itself; folders on a connected machine work. That is herdr-git's limit.
-- **Applying it:** install it by its own README, then run the Toolkit's `./install.sh update all` (`.\install.ps1 update all`) once. When herdr-git is removed, its views hide themselves and the next `update` takes them out; reinstalled, a later `update` puts them back.
+- **Applying it:** install it by its own README. Its installer (`node install.mjs`) builds its own `git-tools` layout and switches to it; show Grid Toolkit again (`herdr-app do layout.switch '{"name":"grid-toolkit"}'`, or Cmd+Shift+L / Ctrl+Shift+L), then run the Toolkit's `./install.sh update all` (`.\install.ps1 update all`) once. When herdr-git is removed, its views hide themselves and the next `update` takes them out; reinstalled, a later `update` puts them back.
 
 ### herdr-usage-bar
 
@@ -105,7 +105,7 @@ Herdr Grid Toolkit installs only its own parts: the Terminal Grid Mod, Machine L
   - Its message box needs about 400 px; narrower, its send button is cut off (Enter still sends). Maximize the cell.
   - Opening a chat view starts short helper processes once for that view (`claude -p` with no saved session, or `codex app-server`), for example when a cell switches or moves. Its side chat asks the model and counts toward usage.
   - Its view takes the keyboard into its message box when it opens. When the cell that has the keyboard switches to chat, the cell's header holds the keyboard instead, so nothing reaches the hidden terminal: click the message box to type. Picking an agent shown as chat (the sidebar, its Terminal button's Peek → Go to) keeps the Grid like a terminal cell and its header holds the keyboard: click the message box to type. After unassigning a chat cell, click a cell to type again.
-- **Applying it:** install it by its own README (its Mods are what the Grid uses). The Toolkit notices it within a minute; no `update all` is needed.
+- **Applying it:** the Grid needs only its `chat` and `chat-file` Mods: copy those two folders from its `mods/` into Herdr's `mods/` (its README's full install also adds its own Chat layout, other Mods and a `keys.json` snippet; none of these are needed for chat cells, and an open herdr-chat pane keeps the cells on their terminals, see above). The Toolkit notices it within a minute; no `update all` is needed.
 
 ## Known Limitations
 

@@ -84,7 +84,7 @@ Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, 
 - **저장소:** [ukkiee/herdr-git](https://github.com/ukkiee/herdr-git)
 - **Toolkit의 호환 기능:** 설치되어 있고 그 Mod가 로드되면 `install`과 `update`가 그 뷰를 Grid Toolkit 레이아웃에 배치합니다. 사이드 패널의 Changes(커밋) 패널과 Files, 작업 영역 아래의 Log 패널(처음에는 닫힘), Changes와 Git 버튼 사이의 브랜치 선택기, 패널을 여는 Changes·Git 버튼입니다. 이 뷰는 herdr-git의 판단에 따라 포커스된 터미널이나 Grid 셀을 따릅니다. Git 기능 자체(커밋, 푸시, 풀, 체크아웃, 브랜치, 워크트리, 태그, 팝업 메뉴, 데이터)는 herdr-git의 것입니다. 원할 때만 `install git-tools`로 herdr-git 자체 `git-tools` 레이아웃에도 Grid를 통합합니다.
 - **지원 플랫폼과 제약:** 지원 플랫폼은 그 프로젝트가 정합니다. Windows(Git for Windows 필요)에서는 이 컴퓨터 폴더의 저장소를 읽지 못하며, 연결된 Machine의 폴더는 동작합니다. herdr-git의 제약입니다.
-- **적용 방법:** 그 README에 따라 설치한 뒤 Toolkit의 `./install.sh update all`(`.\install.ps1 update all`)을 한 번 실행합니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
+- **적용 방법:** 그 README에 따라 설치합니다. 그 설치기(`node install.mjs`)는 자체 `git-tools` 레이아웃을 만들고 그 레이아웃으로 전환하므로, Grid Toolkit을 다시 표시한 뒤(`herdr-app do layout.switch '{"name":"grid-toolkit"}'` 또는 Cmd+Shift+L / Ctrl+Shift+L) Toolkit의 `./install.sh update all`(`.\install.ps1 update all`)을 한 번 실행합니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
 
 ### herdr-usage-bar
 
@@ -105,7 +105,7 @@ Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, 
   - 입력창에는 약 400px이 필요합니다. 더 좁으면 전송 버튼이 잘립니다(Enter로는 전송됨). 셀을 확대하세요.
   - 채팅 화면이 열릴 때마다 그 화면을 위한 짧은 보조 프로세스가 한 번 실행됩니다(세션을 저장하지 않는 `claude -p` 또는 `codex app-server`). 예를 들어 셀을 전환하거나 옮길 때입니다. Side chat은 모델에 질문하므로 사용량에 포함됩니다.
   - 채팅 화면은 열릴 때 키보드를 입력창으로 가져갑니다. 키보드를 가진 셀을 채팅으로 바꾸면, 숨겨진 터미널로 입력이 가지 않도록 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅으로 보이는 Agent를 선택하면(사이드바, Terminal 버튼의 Peek에서 Go to) 터미널 셀처럼 Grid가 유지되고 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅 셀의 할당을 해제한 뒤에는 셀을 클릭해야 다시 입력할 수 있습니다.
-- **적용 방법:** 그 README에 따라 설치합니다(Grid가 쓰는 것은 그 Mod들입니다). Toolkit은 1분 안에 알아차리며 `update all`은 필요하지 않습니다.
+- **적용 방법:** Grid에 필요한 것은 그 `chat`과 `chat-file` Mod뿐입니다. 그 저장소 `mods/`의 두 폴더를 Herdr의 `mods/`에 복사하세요(README의 전체 설치는 자체 Chat 레이아웃, 다른 Mod, `keys.json` 키 설정도 추가하지만 채팅 셀에는 필요하지 않으며, herdr-chat 창이 열려 있으면 셀은 터미널로 표시됩니다. 위 참고). Toolkit은 1분 안에 알아차리며 `update all`은 필요하지 않습니다.
 
 ## 알려진 제약
 
