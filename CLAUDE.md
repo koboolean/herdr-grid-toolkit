@@ -97,8 +97,6 @@ D69: installer messages that name the layout shortcut name it for Windows and Li
 
 The suite runs on Windows too: use `fileURLToPath(new URL(...))`, never `.pathname` (it gives `/C:/...`); keep one PATH key in a child env (Windows spells it `Path`); Windows keeps no POSIX mode bits and creates symlinks only with Developer Mode or admin rights. Only tests that need `/bin/sh` or PowerShell may skip by platform.
 
-## Git policy (this repository)
-
 ## Verification policy
 
 - Linux: the optional Docker environment in `docker/` (Herdr via its official script, lavapipe, noVNC on 127.0.0.1:6080, `xdotool` and `herdr-gui shot` inside the container; see docker/README.md). It is a development aid, never an install path.
@@ -107,8 +105,13 @@ The suite runs on Windows too: use `fileURLToPath(new URL(...))`, never `.pathna
 - Never repeat a real Machine Login, type a password, or disconnect a machine to test.
 - Official Herdr APIs and documented commands only; when one is missing, record it (BLOCKED_UPSTREAM) instead of working around it.
 
-- `git add`, `commit` and `push` are allowed once the work is done and verified (`npm test` passes, and for Mod changes the installed copies pass `herdr-app check`); no separate approval is needed per commit.
-- Commit only files that belong to the current task; never sweep in someone's unrelated local changes. One commit per logical unit (e.g. docs separate from code fixes). Commit messages in English.
-- Never rewrite history: no force push, `reset` of published commits, `rebase` or amending pushed commits.
-- Creating tags or publishing releases needs the user's explicit approval.
+## Git policy (this repository)
+
+- All work happens on a branch made from the latest `origin/main` (`git fetch origin`, then `git switch -c <prefix>/<name> origin/main`): `feature/` new features, `fix/` defects, `refactor/` cleanups, `research/` investigations and experiments, `dev/` the development environment, `docs/` documentation, `release/` release preparation (`release/v0.6.0`). Names are lowercase English with hyphens and say what the work is; one branch holds one piece of related work. `main` only takes changes the user has reviewed and approved. Work that changes no file (an investigation) gets no branch and no commit.
+- Allowed without asking: making the work branch, `git add`, `commit`, and pushing that branch (`git push -u origin <branch>`), once the work is done and verified (`npm test` passes, and for Mod changes the installed copies pass `herdr-app check`). Then report the base `main` commit, the branch, the commit SHAs and the push, and wait for review.
+- Only with the user's approval: merging into `main`, pushing to `main`, merging a pull request, deleting a work branch, creating or pushing a tag, creating or changing a GitHub release, changing the version. A pull request is opened when the user asks for one or approves it.
+- Commit only files that belong to the current task; never sweep in, overwrite or delete someone's uncommitted changes. One commit per logical unit (e.g. docs separate from code fixes). Commit messages in English, with no `Co-Authored-By` line or other AI co-author mark.
+- Never rewrite history: no force push, no `reset` that drops work, no `rebase` or amending of pushed commits, no changing or deleting existing tags or releases, no deleting another work's branch.
+- Several machines (macOS, Windows, the Docker environment): different work uses different branches; one branch is not edited on two machines at once; another branch's changes are never merged in or overwritten unasked; where shared files could conflict, agree on the scope first.
+- Releases, once the user approves one: the approved branches go into `main`, then `release/vX.Y.Z` from it (version and stable install instructions, one release commit, pushed), into `main` as approved, an annotated tag, the GitHub release.
 - If verification fails or a serious defect is unresolved, do not commit or push; report instead.
