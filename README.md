@@ -64,7 +64,7 @@ It doesn't start agents or split one terminal into panes; it arranges the termin
 | Linux AMD64 and ARM64 (Ubuntu 24.04, X11) | Verified in Docker |
 | Native Linux desktops | Not verified |
 
-"Verified" means installed and used with real input on those machines; see [the verification history](docs/VERIFICATION.md). The Linux check runs in an optional Docker development environment ([docker/README.md](docker/README.md)); it isn't a way to install the Toolkit. Platforms not listed as verified may work but are not claimed.
+"Verified" means installed and used with real input on those machines; see [the verification history](docs/VERIFICATION.md). The Linux check runs in an optional Docker development environment ([docker/README.md](docker/README.md)); it isn't a way to install the Toolkit. Platforms not listed as verified may work but are not claimed. Installing from [Herdr's Gallery](#from-herdrs-gallery) was checked separately, by repeating its steps: on Windows 11 and on Linux ARM64 in Docker (copying, the layout in use, its keys, the Grid, the installer taking it over); on macOS the copied Mods' checks and the takeover only, not the layout in use; not on Linux AMD64.
 
 ## Requirements
 
@@ -97,10 +97,10 @@ No manual configuration is required when the agent can perform the documented in
 
 ### Manual installation
 
-For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.6.0` (the clone stays on that release, a "detached HEAD"; that is expected):
+For manual installation, see the [Installation Guide](INSTALL.md). The commands below install the latest stable release, `v0.7.0` (the clone stays on that release, a "detached HEAD"; that is expected):
 
 ```sh
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -108,7 +108,7 @@ cd herdr-grid-toolkit
 On Windows PowerShell:
 
 ```powershell
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -257,7 +257,7 @@ To update to the latest stable release (its tag is on the [releases page](https:
 cd herdr-grid-toolkit        # or the folder you cloned into, whatever its name
 git status                   # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.6.0          # the latest release's tag
+git checkout v0.7.0          # the latest release's tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 

@@ -64,7 +64,7 @@ Agent를 실행하거나 터미널 하나를 분할하는 도구가 아니라, �
 | Linux AMD64, ARM64 (Ubuntu 24.04, X11) | Docker에서 검증 |
 | 실제 Linux 데스크톱 | 검증하지 않음 |
 
-"검증"은 해당 환경에 설치하고 실제 입력으로 사용해 확인했다는 뜻입니다. 자세한 내용은 [검증 기록](docs/VERIFICATION.ko.md)을 참고하세요. Linux 검증은 선택 사항인 Docker 개발 환경([docker/README.md](docker/README.md))에서 했으며, Toolkit 설치 방법이 아닙니다. 검증하지 않은 플랫폼은 동작할 수도 있지만 지원한다고 보장하지 않습니다.
+"검증"은 해당 환경에 설치하고 실제 입력으로 사용해 확인했다는 뜻입니다. 자세한 내용은 [검증 기록](docs/VERIFICATION.ko.md)을 참고하세요. Linux 검증은 선택 사항인 Docker 개발 환경([docker/README.md](docker/README.md))에서 했으며, Toolkit 설치 방법이 아닙니다. 검증하지 않은 플랫폼은 동작할 수도 있지만 지원한다고 보장하지 않습니다. [Herdr Gallery에서 추가하기](#herdr-gallery에서-추가하기)는 그 절차를 재현해 따로 확인했습니다. Windows 11과 Docker의 Linux ARM64에서는 복사, 레이아웃 사용, 키, Grid, 설치기의 넘겨받기를, macOS에서는 복사한 Mod의 check와 넘겨받기만 확인했고(레이아웃 사용은 미확인), Linux AMD64는 확인하지 않았습니다.
 
 ## 요구 사항
 
@@ -97,10 +97,10 @@ AI Agent가 문서에 명시된 설치 절차를 수행할 수 있다면 직접 
 
 ### 직접 설치하기
 
-직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.6.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
+직접 설치하려면 [설치 가이드](INSTALL.ko.md)를 참고하세요. 아래 명령은 최신 안정 Release인 `v0.7.0`를 설치합니다(클론은 그 Release에 고정된 "detached HEAD" 상태이며 정상입니다).
 
 ```sh
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -108,7 +108,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -257,7 +257,7 @@ Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, 
 cd herdr-grid-toolkit        # 또는 Clone한 폴더(이름과 무관)
 git status                   # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.6.0          # 최신 Release의 Tag
+git checkout v0.7.0          # 최신 Release의 Tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 

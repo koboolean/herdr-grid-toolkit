@@ -25,13 +25,13 @@
 | Linux AMD64, ARM64(Ubuntu 24.04, X11; `install.sh`) | Docker에서 검증([docker/README.md](docker/README.md)) |
 | Intel macOS, 실제 Linux 데스크톱, PowerShell 7, cmd.exe | 검증하지 않음 |
 
-검증 목록에 없는 플랫폼도 동작할 수 있지만 보장하지 않습니다. [검증 이력](docs/VERIFICATION.ko.md)을 참고하세요.
+검증 목록에 없는 플랫폼도 동작할 수 있지만 보장하지 않습니다. [검증 이력](docs/VERIFICATION.ko.md)을 참고하세요. 이 표는 이 가이드의 설치기 기준이며, Herdr Gallery에서 추가하는 방식은 Windows 11과 Docker의 Linux ARM64에서 확인했고 macOS는 일부만 확인했습니다(README [플랫폼 지원](README.ko.md#플랫폼-지원)).
 
 아래의 Herdr 설정 폴더(`<HERDR_HOME>`)는 기본적으로 `~/.config/herdr-app`이며, Windows에서는 설치기가 `%APPDATA%\herdr-app`도 확인합니다. `HERDR_APP_HOME` 또는 `--home DIR`로 다른 폴더를 지정할 수 있습니다.
 
 ## 3. Herdr Grid Toolkit 설치
 
-`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.6.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
+`main` 브랜치(개발 중인 코드)가 아니라 최신 **Release**를 설치합니다. 최신 Release는 <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>에 있으며, 아래 명령은 `v0.7.0`를 사용합니다. 최신 Release의 Tag로 바꿔 사용하세요.
 
 ### 이미 설치되어 있다면
 
@@ -41,7 +41,7 @@
 cd herdr-grid-toolkit                 # 클론한 폴더
 git status                            # 직접 바꾼 내용이 있으면 먼저 commit 또는 stash하세요. 버리지 마세요
 git fetch --tags
-git checkout v0.6.0                   # 최신 Release의 Tag
+git checkout v0.7.0                   # 최신 Release의 Tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
 
@@ -56,7 +56,7 @@ Herdr Gallery에서 추가한 경우(`<HERDR_HOME>/layouts/grid-toolkit.json`과
 macOS:
 
 ```sh
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -64,7 +64,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -120,7 +120,7 @@ cd herdr-grid-toolkit
 ```text
 Herdr Grid Toolkit 설치가 완료되었습니다.
 
-- Herdr Grid Toolkit: 설치됨 (v0.6.0)
+- Herdr Grid Toolkit: 설치됨 (v0.7.0)
 
 현재 레이아웃: Grid Toolkit
 ```

@@ -25,13 +25,13 @@ This guide installs only the Toolkit itself: the Grid Toolkit layout, the Termin
 | Linux AMD64 and ARM64 (Ubuntu 24.04, X11; `install.sh`) | Verified in Docker ([docker/README.md](docker/README.md)) |
 | macOS on Intel, native Linux desktops, PowerShell 7, cmd.exe | Not verified |
 
-Platforms not listed as verified may work but are not claimed. See the [verification history](docs/VERIFICATION.md).
+Platforms not listed as verified may work but are not claimed. See the [verification history](docs/VERIFICATION.md). The table is for this guide's installer; adding the Toolkit from Herdr's Gallery was checked on Windows 11 and Linux ARM64 in Docker, on macOS in part (README, [Platform Support](README.md#platform-support)).
 
 The Herdr settings folder (`<HERDR_HOME>` below) is `~/.config/herdr-app` by default; on Windows the installer also looks at `%APPDATA%\herdr-app`. `HERDR_APP_HOME` or `--home DIR` chooses another one.
 
 ## 3. Install Herdr Grid Toolkit
 
-Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.6.0`. Replace it with the latest release's tag.
+Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.7.0`. Replace it with the latest release's tag.
 
 ### Already installed?
 
@@ -41,7 +41,7 @@ If `<HERDR_HOME>/herdr-grid-toolkit/manifest.json` exists, the Toolkit is instal
 cd herdr-grid-toolkit                 # the folder you cloned into
 git status                            # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.6.0                   # the latest release's tag
+git checkout v0.7.0                   # the latest release's tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
 
@@ -56,7 +56,7 @@ An install made under the earlier name (Herdr Koboolean Toolkit, `herdr-koboolea
 macOS:
 
 ```sh
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -64,7 +64,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.6.0 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.0 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -120,7 +120,7 @@ Report only what actually happened, for example:
 ```text
 Herdr Grid Toolkit installation complete.
 
-- Herdr Grid Toolkit: Installed (v0.6.0)
+- Herdr Grid Toolkit: Installed (v0.7.0)
 
 Active layout: Grid Toolkit
 ```
