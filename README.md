@@ -8,7 +8,7 @@ Cross-machine, cross-space terminal grids for [Herdr](https://github.com/herdrde
 
 ![Herdr Grid Toolkit: a 2×3 Grid of six spaces, with a chat view, agents' status, cell names and colors](docs/images/grid-toolkit.png)
 
-*A 2×3 Grid of six spaces: an agent shown as chat (herdr-chat), two agents' terminals with their status, and three shells, each cell with its own name and color, beside Herdr's sidebar. Sample projects; the sidebar's other spaces were renamed for the picture.*
+*A 2×3 Grid of six spaces: an agent shown as chat (herdr-chat, experimental), two agents' terminals with their status, and three shells, each cell with its own name and color, beside Herdr's sidebar. Sample projects; the sidebar's other spaces were renamed for the picture.*
 
 ## Features
 
@@ -20,7 +20,7 @@ Cross-machine, cross-space terminal grids for [Herdr](https://github.com/herdrde
 - **Agent status:** each cell shows Herdr's status for its agent, and the toolbar sums up which agents need you.
 - **Cell names and colors:** give a cell its own label and a color mark.
 - **Machine Login:** a sidebar button for each connected machine that needs a login.
-- **Optional chat view:** with [herdr-chat](https://github.com/naruse/herdr-chat) installed, an agent's cell can show its chat instead of its terminal.
+- **Chat view (experimental):** with [herdr-chat](https://github.com/naruse/herdr-chat) installed, an agent's cell can show its chat instead of its terminal. It isn't one of the supported compatible Mods; see its [limits](docs/USAGE.md#experimental-chat-view-herdr-chat).
 - **Safe installer:** backs up before every change and never overwrites files or layouts you edited; English and Korean.
 
 ## Installation
@@ -74,7 +74,6 @@ These are separate projects with their own installation, updates and licenses. T
 |---|---|---|
 | [herdr-git](https://github.com/ukkiee/herdr-git) by ukkiee | Places its Changes, Files, Log and branch views in the Grid Toolkit layout, following the focused cell | Run `update all` once after installing it; on Windows it can't read local folders (its limit) |
 | [herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar) by berkeatac | Nothing automatic: you add its block to the layout | Doesn't support Windows |
-| [herdr-chat](https://github.com/naruse/herdr-chat) by naruse | Lets an agent's cell switch to its chat view and back | Verified with Claude Code on macOS, and remote macOS agents from Windows; not for local agents on Windows (its limit) |
 
 ## Documentation
 

@@ -8,7 +8,7 @@
 
 ![Herdr Grid Toolkit: 여섯 Space의 2×3 Grid, 채팅 화면, Agent 상태, 셀 이름과 색](docs/images/grid-toolkit.png)
 
-*여섯 Space를 담은 2×3 Grid: 채팅으로 표시한 Agent(herdr-chat), 상태가 보이는 Agent 터미널 둘, Shell 셋, 셀마다 이름과 색, 그리고 Herdr 사이드바. 예시 프로젝트이며 사이드바의 다른 Space는 촬영을 위해 이름을 바꿨습니다.*
+*여섯 Space를 담은 2×3 Grid: 채팅으로 표시한 Agent(herdr-chat, 실험적), 상태가 보이는 Agent 터미널 둘, Shell 셋, 셀마다 이름과 색, 그리고 Herdr 사이드바. 예시 프로젝트이며 사이드바의 다른 Space는 촬영을 위해 이름을 바꿨습니다.*
 
 ## 기능
 
@@ -20,7 +20,7 @@
 - **Agent 상태:** 셀마다 Herdr가 알려 주는 Agent 상태를 표시하고, 툴바가 입력이 필요한 Agent를 모아 보여 줍니다.
 - **셀 이름과 색:** 셀에 자체 이름과 색 표시를 붙입니다.
 - **Machine Login:** 로그인이 필요한 연결된 Machine마다 사이드바에 버튼을 표시합니다.
-- **선택적 채팅 화면:** [herdr-chat](https://github.com/naruse/herdr-chat)을 설치하면 Agent 셀을 터미널 대신 채팅 화면으로 볼 수 있습니다.
+- **채팅 화면(실험적):** [herdr-chat](https://github.com/naruse/herdr-chat)을 설치하면 Agent 셀을 터미널 대신 채팅 화면으로 볼 수 있습니다. 지원하는 호환 Mod에는 포함되지 않습니다. [제약](docs/USAGE.ko.md#실험적-기능-채팅-화면-herdr-chat)을 참고하세요.
 - **안전한 설치기:** 변경 전마다 백업하고 직접 수정한 파일과 레이아웃을 덮어쓰지 않습니다. 영어와 한국어를 지원합니다.
 
 ## 설치
@@ -74,7 +74,6 @@ cd herdr-grid-toolkit
 |---|---|---|
 | [herdr-git](https://github.com/ukkiee/herdr-git) (ukkiee) | Changes, Files, Log, 브랜치 화면을 Grid Toolkit 레이아웃에 배치하고 포커스된 셀을 따라가게 함 | 설치 후 `update all`을 한 번 실행. Windows에서는 로컬 폴더를 읽지 못함(그 프로젝트의 제약) |
 | [herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar) (berkeatac) | 자동으로 하는 일 없음: 사용자가 레이아웃에 블록을 추가 | Windows 미지원 |
-| [herdr-chat](https://github.com/naruse/herdr-chat) (naruse) | Agent 셀을 채팅 화면으로 바꾸고 되돌림 | macOS의 Claude Code, Windows에서 원격 macOS Agent로 검증. Windows 로컬 Agent는 미지원(그 프로젝트의 제약) |
 
 ## 문서
 
