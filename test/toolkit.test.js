@@ -4539,3 +4539,235 @@ test("UX-08: the language is a Toolkit setting in the Grid toolbar, reachable wi
   const menu = renderTexts(GRID, "cell-actions", new Map());
   assert.equal(menu.texts.includes("English") || menu.texts.includes("Language"), false);
 });
+
+// ---- UX-09: Herdr's Chat example layout, optional ---------------------------------------------------
+// The shape of herdr.dev/layouts/herdrdev/chat as the Toolkit judges it (written here, not its file):
+// a top bar over sidebar, feed and a thread column whose Mod heading stands above the tab's terminals.
+const chatBlock = (id, role, px) => ({ id, type: "block", ...(px && { size: { px } }), content: { mod: "chat", props: { role } } });
+const chatLayout = () => ({
+  id: "root", type: "column", titlebar: "none", font_size: 11,
+  children: [
+    { ...chatBlock("top", "top", 39), window_drag: true },
+    { id: "body", type: "row", resizable: false, children: [
+      chatBlock("sidebar", "sidebar", 210), chatBlock("feed", "feed", 440),
+      { id: "thread", type: "column", children: [
+        chatBlock("thread-title", "thread", 65),
+        { id: "terminals", type: "block", content: { tab: "active", pane: { gap: 5, header: { content: { mod: "chat", props: { role: "pane" } }, height: 32 } } } },
+      ] },
+    ] },
+  ],
+});
+/** A home with the Chat layout and its Mod as a person installed them. */
+function withChat(t) {
+  const s = standalone(t);
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), JSON.stringify(chatLayout(), null, 2));
+  fs.mkdirSync(path.join(s.home, "mods", "chat"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "mods", "chat", "main.js"), "// Chat's own Mod\n");
+  fs.writeFileSync(path.join(s.home, "mods", "chat", "mod.json"), '{"place":"none"}');
+  const chatMod = () => [fs.readFileSync(path.join(s.home, "mods", "chat", "main.js"), "utf8"), fs.readFileSync(path.join(s.home, "mods", "chat", "mod.json"), "utf8")];
+  return { ...s, chatMod };
+}
+
+test("UX-09: a layout with a heading and no tab bar: the Grid takes the thread, feed and sidebar stay, and it comes out whole", () => {
+  const chat = chatLayout();
+  assert.throws(() => installGrid(chat, "chat"), /active-tab block/, "only where the installer says the layout is headed");
+  const tree = installGrid(chat, "chat", { headed: true });
+  assert.deepEqual(chat, chatLayout(), "the given tree is not changed");
+  // Everything outside the thread column is as it was.
+  assert.deepEqual(tree.children[0], chat.children[0]);
+  assert.deepEqual(findNode(tree, "body").children.slice(0, 2), chat.children[1].children.slice(0, 2));
+  const thread = findNode(tree, "thread");
+  assert.deepEqual(thread.children.map((c) => [c.id, c.type]), [["toolkit-head", "row"], ["tg-git-terminal-mode", "stack"]]);
+  const [head, stack] = thread.children;
+  assert.deepEqual(head.size, { px: 65 }, "the heading's height");
+  assert.deepEqual(head.children.map((c) => c.id), ["tg-tab-mode", "tg-bar"]);
+  assert.deepEqual(head.children[0].children.map((c) => c.id), ["thread-title", "tg-grid-toolbar"]);
+  assert.deepEqual(head.children[0].children[0], chat.children[1].children[2].children[0], "Chat's title block itself");
+  assert.equal(head.children[0].active, "thread-title");
+  assert.equal(head.children[0].size, undefined, "the title fills the row beside the 60 px buttons");
+  assert.deepEqual(head.children[1].content.props, { role: "bar", integrated: true, head: true });
+  assert.equal(head.children[0].children[1].window_drag, undefined, "Chat's title doesn't drag the window: nor does the toolbar");
+  assert.deepEqual(stack.children.map((c) => c.id), ["terminals", "tg-grid"]);
+  assert.equal(stack.active, "terminals");
+  assert.deepEqual(stack.children[0], chat.children[1].children[2].children[1], "Chat's terminals block itself");
+  assert.equal(findNode(tree, "tg-top-meter"), null);
+  assert.equal(findNode(tree, "toolkit-status"), null);
+  assert.equal(gridIntegration.threadHead(tree).id, "thread-title");
+  assert.equal(gridIntegration.threadHead(chat).id, "thread-title");
+  assert.equal(gridIntegration.threadHead(original), null, "git-tools has a tab bar, not a heading");
+
+  // Grid mode: the Grid in the terminals' place, its toolbar in the title's; back: both as they were.
+  const state = assign(setPreset(normalize(), "2x2"), 0, ref(1));
+  const on = setIntegratedMode(tree, state, true, 9);
+  assert.ok(gridActive(on));
+  assert.equal(findNode(on, "tg-tab-mode").active, "tg-grid-toolbar");
+  assert.equal(on.font_size, 9);
+  assert.ok(JSON.stringify(on).includes('"terminal":"t1"'));
+  assert.deepEqual(findNode(on, "feed"), findNode(chat, "feed"));
+  const off = setIntegratedMode(on, state, false);
+  assert.equal(findNode(off, "tg-git-terminal-mode").active, "terminals");
+  assert.equal(findNode(off, "tg-tab-mode").active, "thread-title");
+  assert.equal(off.font_size, 11, "Chat's own font back");
+  assert.equal(applyIntegratedGrid(off, state) !== null, true);
+
+  assert.throws(() => installGrid(tree, "chat", { headed: true }), /ID conflict/, "never twice");
+  assert.deepEqual(removeGrid(tree, "chat"), chat, "out again: Chat's layout exactly");
+  assert.deepEqual(removeGrid(on, "chat"), chat, "also from Grid mode, font included");
+  // A heading resized since keeps its height.
+  const tall = JSON.parse(JSON.stringify(tree));
+  findNode(tall, "toolkit-head").size = { px: 80 };
+  assert.deepEqual(findNode(removeGrid(tall, "chat"), "thread-title").size, { px: 80 });
+  // No heading above the terminals: refused.
+  const bare = chatLayout();
+  findNode(bare, "thread").children.shift();
+  assert.throws(() => installGrid(bare, "chat", { headed: true }), /active-tab block/);
+});
+
+test("UX-09: in a heading the toolbar and mode buttons draw no Files/Changes or window buttons", () => {
+  const GRID = "../features/terminal-grid/mods/terminal-grid/main.js";
+  const windows = { appWindow: () => ({ platform: "windows", buttons: true, active: true, visible: true }) };
+  const ids = (r) => r.calls.filter(([name]) => name === "id").map(([, id]) => id);
+  const tab = renderTexts(GRID, "controls", new Map(), { integrated: false }, windows);
+  assert.ok(tab.texts.includes("Files") && "tg-window-close" in tab.clicks, "a tab bar's toolbar has them");
+  const head = renderTexts(GRID, "controls", new Map(), { integrated: false, head: true }, windows);
+  assert.equal(head.texts.includes("Files") || head.texts.includes("Changes"), false);
+  assert.equal("tg-window-close" in head.clicks, false);
+  for (const id of ["tg-presets", "tg-profiles", "tg-fill", "tg-even-cells", "tg-clear-cells", "tg-settings"]) assert.ok(id in head.clicks, id);
+  assert.ok(ids(head).includes("tg-bar-fixed"));
+  const bar = renderTexts(GRID, "bar", new Map(), { head: true });
+  bar.clicks["tg-grid-mode"](null, bar.cx);
+  assert.deepEqual(bar.runs, [["terminal-grid.toggle"]]);
+});
+
+test("UX-09 installer: install all and update all take an installed Chat layout once; nothing of Chat's own changes", (t) => {
+  const s = withChat(t);
+  const mod = s.chatMod();
+  let r = s.run("install", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /chat: the Terminal Grid is in Herdr's Chat layout/);
+  const tree = s.read("layouts/chat.json");
+  assert.deepEqual(removeGrid(tree, "chat"), chatLayout(), "only the Toolkit's nodes were added");
+  assert.deepEqual(findNode(tree, "thread").children.map((c) => c.id), ["toolkit-head", "tg-git-terminal-mode"]);
+  assert.equal(JSON.stringify(tree).includes("toolkit-machine-login"), false, "no Spaces list: no Machine Login block");
+  assert.deepEqual(s.chatMod(), mod, "Chat's Mod is never written");
+  const keys = s.read("keys.json");
+  assert.equal(keys["layout:chat"][ARROW], "terminal-grid.direction-left-pane");
+  assert.equal(keys["layout:chat"]["cmd-w"], "terminal-grid.safe-tab-close");
+  assert.ok(Object.values(keys["layout:chat"]).includes("terminal-grid.toggle"));
+  assert.ok(s.manifest().features.chat.keys.length >= 3);
+  assert.equal(s.manifest().features["machine-login"].slots.includes("chat"), false);
+  assert.ok(gridIntegration.isIntegrated(s.read("layouts/grid-toolkit.json")), "the Toolkit layout as always");
+  // Again, and again: the same files, no new backup (the first repeat only lists the install's backup).
+  assert.equal(s.run("update", "all").status, 0);
+  const before = snapshot(s.home);
+  for (const command of ["update", "install", "update"]) {
+    r = s.run(command, "all");
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /Chat layout/);
+    assert.deepEqual(snapshot(s.home), before, `${command} all changed nothing`);
+  }
+  assert.match(s.run("status").stdout, /^chat\s+installed /m);
+  assert.match(s.run("uninstall", "terminal-grid").stderr, /Remove the chat integration first/);
+});
+
+test("UX-09 installer: Chat installed later is taken by update all; a fresh copy of its layout gets the Grid again", (t) => {
+  const s = standalone(t);
+  assert.equal(s.run("install", "all").status, 0);
+  assert.equal("chat" in s.manifest().features, false, "no Chat: nothing about it");
+  assert.equal(s.read("keys.json")["layout:chat"], undefined);
+  assert.match(s.run("status").stdout, /^chat\s+not installed \(optional/m);
+  assert.equal(s.run("update", "all").status, 0);
+  const noChat = snapshot(s.home);
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(snapshot(s.home), noChat);
+  let r = s.run("install", "chat");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Install Herdr's Chat layout first/);
+  assert.deepEqual(snapshot(s.home), noChat, "named without Chat: stopped before any write");
+  // The layout alone, without its Mod, is not Chat.
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), JSON.stringify(chatLayout()));
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(s.read("layouts/chat.json"), chatLayout());
+  fs.mkdirSync(path.join(s.home, "mods", "chat"));
+  fs.writeFileSync(path.join(s.home, "mods", "chat", "main.js"), "// Chat\n");
+  assert.match(s.run("status").stdout, /^chat\s+Chat layout here, Grid not in it yet/m);
+  r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(gridIntegration.isIntegrated(s.read("layouts/chat.json")));
+  const keys = s.read("keys.json");
+  // Chat installed again over it (its own file back): the Grid goes in again, keys not doubled.
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), JSON.stringify(chatLayout()));
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(removeGrid(s.read("layouts/chat.json"), "chat"), chatLayout());
+  assert.deepEqual(s.read("keys.json"), keys);
+  assert.equal(s.manifest().features.chat.keys.length, Object.keys(keys["layout:chat"]).length);
+});
+
+test("UX-09 installer: uninstall chat gives the layout back and stays out; Chat removed drops only the Toolkit's keys", (t) => {
+  const s = withChat(t);
+  const mod = s.chatMod();
+  assert.equal(s.run("install", "all").status, 0);
+  const toolkit = s.read("layouts/grid-toolkit.json");
+  let r = s.run("uninstall", "chat");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.read("layouts/chat.json"), chatLayout(), "Chat's layout as it was");
+  assert.equal(s.read("keys.json")["layout:chat"], undefined);
+  assert.deepEqual(s.read("keys.json").global, { [ARROW]: "pane.go:left", "cmd-w": "tab.close" });
+  assert.equal("chat" in s.manifest().features, false);
+  assert.deepEqual(s.read("layouts/grid-toolkit.json"), toolkit, "the Toolkit layout untouched");
+  assert.deepEqual(s.chatMod(), mod);
+  assert.ok(s.has("mods/terminal-grid/main.js"));
+  // Taken out on purpose: update all leaves it out until it is named.
+  assert.equal(s.run("update", "all").status, 0);
+  assert.deepEqual(s.read("layouts/chat.json"), chatLayout());
+  assert.match(s.run("status").stdout, /^chat\s+removed from the Chat layout/m);
+  assert.equal(s.run("install", "chat").status, 0);
+  assert.ok(gridIntegration.isIntegrated(s.read("layouts/chat.json")));
+  assert.equal(s.manifest().declined, undefined);
+  // A hand edit elsewhere in the integrated layout survives the Grid going out.
+  const edited = s.read("layouts/chat.json");
+  findNode(edited, "feed").size = { px: 500 };
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), JSON.stringify(edited));
+  assert.equal(s.run("uninstall", "chat").status, 0);
+  assert.deepEqual(findNode(s.read("layouts/chat.json"), "feed").size, { px: 500 });
+  assert.equal(s.run("install", "chat").status, 0);
+  // Chat removed by the person: the next update forgets it and keeps everything else.
+  fs.rmSync(path.join(s.home, "layouts", "chat.json"));
+  fs.rmSync(path.join(s.home, "mods", "chat"), { recursive: true });
+  r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Chat layout is no longer here/);
+  assert.equal("chat" in s.manifest().features, false);
+  assert.equal(s.read("keys.json")["layout:chat"], undefined);
+  assert.equal(s.has("layouts/chat.json"), false, "never made again");
+  assert.deepEqual(s.read("layouts/grid-toolkit.json"), toolkit);
+  assert.equal(s.run("update", "all").status, 0);
+  // Everything removed while Chat is integrated: its layout is given back too.
+  const again = withChat(t);
+  assert.equal(again.run("install", "all").status, 0);
+  r = again.run("uninstall", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(again.read("layouts/chat.json"), chatLayout());
+  assert.equal(again.has("mods/terminal-grid/main.js"), false);
+});
+
+test("UX-09 installer: another layout named chat, or one with a Grid the Toolkit didn't put in, is left alone", (t) => {
+  const s = standalone(t);
+  fs.mkdirSync(path.join(s.home, "mods", "chat"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "mods", "chat", "main.js"), "// a Mod\n");
+  // The person's own layout under that name (Herdr's sheet main here): not Chat.
+  const other = fs.readFileSync(path.join(s.home, "layouts", "main.json"), "utf8");
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), other);
+  assert.equal(s.run("install", "all").status, 0);
+  assert.equal(fs.readFileSync(path.join(s.home, "layouts", "chat.json"), "utf8"), other);
+  assert.equal("chat" in s.manifest().features, false);
+  assert.equal(s.run("install", "chat").status, 1);
+  // Chat with a Grid in it that this manifest doesn't know: said, not touched, and the run goes on.
+  const foreign = JSON.stringify(installGrid(chatLayout(), "chat", { headed: true }));
+  fs.writeFileSync(path.join(s.home, "layouts", "chat.json"), foreign);
+  const r = s.run("update", "all");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /the Grid was not put in/);
+  assert.equal(fs.readFileSync(path.join(s.home, "layouts", "chat.json"), "utf8"), foreign);
+  assert.equal("chat" in s.manifest().features, false);
+});
