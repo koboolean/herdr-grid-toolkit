@@ -144,7 +144,7 @@ The repository's `grid-toolkit/` folder is laid out for [Herdr's Gallery](https:
 | The Grid in herdr-git's git-tools layout, herdr-git's panels | No | Yes (`install git-tools`, panels when herdr-git is installed) |
 | Backups, update, status, uninstall, restore | No: delete the files to remove it | Yes |
 
-Already installed with the installer? Don't add it again from the Gallery: the names are taken, and renamed copies don't work. To update a Gallery copy, or to have the installer manage it, run `install all` from a clone: it takes over the layout and Mods while they are as the Gallery added them (a layout you changed stays yours and the installer stops; see [Updating](#updating)).
+Already installed with the installer? Don't add it again from the Gallery; update it with `update all` (see [Updating](#updating)). Herdr's Gallery steps never overwrite: on a name already there they add renamed copies, which the Toolkit doesn't support (its Mods find their blocks and commands by their own names). Herdr offers no way for an entry to check what is installed first; the recipe asks the agent to stop instead. To update a Gallery copy, or to have the installer manage it, run `install all` from a clone: it takes over the layout and Mods while they are as the Gallery added them (a layout you changed stays yours and the installer stops; see [Updating](#updating)).
 
 ## Getting Started
 
