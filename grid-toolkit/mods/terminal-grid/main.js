@@ -72,6 +72,12 @@ const EMPTY_FOCUS_KEY = "terminal-grid.focus-empty";
 const MENU_KEY = "terminal-grid.cell-menu";
 /** D19: how the Git buttons show in the top row ("labels" | "icons" | "hidden"), set by the row meter. */
 const ROOM_KEY = "terminal-grid.top-room";
+/** D75: the row meter's copy and the width it last measured (owner: that copy, released in its close()).
+ *  The meter measures only when its size changes, but Git blocks that come (`update all` after herdr-git)
+ *  or go don't change it: their copies ask it to measure again (`remeasureRow`), or the room stays as it
+ *  was without them ("hidden") and the Git button stays at 0 px until the window is resized. */
+let rowMeter = null;
+const remeasureRow = () => rowMeter?.copy.measureRow(rowMeter.width);
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
 
@@ -515,6 +521,7 @@ export default class TerminalGrid extends View {
           const draws = this.gitMod && this.drawsGit();
           if (draws && !px) run("layout.resize", { id: this.gitBlock(), px: this.gitBlock() === GIT_BUTTONS ? 150 : 60 });
           else if (!draws) this.fitGit(0);
+          remeasureRow();   // D75: the row's room with these blocks (or without them) known
           cx.notify();
         }
         // herdr-git's branch widget (D21) shows only while its Mod is there (authored hidden); the Changes
@@ -571,6 +578,9 @@ export default class TerminalGrid extends View {
   async close() {
     if (layoutWrite?.owner === this) layoutWrite = null;
     if (drag?.owner === this) drag = null;
+    if (rowMeter?.copy === this) rowMeter = null;
+    // D75: a Git block going (herdr-git's integration taken out) gives its room back.
+    else if (this.role === "git" && !checking()) remeasureRow();
     // D61: a menu closed any way (Esc, a click beside it, Save) takes its id out of the shared key.
     if (this.role === "cell-actions" && props()?.overlay && shared(MENU_KEY) === props().overlay) setShared(MENU_KEY, null);
   }
@@ -992,6 +1002,7 @@ export default class TerminalGrid extends View {
    *  the mode buttons' block resized (0 px or its width), the Git buttons told through shared state. */
   measureRow(width) {
     if (checking() || width <= 0) return;
+    rowMeter = { copy: this, width };
     const tree = layout();
     const zoom = Number(settings()?.zoom) || 1;
     const enabled = shared("workspace.panels") ?? ["files", "changes"];

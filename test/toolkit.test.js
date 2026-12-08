@@ -4891,3 +4891,48 @@ test("UX-11: in a layout added from the Gallery the Grid bar sets its keys once,
   // keys.json that isn't JSON is the person's to fix.
   assert.deepEqual((await start({ "/home/keys.json": "{ nope" })).writes, []);
 });
+
+test("D75: Git blocks that come after the row was measured get their room at once, and give it back when they go", async () => {
+  const before = installGrid(gridIntegration.toolkitBase(), "grid-toolkit");
+  const after = gridIntegration.addGitPanels(installGrid(gridIntegration.toolkitBase(), "grid-toolkit"), gitSourceOf(WINDOWS("git-tools.pre-dock.json"))).tree;
+  assert.ok(findNode(after, "tg-git-log-button"), "the Git button has its own block");
+  // As a first measure without them left the blocks: 0 px.
+  for (const id of ["tg-git-buttons", "tg-git-log-button"]) findNode(after, id).size = { px: 0 };
+  let tree = before, role = { role: "measure", axis: "row" };
+  const runs = [], store = { "workspace.panels": ["files", "changes"] };
+  const element = new Proxy({}, { get: () => () => element });
+  const View = loadMod("../grid-toolkit/mods/terminal-grid/main.js", {
+    ...gridCore, ...gridIntegration, Date, JSON, Math, Map, Set, Number, String, Array, Object, Boolean, Promise, Error,
+    View: class {}, Button: { new: () => element }, div: () => element, svg: () => element, h_flex: () => element, v_flex: () => element,
+    props: () => role, theme: () => ({}), checking: () => false, layout: () => tree,
+    shared: (key) => store[key] ?? null, setShared: (key, value) => { store[key] = value; },
+    settings: () => ({ zoom: 1 }), appWindow: () => ({ platform: "macos", buttons: false }), appHome: () => "/h",
+    readTextFile: (file) => Promise.resolve(file === "/h/mods/git-tools/mod.json" ? "{}" : null),
+    run: (name, args) => runs.push([name, args]),
+  });
+  const cx = () => { const tasks = []; return { tasks, notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => tasks.push(fn({ notify() {} })) }; };
+  const meter = new View();
+  meter.init({}, cx());
+  meter.measureRow(1400);
+  assert.equal(store["terminal-grid.top-room"], "hidden", "no Git blocks when the row was first measured");
+  // `update all` puts herdr-git's blocks in; the meter's size doesn't change, the Git button's copy starts.
+  tree = after;
+  role = { role: "git", part: "log" };
+  const git = new View(), started = cx();
+  git.init({}, started);
+  await Promise.all(started.tasks);
+  assert.equal(store["terminal-grid.top-room"], "labels", "measured again with the Git blocks in");
+  assert.ok(runs.some(([name, args]) => name === "layout.resize" && args.id === "tg-git-log-button" && args.px > 0), "the Git button gets its room back");
+  // Taken out again: its copy goes and the row is measured without it.
+  tree = before;
+  await git.close();
+  assert.equal(store["terminal-grid.top-room"], "hidden");
+  // The meter's own copy going releases what it holds: nothing measures through it afterwards.
+  await meter.close();
+  runs.length = 0;
+  tree = after;
+  const later = new View(), next = cx();
+  later.init({}, next);
+  await Promise.all(next.tasks);
+  assert.equal(store["terminal-grid.top-room"], "hidden", "no meter: nothing measured until the next one does");
+});
