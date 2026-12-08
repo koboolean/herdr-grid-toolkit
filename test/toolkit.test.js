@@ -4639,6 +4639,8 @@ test("UX-10: a cell saved as chat shows the Chat Mod's view when the Grid opens,
     "plain shell": chatGrid({ panes: [{ terminal: "t1", pane: "p1", tab: "tab1", cwd: "/work/a", program: { key: "shell", name: "zsh", shell: true, agent: false } }] }),
     "ended": chatGrid({ terminals: [{ address: "t1", state: "exited" }] }),
     "chat pane in its tab": chatGrid({ panes: [chatGrid().panes[0], { pane: "pc", mod: "chat", tab: "tab1" }] }),
+    // D73: anywhere, since the view's Close chat (an ended agent) closes the focused Chat Mod pane of any tab.
+    "chat pane in another tab": chatGrid({ panes: [chatGrid().panes[0], { pane: "pc", mod: "chat", tab: "tab9" }] }),
     "same kind, same folder": chatGrid({ panes: [chatGrid().panes[0], agentPane()] }),
     "no folder": chatGrid({ panes: [{ ...chatGrid().panes[0], cwd: null }] }),
   };
@@ -4697,4 +4699,26 @@ test("UX-10: the Chat Mod is recognised by its published manifests, not by a Mod
   assert.equal(await look({ "chat/mod.json": '{ "place": "bottom", "title": "Chat" }', "chat-file/mod.json": file }), false, "another Mod named chat");
   assert.equal(await look({ "chat/mod.json": "not json", "chat-file/mod.json": file }), false);
   assert.equal(await look({}), false);
+});
+
+test("D74: picking the agent a chat cell shows keeps the Grid like a terminal cell; its header holds the keyboard", async () => {
+  const grid = chatGrid();
+  grid.state = assign(gridCore.setView(assign(normalize(), 0, ref(1)), 0, gridCore.CHAT_VIEW), 1, ref(2));
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  await bar.command("enter", cx);
+  assert.equal(termContent(grid).mod, "chat");
+  grid.focus = { space: "s2", tab: "tab2", pane: null, terminal: "t2" };   // typing in the terminal cell
+  bar.followSelection(cx);
+  grid.shares.length = 0; grid.runs.length = 0;
+  grid.focus = { space: "s1", tab: "tab1", pane: "p1", terminal: "t1" };   // the sidebar: the chat cell's agent
+  bar.followSelection(cx);
+  assert.ok(!bar.leaving, "the Grid stays");
+  assert.ok(grid.shares.includes("terminal-grid.focus-chat"), "the chat cell's header is asked to hold the keyboard");
+  assert.equal(grid.runs.some(([name, args]) => name === "pane.focus" && args?.terminal === "t1"), false, "never the hidden pane");
+  bar.followSelection(cx);   // the same frame again: nothing more
+  assert.equal(grid.shares.filter((key) => key === "terminal-grid.focus-chat").length, 1);
+  grid.focus = { space: "s9", tab: "tab9", pane: "p9", terminal: "t9" };   // an agent the Grid doesn't show
+  bar.followSelection(cx);
+  assert.ok(bar.leaving > 0, "leaves, as before");
 });

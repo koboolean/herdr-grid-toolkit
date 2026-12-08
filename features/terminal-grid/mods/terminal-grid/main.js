@@ -311,7 +311,10 @@ async function chatModReady() {
 /** UX-10: whether a cell may show its terminal through the Chat Mod's view now. What the view supports
  *  (agents, machines, systems) is the Chat Mod's; the Grid only keeps to what it sees through Herdr:
  *  - an agent (Herdr's program table), its terminal live (`terminals()`), its folder known;
- *  - no Chat Mod pane in the agent's tab (that pane's own Hide terminal and Close act on the tab);
+ *  - no Chat Mod pane open anywhere (D73): in a cell the view has no pane of its own, so its Close chat
+ *    (offered once the agent's terminal ended, before the bar shows the terminal again) closes the focused
+ *    Chat Mod pane of any tab, or that tab when the pane is alone in it; in the agent's tab, that pane's
+ *    Hide terminal and Close act there too;
  *  - no other agent of the same kind (Herdr's `app` report, else its program) in the same folder on
  *    the same machine: the Chat Mod falls back to a folder's newest session log when it can't find the
  *    log a process writes, so it could show another agent's conversation (seen with Codex 0.174).
@@ -319,7 +322,7 @@ async function chatModReady() {
 function chatSafe(shell, list) {
   if (shared(CHAT_KEY) !== true || !shell?.program?.agent || !shell.cwd) return false;
   if (terminals().find((item) => item.address === shell.address)?.state !== "live") return false;
-  if (panes().some((pane) => pane.mod === CHAT_MOD && pane.tab === shell.tab)) return false;
+  if (panes().some((pane) => pane.mod === CHAT_MOD)) return false;
   const kind = shell.app ?? shell.program.key;
   return !list.some((other) => other.address !== shell.address && other.program?.agent
     && (other.app ?? other.program.key) === kind && (other.machine ?? null) === (shell.machine ?? null) && other.cwd === shell.cwd);
@@ -333,6 +336,14 @@ function chatCells(state, list, held = () => false) {
     if (chatSafe(list.find((item) => item.address === ref.address && item.pane === ref.pane), list)) out.add(slot);
   });
   return out;
+}
+
+/** D74: the live shells the Grid shows as chat views now (on screen, like gridShells). */
+function gridChats() {
+  const state = load(), tree = layout(), all = shells();
+  return state.cells.slice(0, dims(state.preset).count).filter(Boolean)
+    .map((ref) => all.find((item) => item.address === ref.address))
+    .filter((item) => item && chatBlockShown(tree, item.address));
 }
 
 /** UX-10: whether a slot shows the Chat Mod's view in this tree. */
@@ -1069,6 +1080,10 @@ export default class TerminalGrid extends View {
     if (this.leaving > Date.now()) return;
     const selection = `${now.space}\n${now.tab}`;
     const before = this.selection, cell = this.cellFocus, seenOnGrid = this.selectionOnGrid;
+    // D72: where Herdr's keyboard is, to tell it arriving somewhere from it staying there.
+    const at = `${now.pane}\n${now.terminal}\n${now.shown}`;
+    const arrived = at !== this.focusAt;
+    this.focusAt = at;
     this.selection = selection;
     this.selectionOnGrid = onGrid();
     this.cellFocus = !now.pane && now.terminal ? now.terminal : null;
@@ -1107,12 +1122,14 @@ export default class TerminalGrid extends View {
       // UX-10: the keyboard's cell turned into its chat view. Herdr puts the keyboard on the cell's hidden pane,
       // and the view takes it into its own message box as it opens (the Chat Mod's): moving it to another cell
       // could take it out of that box. Held while Herdr names that pane and the chat view stays on screen.
-      if (cell && chatBlockShown(layout(), cell)) {
-        this.chatHold = { pane: now.pane, address: cell };
-        setShared(CHAT_FOCUS_KEY, { address: cell, at: Date.now() });
-      }
+      if (cell && chatBlockShown(layout(), cell)) { this.holdChat(now, cell); return; }
       const hold = this.chatHold;
-      if (hold?.pane === now.pane && chatBlockShown(layout(), hold.address)) return;
+      if (hold?.pane === now.pane && chatBlockShown(layout(), hold.address)) {
+        // D72: the keyboard came back to that pane from elsewhere (the chat's Peek → Go to): the header holds it
+        // again, once per arrival; a click into the chat's box changes nothing Herdr reports, so it is never taken.
+        if (arrived) this.holdChat(now, hold.address);
+        return;
+      }
       this.chatHold = null;
       this.secureKeyboard(now);
       return;
@@ -1122,8 +1139,22 @@ export default class TerminalGrid extends View {
     const target = inGrid.find((item) => item.address === now.terminal)
       ?? (changed ? inGrid.find((item) => item.tab === now.tab) ?? inGrid.find((item) => item.space === now.space) : undefined);
     if (target) { this.showCell(target, now); return; }
+    // D74: a pick of what a chat cell shows keeps the Grid as for a terminal cell (same order: its terminal, else
+    // its tab, else its space). Herdr's selection already shows it; the keyboard, which Herdr put on the agent's
+    // pane behind the Grid, goes to that cell's header (no public way into the chat's box): click the box to type.
+    const chats = gridChats();
+    const chat = chats.find((item) => item.address === now.terminal)
+      ?? (changed ? chats.find((item) => item.tab === now.tab) ?? chats.find((item) => item.space === now.space) : undefined);
+    if (chat) { this.holdChat(now, chat.address); return; }
     this.leaving = Date.now() + WRITE_STALE;
     cx.timer.after(1, cx => cx.spawn(async cx => { try { await toggleMode(cx, this, false); } finally { this.leaving = 0; } }));
+  }
+
+  /** UX-10/D74: the keyboard Herdr left on a pane behind the Grid stays there (no other cell takes it), and the
+   *  chat cell's header is asked to hold it, so typing reaches no hidden terminal. */
+  holdChat(now, address) {
+    this.chatHold = { pane: now.pane, address };
+    setShared(CHAT_FOCUS_KEY, { address, at: Date.now() });
   }
 
   /** D35: in Grid mode a tab's pane is behind the Grid, so a keyboard left on one (a cell the Grid
