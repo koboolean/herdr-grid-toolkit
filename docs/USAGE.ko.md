@@ -1,0 +1,143 @@
+[English](USAGE.md) | [한국어](USAGE.ko.md)
+
+# Herdr Grid Toolkit 사용 가이드
+
+설치한 뒤 Toolkit을 사용하는 방법입니다. Grid, Grid Toolkit 레이아웃, Machine Login, 단축키, 함께 동작하는 Mod, 알려진 제약과 문제 해결을 다룹니다. 설치·업데이트·제거는 [설치 가이드](../INSTALL.ko.md)에, 개요는 [README](../README.ko.md)에 있습니다.
+
+## 시작하기
+
+1. 설치한 뒤 **Grid Toolkit**을 바로 표시합니다. macOS와 Git Bash에서는 `herdr-app do layout.switch '{"name":"grid-toolkit"}'`, Windows PowerShell 5.1에서는 `herdr-app do layout.switch '{\"name\":\"grid-toolkit\"}'`를 실행합니다(PowerShell 5.1은 이스케이프하지 않은 안쪽 따옴표를 제거함). 또는 macOS Cmd+Shift+L / Windows·Linux Ctrl+Shift+L을 그 레이아웃이 나올 때까지 누릅니다(Herdr의 `layout.switch`로 누를 때마다 다음 레이아웃으로 넘어가며 목록을 열지 않음). 설치기는 레이아웃을 자동으로 전환하지 않습니다.
+2. 상단의 그리드 아이콘을 누릅니다(또는 Cmd+Option+G / Ctrl+Shift+G). 처음에는 행과 열을 고릅니다.
+3. 빈 셀의 `+`를 눌러 어느 Space나 Machine의 터미널이든 고릅니다.
+4. 같은 키나 아이콘으로 탭 화면에 돌아가고, 다시 누르면 Grid가 그대로 돌아옵니다.
+
+## Terminal Grid
+
+1. 상단 행의 그리드 아이콘(통합한 경우 herdr-git `git-tabs` 행)으로 Grid를 엽니다. 처음에는 마우스로 1–10행과 1–10열을 고르고 클릭해 적용합니다. 그다음부터는 아이콘, Cmd+Option+G / Ctrl+Shift+G, `terminal-grid.toggle`이 저장된 Grid(행·열, 셀, 크기, 제거한 셀)를 바로 복원하고, Grid에서는 탭 화면으로 돌아가 Grid에서 선택돼 있던 Shell(그 Space, 탭, Pane)을 표시합니다. 행·열은 Grid 툴바의 크기 버튼(`2×3 ▾` 또는 `4셀 ▾`)에서 바꿉니다.
+2. 빈 셀의 추가 버튼에서 Space, 탭, 터미널 이름으로 검색합니다. 좁은 셀에서는 말줄임 버튼에서 셀 메뉴를 엽니다.
+3. 셀 경계를 드래그해 행 높이와 같은 행 안의 열 너비를 바꿉니다. 균등 분할 버튼으로 되돌립니다.
+4. 글자 크기는 터미널 영역과 분할 비율을 따릅니다. `−`와 `+`로 7–32px 사이에서 바꾸고 `↺`로 자동 크기로 돌아갑니다.
+5. 터미널 아이콘으로 탭 목록을 다시 표시합니다. Grid에서는 Pane 사이 이동(`pane.go`)에 쓰는 모든 키가 셀 사이를 이동합니다. Herdr macOS 키맵은 Cmd+Option+방향키, Windows 키맵은 Alt+방향키와 Alt+H/J/K/L입니다.
+6. 셀을 클릭하면 그 Shell의 Space가 Spaces 사이드바에 선택된 것으로 표시되고 그 탭이 선택됩니다. 키보드는 셀에 남습니다.
+7. Grid 모드에서 사이드바의 Space, Agent, 탭을 선택할 때 그 대상을 보여 주는 셀이 있으면 Grid를 유지하고 그 셀로 키보드를 옮깁니다. 선택한 터미널의 셀, 없으면 선택한 탭의 셀, 없으면 선택한 Space의 셀 순입니다. 어느 셀도 보여 주지 않는 대상만 Grid를 종료하고 선택한 대상을 표시합니다. Grid 셀 구성은 다음을 위해 유지됩니다. Herdr는 이런 클릭을 Mod에 알려 주지 않으므로, Grid는 선택된 Space나 탭의 변화, 또는 키보드가 Grid 셀에서 표시 중인 Agent의 Pane으로 옮겨 가는 것을 신호로 씁니다. 사이드바 접기·크기 조절, 메뉴, 상태 변경, 터미널이 끝난 셀로는 종료되지 않습니다.
+
+Grid를 줄이면 보이지 않게 된 슬롯을 기억했다가 다시 키우면 되돌립니다. 행·열, 크기 비율, 직접 정한 글자 크기는 배치별로 저장됩니다. 모드를 바꿔도 Shell의 위치나 PID는 바뀌지 않습니다.
+
+### 셀 이동과 초기화
+
+셀 헤더의 제목을 드래그해 다른 셀(헤더, 터미널 영역, 빈 셀 어디든)에 놓습니다. 할당된 셀에 놓으면 둘을 바꾸고, 빈 셀에 놓으면 그 터미널을 옮깁니다. 드래그는 헤더에서만 시작하므로 터미널의 텍스트 선택, 스크롤, 마우스 입력은 평소대로 동작합니다. Grid 밖에 놓거나 Escape를 누르면 취소됩니다. Herdr는 Mod가 터미널 블록 위에 그리는 것을 허용하지 않으므로 할당된 셀의 강조는 헤더에 표시됩니다.
+
+셀 헤더에는 프로젝트(Space 이름)가 가장 먼저 큰 글자로 표시되고, 셀이 충분히 넓으면 Machine, 탭, 터미널이 함께 표시됩니다. 점은 Herdr가 알려주는 Agent 상태(작업 중, 입력 필요, 완료, 대기)를 나타내며 일반 Shell에는 표시하지 않습니다. 입력이 필요한 Agent의 셀은 테두리와 문구로 강조되고, 연결이 끊긴 Machine의 셀은 연결 끊김을 표시합니다. 헤더를 우클릭(좁은 셀은 ⋯)하면 셀 전용 이름과 색상을 지정하거나 초기화할 수 있으며, 이 설정은 터미널을 옮기면 함께 이동하고 배치를 해제하면 사라집니다. Herdr는 Agent의 오류 상태를 제공하지 않으므로 Grid도 표시하지 않습니다.
+
+할당된 셀의 `×`는 터미널 할당을 해제합니다(**셀 초기화**. 좁은 셀의 메뉴와 터미널 선택의 해제도 같음). 한 번 더 누르면 빈 셀을 제거하며, 마지막 빈 셀은 항상 남습니다. 같은 행의 남은 셀이 그 자리를 채웁니다. 툴바의 셀 추가 버튼으로 제거한 셀을 하나씩 되돌리거나, 크기 버튼으로 전체 사각형을 다시 고릅니다.
+
+Grid 툴바의 지우개 버튼(셀 도구 옆, Grid 모드에서만 표시)은 **모든 셀 초기화**입니다. 확인하면 숨겨진 슬롯을 포함해 모든 셀의 터미널 할당을 해제합니다. 행·열, 제거한 셀, 크기, 글자 크기, Grid 모드는 유지되고 터미널과 Agent는 계속 실행되며, 취소하면 아무것도 바뀌지 않습니다. 할당된 셀이 없으면 비활성화됩니다. 비운 Grid도 저장된 Grid이므로 Grid 버튼으로 빈 상태 그대로 바로 돌아옵니다.
+
+터미널 선택 창은 검색과 함께 배치 여부(**전체**, **미배치**, **배치됨**, 각각 현재 검색 기준 개수 표시, 숨겨진 셀의 터미널도 배치됨)로 거를 수 있고, Machine → Space → 터미널 구조를 유지하며, 각 터미널의 프로그램과 탭을 보여주고 작업 제목이 있으면 두 번째 줄에 표시합니다. 하단에는 지금 표시된 목록의 요약이 나옵니다. 셀 헤더는 좁아져도 이름, 상태, ⋯(모든 동작, 이름과 색상)를 유지합니다. 300px 미만이면 이동과 교체가 ⋯로 들어가고, 155px 미만이면 확대와 배치 해제도 들어갑니다. 상태는 하나의 요소로, 공간이 있으면 점과 문구를 함께 표시합니다.
+
+Grid 툴바는 Grid에 배치된 Agent(숨겨진 셀 포함, 일반 Shell 제외)를 Herdr 상태별로 요약하며, 해당 Agent가 있는 상태만 보이고 **입력 필요**는 문구로 표시합니다. 누르면 그 셀로 키보드를 옮기고, 여러 개이면 목록에서 고릅니다. 숨겨진 셀은 목록에 보이지만 키보드를 받지 않습니다. 상태가 바뀌었다고 저절로 이동하지 않습니다.
+
+**그리드 프로필**(툴바)은 Grid의 배치를 이름을 붙여 저장합니다. 프로필은 터미널 실행 환경이 아니라 저장된 화면 구성입니다: 행·열, 셀별 터미널, 셀 이름과 색상, 제거한 셀, 크기, 글자 크기(확대 상태는 제외). 메뉴에서 저장, 적용, 갱신, 이름 변경, 삭제를 합니다. 변경된 Grid는 프로필 이름 뒤에 `*`가 붙고 저절로 저장되지 않습니다. 저장하지 않은 변경이 있을 때 전환하면 저장 후 전환, 저장하지 않고 전환, 취소 중에서 고릅니다. 프로필은 Grid에 보이는 구성만 바꾸며 터미널을 시작·이동·종료하지 않고, 프로필의 터미널이 없어졌으면 그 셀은 비워 둡니다(프로필에는 남음). 프로필을 삭제해도 화면의 Grid는 그대로입니다. 프로필은 Herdr shared state(`terminal-grid.profiles`)에 저장되며, 프로필이 없어도 Grid는 전과 같이 동작합니다.
+
+배치, 제거한 셀, 분할 크기, 직접 정한 글자 크기는 이 컴퓨터의 Herdr 공유 상태에 저장됩니다. 배치된 Shell은 현재 Space, 탭, Pane, Machine과 대조해 확인합니다.
+
+## Grid Toolkit 레이아웃
+
+`install all`(또는 `install toolkit-layout`)은 `layouts/grid-toolkit.json`을 만들며 **Grid Toolkit**으로 표시됩니다. Herdr 기본 Mod(검색과 사이드바 접기가 있는 브랜드 행, Spaces, Agents, Settings와 Add machine, Herdr 탭 바, Pane 헤더, Files와 Changes, Herdr 상태)만으로 만든 Toolkit 자체 디자인이며 macOS와 Windows에서 같습니다. Herdr `main`의 복사본이 아니며 herdr-git이 필요하지 않습니다.
+
+- **상단 행:** Herdr 탭 바와 그 옆의 Toolkit 버튼입니다. Changes, herdr-git 브랜치 선택기, Git(herdr-git 설치 시), 그다음 터미널·Grid 모드 버튼 순서입니다. macOS에서는 탭 오른쪽, Windows(와 Linux)에서는 왼쪽에 있습니다. Herdr 탭 바가 최소화·최대화·닫기를 자기 오른쪽 끝에 그리기 때문입니다. Files와 Changes는 Herdr 설정을 따릅니다. Grid 모드에서는 Grid 툴바가 탭 바 자리를 대신하며 Files/Changes와, 시스템이 그리지 않는 경우 창 버튼을 함께 표시하고 탭 바처럼 창을 드래그할 수 있습니다.
+- **하단 행:** Herdr 자체 상태(Machine, 브랜치, Agent). 다른 Mod가 블록을 추가할 수 있습니다([호환 Mod](#호환-mod) 참고).
+- **좁은 창:** 창 버튼보다 Toolkit이 먼저 자리를 내줍니다. Git 이름이 먼저 빠지고(아이콘은 남고 이름은 툴팁에), 그다음 herdr-git 브랜치 선택기가 좁아졌다가 빠지고, Git 버튼, 모드 버튼 순으로 빠지며, 창이 넓어지면 돌아옵니다. Herdr는 최소 창 너비를 두지 않으며 사이드바를 접으면 공간이 돌아옵니다.
+- **레이아웃은 사용자의 것입니다.** 업데이트는 레이아웃을 그대로 둡니다(크기, 패널, Grid, 사용자나 다른 Mod가 추가한 블록). 화면에 표시 중일 때는 다시 만들기와 제거를 거부하고, 직접 바꾼 구조는 `--force` 없이는 유지됩니다.
+- **herdr-git의 `git-tools`:** `install git-tools`는 herdr-git 자체 레이아웃에도 Grid를 통합합니다(Machine Login도 함께). 이 명령 없이는 Toolkit이 `git-tools`를 건드리지 않습니다.
+
+## Machine Login
+
+`hc machine add`로 추가한 Machine이 로그인이 필요하면 Herdr는 `needs a login: run hc machine login <name>`을 표시합니다. Machine Login은 그런 Machine마다 사이드바 Spaces 위(Grid Toolkit 레이아웃, 통합한 경우 `git-tools`)에 행을 추가하고, 그 명령을 대신 실행하는 **로그인** 버튼을 둡니다.
+
+- 표시 중인 Space가 다른 Machine에 있어도 이 컴퓨터의 Space에 새 탭으로 실행하고 그 터미널에 포커스를 줍니다. 비밀번호나 코드는 그 안의 `hc`에 직접 입력하며, Toolkit은 이를 읽거나 저장하거나 전달하지 않고 Herdr 자체 로그인 방식을 그대로 사용합니다.
+- Machine 이름은 `hc machine ls`에서 가져와 인수로만 전달하며 셸 명령 안에 넣지 않습니다.
+- 성공하면 터미널이 스스로 닫힙니다. 실패하거나 Ctrl+C를 누르면 메시지와 `hc` 종료 코드가 Enter를 누를 때까지 남습니다. 실행 중에는 행에 `로그인 중…`이 표시되고 버튼이 **열기**로 바뀌어 같은 터미널을 표시하므로, 한 Machine에 로그인 터미널이 둘 생기지 않습니다.
+- 로그인이 필요한 Machine만 행이 생기며, 없으면 블록이 공간을 차지하지 않습니다. 15초마다(로그인 중에는 3초마다) 상태를 확인하고, `hc`가 응답하지 않으면 추측하지 않고 `상태 확인 불가`를 표시합니다.
+- Grid 모드에서는 먼저 탭 화면으로 돌아간 뒤 터미널을 엽니다. Grid는 저장된 채로 남습니다.
+- Windows에서는 `hc machine login <name>`을 PowerShell에서 직접 실행하며, 끝나면 메시지가 PowerShell 프롬프트 위에 남고 탭은 닫을 때까지 열려 있습니다.
+
+`uninstall machine-login`은 사이드바 블록과 Mod 파일만 제거합니다.
+
+## 단축키
+
+| 동작 | macOS | Windows, Linux |
+|---|---|---|
+| 다음 레이아웃(Herdr의 `layout.switch`, 레이아웃을 차례로 전환) | Cmd+Shift+L | Ctrl+Shift+L |
+| Grid 켜기·끄기(Grid Toolkit 레이아웃) | Cmd+Option+G | Ctrl+Shift+G |
+| 셀 사이 이동(Grid) | 사용 중인 `pane.go` 키(기본 Cmd+Option+방향키) | 사용 중인 `pane.go` 키(기본 Alt+방향키, Alt+H/J/K/L. Linux에서 Alt+위·아래는 Herdr의 Agent 키) |
+| 안전한 닫기(Grid) | 사용 중인 탭·Pane 닫기 키 | 사용 중인 탭·Pane 닫기 키 |
+
+Toolkit은 이 키를 자기 레이아웃의 키 섹션에만 추가하며, 이미 쓰는 키는 덮어쓰지 않습니다. 그대로 둔 키는 알려 주며, 그 경우 Grid 버튼으로 같은 동작을 할 수 있습니다.
+
+## 호환 Mod
+
+Herdr Grid Toolkit은 자체 구성 요소인 Terminal Grid Mod, Machine Login, Grid Toolkit 레이아웃만 설치합니다. 아래 Mod는 설치·업데이트·라이선스가 따로인 별도 프로젝트입니다. Toolkit은 이들을 요구하거나 내려받거나 설치·업데이트·제거하지 않고 그 소스나 설정을 바꾸지 않으며, 사용자가 설치한 Mod를 감지해 함께 동작할 뿐입니다. 각 프로젝트의 README에 따라 설치하세요. 하나도 없어도 Toolkit의 모든 기능이 동작합니다.
+
+### herdr-git
+
+- **저장소:** [ukkiee/herdr-git](https://github.com/ukkiee/herdr-git)
+- **Toolkit의 호환 기능:** 설치되어 있고 그 Mod가 로드되면 `install`과 `update`가 그 뷰를 Grid Toolkit 레이아웃에 배치합니다. 사이드 패널의 Changes(커밋) 패널과 Files, 작업 영역 아래의 Log 패널(처음에는 닫힘), Changes와 Git 버튼 사이의 브랜치 선택기, 패널을 여는 Changes·Git 버튼입니다. 이 뷰는 herdr-git의 판단에 따라 포커스된 터미널이나 Grid 셀을 따릅니다. Git 기능 자체(커밋, 푸시, 풀, 체크아웃, 브랜치, 워크트리, 태그, 팝업 메뉴, 데이터)는 herdr-git의 것입니다. 원할 때만 `install git-tools`로 herdr-git 자체 `git-tools` 레이아웃에도 Grid를 통합합니다.
+- **지원 플랫폼과 제약:** 지원 플랫폼은 그 프로젝트가 정합니다. Windows(Git for Windows 필요)에서는 이 컴퓨터 폴더의 저장소를 읽지 못하며, 연결된 Machine의 폴더는 동작합니다. herdr-git의 제약입니다.
+- **적용 방법:** 그 README에 따라 설치한 뒤 Toolkit의 `./install.sh update all`(`.\install.ps1 update all`)을 한 번 실행합니다. herdr-git을 제거하면 그 뷰가 스스로 숨고 다음 `update`가 레이아웃에서 꺼내며, 다시 설치하면 이후 `update`가 되돌립니다.
+
+### herdr-usage-bar
+
+- **저장소:** [berkeatac/herdr-usage-bar](https://github.com/berkeatac/herdr-usage-bar)
+- **Toolkit의 호환 기능:** 자동으로 하는 일은 없습니다. Toolkit은 AI 사용량을 직접 측정하지 않으며, 이 Mod의 블록은 사용자가 Grid Toolkit 레이아웃에 직접 배치합니다. Toolkit의 `update`와 `uninstall`은 그 파일과 블록을 건드리지 않으며, `--rebuild`는 블록을 유지하지 않습니다.
+- **지원 플랫폼과 제약:** 지원하는 제공자와 플랫폼은 그 프로젝트가 정하며 Windows는 지원하지 않습니다. Claude 값은 macOS Keychain 접근이 필요하며 그 Mod의 팝업에서 직접 승인합니다.
+- **적용 방법:** 그 프로젝트의 `install.py`는 표시 중인 레이아웃을 `<레이아웃>-usage`로 복제해 전환하는데, 복제본에는 Toolkit 단축키(`layout:grid-toolkit` 키 섹션)가 적용되지 않습니다. 대신 그 README의 수동 절차로 Mod 폴더를 배치하고, `layouts/grid-toolkit.json`의 하단 행 `status-row`에서 `status` 왼쪽에 블록 하나를 추가합니다: `{ "id": "usage-bar", "type": "block", "content": { "mod": "usage-bar" }, "size": { "weight": 1.35 }, "min": 300 }`.
+
+### herdr-chat
+
+- **저장소:** [naruse/herdr-chat](https://github.com/naruse/herdr-chat)
+- **Toolkit의 호환 기능:** Agent가 있는 Grid 셀을 터미널 대신 그 프로젝트의 채팅 화면으로 볼 수 있습니다. 헤더의 채팅 버튼(좁은 셀에서는 ⋯ 메뉴)으로 전환하고, 터미널 버튼으로 되돌립니다. 같은 Agent를 다르게 보여 줄 뿐이라 프로세스와 세션이 유지되고, 아무것도 시작·복사·종료하지 않습니다. 선택은 셀에 저장됩니다. 터미널과 함께 이동하고, Grid 프로필에 저장되며, 셀 할당을 해제하면 사라집니다. 채팅 기능 자체(대화, 전송, 응답, 도구 실행, 질문, 읽는 세션 기록, 지원 Agent와 운영체제)는 herdr-chat의 것입니다.
+- **셀이 대신 터미널을 보여 주는 경우:** herdr-chat이 설치되어 있지 않을 때(공개 manifest로 확인: New chat 대화상자를 가진 focusable `chat` 뷰와 `chat-file`), 터미널이 Agent가 아니거나 종료되었을 때, herdr-chat Pane이 어디든 열려 있을 때(셀 안의 화면에는 자기 Pane이 없어 Close chat이 다른 탭의 포커스된 herdr-chat Pane을 닫음), 같은 Machine의 같은 폴더에서 같은 종류의 Agent가 하나 더 실행 중일 때입니다. 마지막 조건은 Codex에서 본 경우를 피할 뿐, herdr-chat의 세션 연결을 바로잡지는 않습니다. 저장된 선택은 유지됩니다. 이유가 사라지면 채팅 버튼으로 다시 채팅을 볼 수 있습니다. herdr-chat의 화면은 열릴 때 키보드를 가져가므로 저절로 돌아오지는 않습니다.
+- **검증:** macOS(Apple Silicon), Herdr 0.1.20, herdr-chat `05ef3ed`의 Claude Code 2.1.332. 프로세스와 세션을 유지한 양방향 전환, 전송과 응답, 입력이 분리된 채팅 셀 두 개, 채팅·터미널 셀 혼합, 셀 교환, 확대와 복원, Grid 축소, 프로필을 확인했습니다. 검증하지 않음: 다른 Agent, 원격 Machine, Windows와 Linux. 최신 지원 Agent와 운영체제는 그 프로젝트를 참고하세요.
+- **알려진 제약(herdr-chat):**
+  - Codex: herdr-chat은 Codex 프로세스가 열어 둔 기록 파일로 세션을 찾습니다. macOS의 Codex 0.174에서는 이 방법이 실패해 그 폴더의 최신 세션, 즉 다른 Codex의 대화를 보여 주었고 메시지는 올바른 터미널로 갔습니다. 그래서 한 폴더에 같은 종류의 Agent가 둘이면 터미널을 보여 줍니다. 같은 폴더에서 Herdr 밖에서 시작한 Codex는 Toolkit이 알 수 없습니다.
+  - 각 Agent의 세션 파일을 읽으므로 Agent 업데이트에 따라 표시 내용이 달라질 수 있고, 동작 여부는 herdr-chat 버전에 따라 다릅니다.
+  - 입력창에는 약 400px이 필요합니다. 더 좁으면 전송 버튼이 잘립니다(Enter로는 전송됨). 셀을 확대하세요.
+  - 채팅 화면이 열릴 때마다 그 화면을 위한 짧은 보조 프로세스가 한 번 실행됩니다(세션을 저장하지 않는 `claude -p` 또는 `codex app-server`). 예를 들어 셀을 전환하거나 옮길 때입니다. Side chat은 모델에 질문하므로 사용량에 포함됩니다.
+  - 채팅 화면은 열릴 때 키보드를 입력창으로 가져갑니다. 키보드를 가진 셀을 채팅으로 바꾸면, 숨겨진 터미널로 입력이 가지 않도록 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅으로 보이는 Agent를 선택하면(사이드바, Terminal 버튼의 Peek에서 Go to) 터미널 셀처럼 Grid가 유지되고 그 셀의 헤더가 키보드를 받아 둡니다. 입력하려면 입력창을 클릭하세요. 채팅 셀의 할당을 해제한 뒤에는 셀을 클릭해야 다시 입력할 수 있습니다.
+- **적용 방법:** 그 README에 따라 설치합니다(Grid가 쓰는 것은 그 Mod들입니다). Toolkit은 1분 안에 알아차리며 `update all`은 필요하지 않습니다.
+
+## 알려진 제약
+
+- **표시 중인 Space 재선택**은 아무것도 바꾸지 않습니다. Herdr가 이벤트를 알려 주지 않기 때문입니다. Grid에서는 그 Space가 선택된 셀의 Space입니다. Grid 셀에 한 번도 키보드가 간 적 없을 때 표시 중인 Agent를 다시 선택해도 Grid를 종료하지 않습니다. Grid 버튼이나 단축키를 사용하세요.
+- **Windows와 herdr-git:** herdr-git은 이 컴퓨터 폴더의 저장소를 읽지 못합니다(`env`가 필요하지만 Windows PATH에 없음). 연결된 Machine의 폴더는 동작합니다. herdr-git의 제약이며 Toolkit은 우회하지 않습니다.
+- **Windows와 외부 Usage Bar:** 그 프로젝트가 Windows를 지원하지 않습니다.
+- **herdr-git 브랜치 선택기:** Herdr가 Files와 Changes를 한 블록으로 그리므로 그 사이에 둘 수 없고, 아이콘 전용 모드가 없으며, 최근 herdr-git에서는 아래 구분선을 그리지 않습니다.
+- **설치기:** 백업을 만든 실행의 다음 실행은 매니페스트의 백업 목록을 한 번 갱신합니다. 그 밖에는 바뀌지 않습니다.
+- **이전:** 이전 레이아웃의 패널 크기와 열림 상태는 `grid-toolkit`으로 옮겨지지 않습니다(위 참고).
+- **검증하지 않음:** macOS(Intel), 실제 Linux 데스크톱(Linux AMD64와 ARM64는 Docker에서만 검증).
+
+## 문제 해결
+
+- Grid 버튼이 보이지 않으면 `./install.sh status`로 설치 상태와 현재 레이아웃을, `herdr-app status`의 `errors`를 확인하세요.
+- 설치가 실패하면 아무것도 바뀌지 않습니다. 쓴 파일은 되돌리거나 제거하며, 실패 전에 만든 백업은 남습니다.
+- `herdr-app check`는 번역이 포함된 저장소의 Mod 폴더(`grid-toolkit/mods/terminal-grid`, `.../machine-login`)에서도 동작합니다. 변경 후에는 설치된 사본(`<HERDR_HOME>/mods/...`)을 확인하세요.
+- Windows PowerShell 5.1에서 `herdr-app do layout.switch`가 `args are not JSON`을 출력하면 안쪽 큰따옴표가 빠진 것입니다. `\"`로 쓰세요(`'{\"name\":\"grid-toolkit\"}'`). Git Bash에서는 백슬래시 없이 씁니다.
+- Herdr Koboolean Toolkit에서 옮길 때 다른 프로그램(그 폴더를 연 편집기, 터미널, 파일 창 등)이 `herdr-koboolean-toolkit/`의 파일을 열고 있으면 업데이트가 멈추며 아무것도 바뀌지 않습니다. 설치기가 사용자 언어로 알려 주며, 괄호 안에 시스템 원래 코드와 문구를 함께 표시합니다: 읽을 수 없는 매니페스트(`EBUSY`), 또는 파일 사용 중이거나 권한이 부족해 옮길 수 없는 폴더(Windows에서 `EBUSY` 또는 `EPERM`). 그 프로그램을 종료하거나 폴더 권한을 확인한 뒤 `update all`을 다시 실행하세요.
+- 언어: Grid 툴바의 설정 버튼(지우개 오른쪽, 빈 Grid에서도 열리지만 Grid 모드에서만 표시되며 일반 모드에서는 Toolkit 설정을 열 수 없음)에서 `English | 한국어`를 고릅니다. Terminal Grid와 Machine Login이 Herdr 재시작 없이 함께 바뀝니다.
+
+## 기여
+
+| 경로 | 내용 |
+|---|---|
+| `grid-toolkit/` | Herdr 홈 구조의 Gallery 폴더: `layouts/grid-toolkit.json`, `mods/`, `RECIPE.md`, `preview.png`. 설치기도 여기서 Mod를 복사 |
+| `grid-toolkit/mods/terminal-grid/` | Terminal Grid Mod: `core.js`(순수 Grid 상태와 레이아웃 트리), `integration.js`(레이아웃 통합), `main.js`(UI) |
+| `grid-toolkit/mods/machine-login/` | Machine Login Mod: `login.js`(Machine 행, 로그인 argv, 사이드바 블록), `main.js`(UI) |
+| `shared/i18n/` | Mod와 설치기가 함께 쓰는 번역. 각 Mod `i18n/`의 원본 |
+| `scripts/gallery.mjs` | `npm run gallery`: Gallery 폴더의 레이아웃과 각 Mod의 `i18n/`을 원본에서 생성(다르면 테스트 실패) |
+| `install.mjs` | `install.sh`와 `install.ps1`이 실행하는 설치기 |
+| `test/toolkit.test.js` | 테스트(`npm test`, 하나만: `node --test --test-name-pattern="<name>"`) |
+
+외부 의존성과 빌드 단계는 없습니다. 변경 후 `npm test`를 실행하고 `./install.sh update terminal-grid machine-login`으로 다시 설치하면(Herdr가 재시작 없이 다시 불러옴) 설치된 사본을 `herdr-app check`로 확인합니다. 코딩 에이전트용 지침은 [CLAUDE.md](../CLAUDE.md)에 있고, [AGENTS.md](../AGENTS.md)가 다른 에이전트를 안내합니다.
+
+**번역 추가:** 번역은 `shared/i18n/locales/`에 있으며 `en.js`가 기준입니다. 모든 키와 자리표시자(`{name}`. 영어 복수형은 `{ one, other }`)를 갖춘 `<code>.js`를 추가하고, `shared/i18n/index.js`의 `CATALOGS`와 `LANGUAGES`에 등록한 뒤 `npm run gallery`와 `npm test`를 실행하고, 실제 Herdr 창에서 툴바와 팝업이 잘리지 않는지 확인합니다.
