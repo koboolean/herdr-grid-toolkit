@@ -1212,9 +1212,18 @@ export default class TerminalGrid extends View {
     const cells = gridShells();
     // D60: on entering (the button, a layout switched back), the cell of what is selected: its terminal,
     // else its tab, else its space. A keyboard the Grid itself lost (D24, D37) keeps the last cell or the first.
-    const selected = entering ? cells.find((item) => item.address === now.terminal)
-      ?? cells.find((item) => item.tab === now.tab) ?? cells.find((item) => item.space === now.space) : undefined;
-    if (cells.length) { dropEmptyAsk(); this.showCell(selected ?? cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
+    // D77: chat cells count at each step too, as for picks (D74): entering with a chat cell's agent selected
+    // gave the keyboard to another cell's terminal (seen on macOS: an agent beside it); now its header holds it.
+    if (entering) {
+      const chats = gridChats();
+      for (const step of [(item) => item.address === now.terminal, (item) => item.tab === now.tab, (item) => item.space === now.space]) {
+        const target = cells.find(step);
+        if (target) { dropEmptyAsk(); this.showCell(target, now); return; }
+        const chat = chats.find(step);
+        if (chat) { this.holdChat(now, chat.address); return; }
+      }
+    }
+    if (cells.length) { dropEmptyAsk(); this.showCell(cells.find((item) => item.address === this.lastCell) ?? cells[0], now); return; }
     if (this.emptyAsked === now.pane) return;
     this.emptyAsked = now.pane;
     setShared(EMPTY_FOCUS_KEY, { at: Date.now() });

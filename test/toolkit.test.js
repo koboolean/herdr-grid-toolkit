@@ -4936,3 +4936,26 @@ test("D75: Git blocks that come after the row was measured get their room at onc
   await Promise.all(next.tasks);
   assert.equal(store["terminal-grid.top-room"], "hidden", "no meter: nothing measured until the next one does");
 });
+
+test("D77: entering the Grid with a chat cell's agent selected gives the keyboard to that cell's header, not another cell", async () => {
+  const grid = chatGrid();
+  grid.state = assign(gridCore.setView(assign(normalize(), 0, ref(1)), 0, gridCore.CHAT_VIEW), 1, ref(2));
+  const bar = grid.bar();
+  const cx = asyncCx(grid.clock);
+  grid.focus = { space: "s1", tab: "tab1", pane: "p1", terminal: "t1" };   // the chat cell's agent is selected
+  await bar.command("enter", cx);
+  assert.equal(termContent(grid).mod, "chat");
+  grid.shares.length = 0; grid.runs.length = 0;
+  bar.followSelection(cx);   // the Grid's first frame
+  assert.ok(grid.shares.includes("terminal-grid.focus-chat"), "the chat cell's header holds the keyboard");
+  assert.equal(grid.runs.some(([name, args]) => name === "pane.focus"), false, "no other cell's terminal takes it, and never the hidden pane");
+  // With a terminal cell's own agent selected, that cell takes it, as before (D60).
+  const other = chatGrid();
+  other.state = assign(gridCore.setView(assign(normalize(), 0, ref(1)), 0, gridCore.CHAT_VIEW), 1, ref(2));
+  const bar2 = other.bar();
+  other.focus = { space: "s2", tab: "tab2", pane: "p2", terminal: "t2" };
+  await bar2.command("enter", asyncCx(other.clock));
+  other.runs.length = 0;
+  bar2.followSelection(asyncCx(other.clock));
+  assert.ok(other.runs.some(([name, args]) => name === "pane.focus" && args?.terminal === "t2"));
+});
