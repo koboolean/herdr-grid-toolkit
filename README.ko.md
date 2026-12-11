@@ -39,10 +39,10 @@ Agent가 요구 사항을 확인하고 최신 안정 Release를 설치한 뒤 Gr
 
 ### 직접 설치하기
 
-최신 안정 Release는 `v0.7.1`입니다.
+최신 안정 Release는 `v0.7.2`입니다.
 
 ```sh
-git clone --branch v0.7.1 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.2 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all            # Windows PowerShell: .\install.ps1 install all
 ```

@@ -39,10 +39,10 @@ It checks the requirements, installs the latest stable release, and tells you ho
 
 ### Manual installation
 
-The latest stable release is `v0.7.1`:
+The latest stable release is `v0.7.2`:
 
 ```sh
-git clone --branch v0.7.1 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.2 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all            # Windows PowerShell: .\install.ps1 install all
 ```

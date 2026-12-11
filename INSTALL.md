@@ -31,7 +31,7 @@ The Herdr settings folder (`<HERDR_HOME>` below) is `~/.config/herdr-app` by def
 
 ## 3. Install Herdr Grid Toolkit
 
-Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.7.1`. Replace it with the latest release's tag.
+Install the latest **release**, not the `main` branch (that is development work). The latest release is at <https://github.com/koboolean/herdr-grid-toolkit/releases/latest>; the commands below use `v0.7.2`. Replace it with the latest release's tag.
 
 ### Already installed?
 
@@ -41,7 +41,7 @@ If `<HERDR_HOME>/herdr-grid-toolkit/manifest.json` exists, the Toolkit is instal
 cd herdr-grid-toolkit                 # the folder you cloned into
 git status                            # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.7.1                   # the latest release's tag
+git checkout v0.7.2                   # the latest release's tag
 ./install.sh update all               # Windows PowerShell: .\install.ps1 update all
 ```
 
@@ -56,7 +56,7 @@ An install made under the earlier name (Herdr Koboolean Toolkit, `herdr-koboolea
 macOS:
 
 ```sh
-git clone --branch v0.7.1 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.2 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 ./install.sh install all
 ```
@@ -64,7 +64,7 @@ cd herdr-grid-toolkit
 Windows PowerShell:
 
 ```powershell
-git clone --branch v0.7.1 https://github.com/koboolean/herdr-grid-toolkit.git
+git clone --branch v0.7.2 https://github.com/koboolean/herdr-grid-toolkit.git
 cd herdr-grid-toolkit
 .\install.ps1 install all
 ```
@@ -120,7 +120,7 @@ Report only what actually happened, for example:
 ```text
 Herdr Grid Toolkit installation complete.
 
-- Herdr Grid Toolkit: Installed (v0.7.1)
+- Herdr Grid Toolkit: Installed (v0.7.2)
 
 Active layout: Grid Toolkit
 ```
@@ -172,7 +172,7 @@ To update to the latest stable release (its tag is on the [releases page](https:
 cd herdr-grid-toolkit        # or the folder you cloned into, whatever its name
 git status                   # changes of your own? commit or stash them first; never discard them
 git fetch --tags
-git checkout v0.7.1          # the latest release's tag
+git checkout v0.7.2          # the latest release's tag
 ./install.sh update all      # Windows: .\install.ps1 update all
 ```
 
