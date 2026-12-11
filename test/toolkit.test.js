@@ -4236,7 +4236,7 @@ test("D52/D53/D54: a cell header shows the project (or its own name) first, Herd
   let r = renderTexts(GRID, "header", new Map(), {}, withStatus(null));
   assert.ok(r.texts.includes("S"));
   assert.equal(r.texts.some((text) => /Working|Needs input|Done|Idle|Disconnected|Unknown/.test(text)), false);
-  assert.equal(r.texts.some((text) => text.includes("Claude Code") && !text.includes(" — ")), false, "no agent name under the project, only in the tooltip");
+  assert.equal(r.texts.some((text) => text.includes("Claude Code") && !text.includes(" — ")), false, "no tab or terminal line beside the project, only in the tooltip");
   // Needs input: said in words even when narrow (D53).
   r = renderTexts(GRID, "header", new Map(), {}, withStatus("blocked"));
   assert.ok(r.texts.includes("Needs input"));

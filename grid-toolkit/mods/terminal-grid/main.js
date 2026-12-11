@@ -1531,8 +1531,8 @@ export default class TerminalGrid extends View {
     const active = focused()?.terminal === ref.address && !focused()?.pane;
     const zoomed = state.zoom === cell;
     // Width tiers (UX-04), what stays as a cell narrows: the name, the status, ⋯ (every action, the name and
-    // color). Under 155 px only those; under 300 px also the tab and terminal (cut first), Maximize and
-    // Unassign; wider, the program, the machine, the status in words, Go and Replace too.
+    // color). Under 155 px only those; under 300 px also Maximize and Unassign (the tab and terminal
+    // are in the tooltip only); wider, the program, the machine, the status in words, Go and Replace too.
     const compact = this.compactHeader ?? false;
     const wide = this.wideHeader ?? false;
     const roomForWords = this.wordsHeader ?? false;   // D68
@@ -1543,8 +1543,6 @@ export default class TerminalGrid extends View {
     const name = cellName(ref, shell);
     const where = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : (ref.machine ?? "");
     const tip = ref.label && where ? `${ref.label} — ${where}` : name === where || !where ? name : `${name} — ${where}`;
-    // An agent's name adds nothing under its project (its icon and status show it); a shell's title is its folder.
-    const sub = shell ? [shell.tabName, !shell.program?.agent && shellName(shell)].filter(Boolean).join(" · ") : "";
     const target = Boolean(drag?.moved && drag.target === cell);
     const source = Boolean(drag?.moved && drag.from === cell);
     // One status element (UX-04: the dot and its words were shown apart): words for one that needs the
@@ -1587,7 +1585,6 @@ export default class TerminalGrid extends View {
       .child(h_flex().id(`tg-head-title-${cell}`).flex_1().min_w(0).gap(7).items_center().overflow_hidden().tooltip(tip)
         .child(div().flex_shrink_0().max_w_full().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(name))
         .when(wide && Boolean(shell?.machine), (el) => el.child(machineChip(t, shell.machine)))
-        .when(!compact && Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub)))
         .when(!zoomed, el => el.when(drag?.moved && drag.from === cell, el => el.cursor_grabbing())
           .when(!drag?.moved, el => el.cursor_grab())
           .on_mouse_down("left", (e) => {
