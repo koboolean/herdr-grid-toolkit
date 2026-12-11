@@ -1543,7 +1543,8 @@ export default class TerminalGrid extends View {
     const name = cellName(ref, shell);
     const where = shell ? [shell.spaceName, shell.tabName, shellName(shell), shell.machine].filter(Boolean).join(" · ") : (ref.machine ?? "");
     const tip = ref.label && where ? `${ref.label} — ${where}` : name === where || !where ? name : `${name} — ${where}`;
-    const sub = shell ? [shell.tabName, shellName(shell)].filter(Boolean).join(" · ") : "";
+    // An agent's name adds nothing under its project (its icon and status show it); a shell's title is its folder.
+    const sub = shell ? [shell.tabName, !shell.program?.agent && shellName(shell)].filter(Boolean).join(" · ") : "";
     const target = Boolean(drag?.moved && drag.target === cell);
     const source = Boolean(drag?.moved && drag.from === cell);
     // One status element (UX-04: the dot and its words were shown apart): words for one that needs the
